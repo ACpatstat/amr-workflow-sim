@@ -100,6 +100,7 @@
     if (def.category === "control") return { bar: "#a78bfa", bg: "#15162b", text: "#ddd6fe" };
     if (def.category === "navigation") return { bar: "#22d3ee", bg: "#0f1c29", text: "#a5f3fc" };
     if (def.category === "plc") return { bar: "#f59e0b", bg: "#1d1810", text: "#fde68a" };
+    if (def.category === "condition") return { bar: "#f472b6", bg: "#21101c", text: "#fbcfe8" };
     return { bar: "#10b981", bg: "#0e1e1c", text: "#a7f3d0" };
   }
 
@@ -113,6 +114,7 @@
       CLEAR_LOAD_LOCAL: "CLEAR_LOCAL",
       WAIT_PLC_READY: "PLC_READY",
       CHARGE_IF_LOW: "CHARGE_LOW",
+      CHECK_PART_VAR: "CHECK_PART_VAR",
     };
     return map[type] || type;
   }
@@ -206,6 +208,7 @@
         const paramTxt =
           n.type === "MOVE_TO" ? (n.params && n.params.station ? n.params.station : "PICK-01") :
           n.type === "RETRY" ? ((n.params && n.params.attempts ? n.params.attempts : 2) + "x") :
+          n.type === "CHECK_PART_VAR" ? (n.params && n.params.check ? n.params.check : "material == Plastics") :
           (item.isRoot ? "ROOT" : "");
 
         return (
@@ -245,6 +248,7 @@
       { key: "navigation", title: "Navigation Nodes" },
       { key: "load", title: "Load & Sensor Nodes" },
       { key: "plc", title: "Conveyor PLC Handshake Nodes" },
+      { key: "condition", title: "Condition / Variable Check Nodes" },
     ];
 
     const refCards = groups

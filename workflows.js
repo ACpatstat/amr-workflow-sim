@@ -137,6 +137,18 @@
       desc: "Waits for PLC TRANSFER_ACK and SAFETY_INTERLOCK_OK before releasing ownership.",
       reads: "plcTransferReq", writes: "plcAck = true",
     },
+    // v8.1: Condition / Variable Check
+    CHECK_PART_VAR: {
+      type: "CHECK_PART_VAR",
+      category: "condition",
+      isControl: false,
+      label: "CHECK_PART_VAR",
+      icon: "🧪",
+      defaultParams: { check: "material == Plastics" },
+      desc: "Condition node: reads the active part's material & handling variables on the Blackboard and returns SUCCESS if the selected check matches (e.g. material == Plastics), otherwise FAILURE. Combine with FALLBACK / SEQUENCE to branch on part variables.",
+      reads: "partNumber, materialGroup, esdSensitive, fragile, stackable, recyclable", writes: "None (condition check)",
+    },
+
     RELEASE_LOAD_ON_ACK: {
       type: "RELEASE_LOAD_ON_ACK",
       category: "plc",
@@ -517,6 +529,10 @@
         return { status: "SUCCESS", msg: "Atomic 2PC CONV-PLC handoff committed! " + transferred + " transferred & synced to WMS.", level: "ok" };
       }
 
+      case "CHECK_PART_VAR": {
+        return evaluatePartVarCheck(p.check, bb);
+      }
+
       case "CHARGE_IF_LOW": {
         if (bb.battery < 25) {
           bb.robotPos = "CHARGE";
@@ -560,8 +576,59 @@
     return { passed: runStatus === "SUCCESS" && items.every((i) => i.done), items: items };
   }
 
-  function createRunner(tree, labId) {
+  // v8.1: part variable checks (kept in sync with parts.js PART_VAR_CHECKS)
+  const PART_VAR_CHECKS = ["material == Plastics", "material == Metals", "material == Electronics", "material == Elastomers", "material == Thermal", "esdSensitive == true", "fragile == true", "stackable == true", "recyclable == true"];
+
+  function evaluatePartVarCheck(check, bb) {
+    const c = PART_VAR_CHECKS.indexOf(check) >= 0 ? check : PART_VAR_CHECKS[0];
+    if (!bb.partNumber || !bb.materialGroup) {
+      return { status: "FAILURE", msg: "CHECK_PART_VAR (" + c + "): no part selected — choose a part in the 📦 Part Load Selector so its material variables appear on the Blackboard.", level: "error" };
+    }
+    const who = bb.partNumber + (bb.partName ? " " + bb.partName : "");
+    let ok, actual;
+    if (c.indexOf("material == ") === 0) {
+      const expect = c.slice("material == ".length);
+      actual = "materialGroup = " + bb.materialGroup + (bb.materialSpec ? " (" + bb.materialSpec + ")" : "");
+      ok = String(bb.materialGroup) === expect;
+    } else {
+      const key = c.split(" ")[0];
+      actual = key + " = " + Boolean(bb[key]);
+      ok = Boolean(bb[key]) === true;
+    }
+    return {
+      status: ok ? "SUCCESS" : "FAILURE",
+      msg: "CHECK_PART_VAR (" + c + ") on " + who + ": " + actual + " -> " + (ok ? "MATCH, SUCCESS." : "NO MATCH, FAILURE."),
+      level: ok ? "ok" : "warn",
+    };
+  }
+
+  // v8.1: optional 3rd arg partContext = { part, bin } puts the selected part's material & handling variables on the Blackboard.
+  function createRunner(tree, labId, partContext) {
     const bb = createInitialBlackboard(labId);
+    if (partContext && partContext.part) {
+      const part = partContext.part;
+      const bin = partContext.bin || {};
+      bb.partNumber = part.partNumber;
+      bb.partName = part.name;
+      bb.orderQty = Number(part.orderQty);
+      bb.qpc = Number(part.qpc);
+      bb.binQty = bin.binQty != null ? bin.binQty : null;
+      bb.binIndex = 1;
+      bb.totalBins = bin.totalBins != null ? bin.totalBins : null;
+      bb.binLabel = bin.totalBins != null ? "Bin 1/" + bin.totalBins : null;
+      bb.partBinLpn = bin.lpn || null;
+      bb.materialGroup = part.materialGroup || null;
+      bb.materialSpec = part.materialSpec || null;
+      bb.containerType = part.containerType || null;
+      bb.unitWeightKg = part.unitWeightKg != null ? Number(part.unitWeightKg) : null;
+      bb.tareWeightKg = part.tareWeightKg != null ? Number(part.tareWeightKg) : null;
+      bb.binWeightKg = bin.binWeightKg != null ? bin.binWeightKg : null;
+      bb.maxBinWeightKg = part.maxBinWeightKg != null ? Number(part.maxBinWeightKg) : null;
+      bb.esdSensitive = Boolean(part.esdSensitive);
+      bb.fragile = Boolean(part.fragile);
+      bb.stackable = Boolean(part.stackable);
+      bb.recyclable = Boolean(part.recyclable);
+    }
     const nodeStatus = {}; // id -> IDLE | RUNNING | SUCCESS | FAILURE
     const nodeMessage = {};
     const trace = [];
@@ -753,6 +820,7 @@
     updateNodeParam: updateNodeParam,
     toggleBreakpoint: toggleBreakpoint,
     createRunner: createRunner,
+    PART_VAR_CHECKS: PART_VAR_CHECKS,
   };
 
   if (typeof window !== "undefined") window.AMRWorkflows = api;

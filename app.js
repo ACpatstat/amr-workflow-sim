@@ -107,6 +107,7 @@
     parts: {
       open: false,
       catalog: PARTS ? PARTS.getDefaultCatalog() : [],
+      materialFilter: "All",
       bins: {},
     },
     plc: {
@@ -223,6 +224,7 @@
     wfTreeView: document.getElementById("wf-tree-view"),
     btnOpenParts: document.getElementById("btn-open-parts"),
     partsPanel: document.getElementById("parts-panel"),
+    partsMaterialFilters: document.getElementById("parts-material-filters"),
     btnCloseParts: document.getElementById("btn-close-parts"),
     btnDispatchPartsWave: document.getElementById("btn-dispatch-parts-wave"),
     btnPartsReset: document.getElementById("btn-parts-reset"),
@@ -2126,7 +2128,7 @@
             ? r.physicalLoad
             : "EMPTY";
         const partLine = partInfo
-          ? '<div class="fleet-card-mid"><span>Part: <strong class="mono" style="color:#fbbf24;">' + partInfo.partNumber + ' ' + partInfo.binLabel + '</strong> · ' + partInfo.binQty + '/' + partInfo.qpc + ' pcs</span></div>'
+          ? '<div class="fleet-card-mid"><span>Part: <strong class="mono" style="color:#fbbf24;">' + partInfo.partNumber + ' ' + partInfo.binLabel + '</strong> · ' + partInfo.binQty + '/' + partInfo.qpc + ' pcs' + (partInfo.materialGroup ? ' · <span class="mat-tag mat-' + partInfo.materialGroup.toLowerCase() + '">' + partInfo.materialGroup + '</span> · ' + partInfo.binWeightKg + ' kg' : '') + '</span></div>'
           : "";
         return (
           '<div class="fleet-card ' + (sel ? "selected" : "") + '" data-id="' + r.id + '">' +
@@ -2171,7 +2173,7 @@
         return (
           '<div class="queue-item">' +
             '<span><strong>' + m.id + '</strong> · ' + m.lpn + ' (' + m.origin + ' &rarr; ' + m.dest + ')' +
-                (m.part ? ' <span class="q-badge" style="background:rgba(251,191,36,0.16);color:#fde68a;">' + m.part.partNumber + ' ' + m.part.binLabel + ' · ' + m.part.binQty + ' pcs</span>' : "") + '</span>' +
+                (m.part ? ' <span class="q-badge" style="background:rgba(251,191,36,0.16);color:#fde68a;">' + m.part.partNumber + ' ' + m.part.binLabel + ' · ' + m.part.binQty + ' pcs' + (m.part.materialGroup ? ' · ' + m.part.materialGroup : '') + '</span>' : "") + '</span>' +
             '<span>' +
               (m.priority === "RUSH" ? '<span class="q-badge q-rush">RUSH</span> ' : "") +
               (m.assignedRobot ? m.assignedRobot + " " : "") +
@@ -2203,14 +2205,14 @@
     el.chipPhysical.className = "sync-chip " + (r.desync ? "chip-error" : r.physicalLoad ? "chip-ok" : "chip-neutral");
     el.chipPhysical.textContent = r.desync ? "GHOST LOAD" : r.physicalLoad ? "OCCUPIED" : "CLEAR";
     const physPart = r.physicalLoad ? findPartInfoForLpn(r.physicalLoad) : null;
-    el.valPhysical.textContent = r.physicalLoad ? r.physicalLoad + " on lift deck" + (physPart ? " · " + physPart.partNumber + " " + physPart.partName + " " + physPart.binLabel + " (" + physPart.binQty + " pcs)" : "") : "No physical load";
+    el.valPhysical.textContent = r.physicalLoad ? r.physicalLoad + " on lift deck" + (physPart ? " · " + physPart.partNumber + " " + physPart.partName + " " + physPart.binLabel + " (" + physPart.binQty + " pcs)" + (physPart.materialGroup ? " · " + partMaterialText(physPart) + " · " + PARTS.handlingFlagsLabel(physPart) : "") : "") : "No physical load";
     el.metaPhysical.textContent = "Photo-eye: " + (r.physicalLoad ? "TRUE" : "FALSE") + " · " + sensorTxt;
 
     el.cardFleet.className = "sync-card" + (r.desync ? " state-error" : r.fleetLoadId ? " state-ok" : "");
     el.chipFleet.className = "sync-chip " + (r.desync ? "chip-error" : r.fleetLoadId ? "chip-ok" : "chip-neutral");
     el.chipFleet.textContent = r.desync ? "DESYNC / NULL" : r.fleetLoadId ? "TRACKED" : "IDLE";
     const fleetPart = r.fleetLoadId ? findPartInfoForLpn(r.fleetLoadId) : null;
-    el.valFleet.textContent = r.fleetLoadId ? "loadId: " + r.fleetLoadId + (fleetPart ? " · " + fleetPart.partNumber + " " + fleetPart.binLabel : "") : "loadId: null";
+    el.valFleet.textContent = r.fleetLoadId ? "loadId: " + r.fleetLoadId + (fleetPart ? " · " + fleetPart.partNumber + " " + fleetPart.binLabel + (fleetPart.materialGroup ? " · " + fleetPart.materialGroup + " · " + fleetPart.binWeightKg + " kg" : "") : "") : "loadId: null";
     el.metaFleet.textContent = mode === "persistent"
       ? "Scope: Persistent Vehicle Asset Ledger"
       : "Scope: Mission-scoped (ephemeral)";
@@ -2219,7 +2221,7 @@
     el.chipWms.className = "sync-chip " + (r.desync ? "chip-error" : "chip-ok");
     el.chipWms.textContent = r.desync ? "EXCEPTION" : "SYNCED";
     const wmsPart = findPartInfoForLpn(r.physicalLoad) || (r.mission && r.mission.part) || null;
-    el.valWms.textContent = (r.desync ? "Open WMS Ghost Exception" : "Loc: " + r.wmsLocation) + (wmsPart ? " · " + wmsPart.partNumber + " " + wmsPart.binLabel + " (QPC " + wmsPart.qpc + ", " + wmsPart.binQty + " pcs)" : "");
+    el.valWms.textContent = (r.desync ? "Open WMS Ghost Exception" : "Loc: " + r.wmsLocation) + (wmsPart ? " · " + wmsPart.partNumber + " " + wmsPart.binLabel + " (QPC " + wmsPart.qpc + ", " + wmsPart.binQty + " pcs)" + (wmsPart.materialGroup ? " · " + wmsPart.materialGroup + " / " + wmsPart.materialSpec + " · " + wmsPart.containerType + (wmsPart.esdSensitive ? " · ESD" : "") + (wmsPart.fragile ? " · Fragile" : "") : "") : "");
     el.metaWms.textContent = "ACKs: pick=" + (r.acks.pick ? "OK" : "—") + " · transit=" + (r.acks.transit ? "OK" : "—") + " · drop=" + (r.acks.drop ? "OK" : "—");
 
     if (sim.jsonView === "factsheet" && BROKER) {
@@ -2971,7 +2973,7 @@
   function resetWfRunner() {
     if (!WF || !sim.wfLab.tree) return;
     stopWfRunTimer();
-    sim.wfLab.runner = decorateWfRunnerWithPart(WF.createRunner(sim.wfLab.tree, sim.wfLab.labId), sim.wfLab.labId);
+    sim.wfLab.runner = WF.createRunner(sim.wfLab.tree, sim.wfLab.labId, getWfPartContext());
     syncFloorFromBlackboard(sim.wfLab.runner.getBlackboard());
     renderWfLab();
   }
@@ -3036,6 +3038,7 @@
     const groups = [
       { key: "navigation", title: "Navigation" },
       { key: "load", title: "Load & Sensors" },
+      { key: "condition", title: "Condition / Variable Check" },
       { key: "plc", title: "PLC Handshake" },
       { key: "control", title: "Control / Recovery" },
     ];
@@ -3086,6 +3089,11 @@
       paramHtml =
         '<select class="bt-param-select" data-nid="' + node.id + '" data-pkey="station" aria-label="Target Station">' +
         WF.STATIONS.map((s) => '<option value="' + s + '"' + (node.params.station === s ? " selected" : "") + '>' + s + '</option>').join("") +
+        '</select>';
+    } else if (node.type === "CHECK_PART_VAR") {
+      paramHtml =
+        '<select class="bt-param-select" data-nid="' + node.id + '" data-pkey="check" aria-label="Part Variable Check">' +
+        partCheckOptionsHtml(node.params.check) +
         '</select>';
     } else if (node.type === "RETRY") {
       paramHtml =
@@ -3234,6 +3242,10 @@
         el.wfSelParam.hidden = false;
         el.wfSelParam.dataset.pkey = "station";
         el.wfSelParam.innerHTML = WF.STATIONS.map((s) => '<option value="' + s + '"' + (selNode.params.station === s ? " selected" : "") + '>' + s + '</option>').join("");
+      } else if (selNode.type === "CHECK_PART_VAR") {
+        el.wfSelParam.hidden = false;
+        el.wfSelParam.dataset.pkey = "check";
+        el.wfSelParam.innerHTML = partCheckOptionsHtml(selNode.params.check);
       } else if (selNode.type === "RETRY") {
         el.wfSelParam.hidden = false;
         el.wfSelParam.dataset.pkey = "attempts";
@@ -3306,6 +3318,26 @@
         { k: "binQty", v: bb.binQty + " pcs", cls: "" },
         { k: "binLabel", v: bb.binLabel, cls: "" }
       );
+      // v8.1: material & handling variables
+      if (bb.materialGroup) {
+        const matCls = bb.materialGroup === "Plastics" ? "bb-plastics" : "bb-material";
+        const flags = [
+          bb.esdSensitive ? "ESD" : null,
+          bb.fragile ? "Fragile" : null,
+          bb.stackable ? "Stackable" : null,
+          bb.recyclable ? "Recyclable" : null,
+        ].filter(Boolean);
+        bbCards.push(
+          { k: "materialGroup", v: bb.materialGroup, cls: matCls },
+          { k: "materialSpec", v: bb.materialSpec || "—", cls: matCls },
+          { k: "containerType", v: bb.containerType || "—", cls: "" },
+          { k: "binWeightKg", v: (bb.binWeightKg != null ? bb.binWeightKg + " kg" : "—") + (bb.maxBinWeightKg ? " / max " + bb.maxBinWeightKg + " kg" : ""), cls: bb.maxBinWeightKg && bb.binWeightKg > bb.maxBinWeightKg ? "bb-err" : "" },
+          { k: "esdSensitive", v: String(Boolean(bb.esdSensitive)), cls: bb.esdSensitive ? "bb-flag" : "" },
+          { k: "fragile", v: String(Boolean(bb.fragile)), cls: bb.fragile ? "bb-flag" : "" },
+          { k: "stackable / recyclable", v: Boolean(bb.stackable) + " / " + Boolean(bb.recyclable), cls: "" },
+          { k: "handlingFlags", v: flags.length ? flags.join(" / ") : "None", cls: "" }
+        );
+      }
     }
     el.wfBlackboard.innerHTML = bbCards
       .map((c) => '<div class="bb-card ' + c.cls + '"><span class="bb-key">' + c.k + '</span><span class="bb-val">' + c.v + '</span></div>')
@@ -3529,7 +3561,24 @@
       binIndex: p.binIndex,
       totalBins: p.totalBins,
       binLabel: p.binLabel,
+      // v8.1 material & handling variables
+      materialGroup: p.materialGroup,
+      materialSpec: p.materialSpec,
+      containerType: p.containerType,
+      binWeightKg: p.binWeightKg,
+      maxBinWeightKg: p.maxBinWeightKg,
+      handling: {
+        esdSensitive: Boolean(p.esdSensitive),
+        fragile: Boolean(p.fragile),
+        stackable: Boolean(p.stackable),
+        recyclable: Boolean(p.recyclable),
+      },
     };
+  }
+
+  function partMaterialText(p) {
+    if (!p || !p.materialGroup) return "";
+    return p.materialGroup + (p.materialSpec ? " / " + p.materialSpec : "") + " · " + (p.containerType || "") + " · " + p.binWeightKg + " kg";
   }
 
   function setPartBinStatus(m, status) {
@@ -3560,7 +3609,7 @@
     let dest = resolvePartStation(part.dropStation, "DROP-04");
     if (dest === origin) dest = origin === "DROP-04" ? "CONV-PLC" : "DROP-04";
     bins.forEach((b) => queueMission({ origin: origin, dest: dest, lpn: b.lpn, priority: "NORMAL", targetRobot: "AUTO", part: b }));
-    addLog("info", "sync", "[PARTS] Dispatched " + part.partNumber + " " + part.name + ": " + plan.orderQty + " pcs / QPC " + plan.qpc + " = " + bins.length + " bin(s) [" + plan.binQuantities.join(", ") + "] " + origin + " -> " + dest + ".");
+    addLog("info", "sync", "[PARTS] Dispatched " + part.partNumber + " " + part.name + ": " + plan.orderQty + " pcs / QPC " + plan.qpc + " = " + bins.length + " bin(s) [" + plan.binQuantities.join(", ") + "] " + origin + " -> " + dest + "." + (part.materialGroup ? " Material: " + part.materialGroup + " / " + part.materialSpec + ", " + part.containerType + ", " + bins.map((b) => b.binWeightKg + " kg").join(", ") + "." : ""));
     if (!silent) {
       sim.playing = true;
       showToast("Dispatched " + part.partNumber + " · " + bins.length + " bin(s)");
@@ -3590,6 +3639,40 @@
     );
   }
 
+  function escAttr(v) {
+    return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  }
+
+  function materialVarsHtml(p, plan) {
+    const pn = p.partNumber;
+    const groupOpts = PARTS.MATERIAL_GROUPS.map((g) => '<option value="' + g + '"' + (p.materialGroup === g ? " selected" : "") + '>' + g + '</option>').join("");
+    const contOpts = PARTS.CONTAINER_TYPES.map((c) => '<option value="' + c + '"' + (p.containerType === c ? " selected" : "") + '>' + c + '</option>').join("");
+    const chips = [
+      ["esdSensitive", "ESD"],
+      ["fragile", "Fragile"],
+      ["stackable", "Stackable"],
+      ["recyclable", "Recyclable"],
+    ].map((c) => {
+      const on = Boolean(p[c[0]]);
+      return '<button type="button" class="part-flag-chip' + (on ? " on" : "") + '" data-pn="' + pn + '" data-flag="' + c[0] + '" aria-pressed="' + on + '">' + (on ? "✓ " : "✗ ") + c[1] + '</button>';
+    }).join("");
+    const weights = (plan.binWeightsKg || []).map((w, i) => "B" + (i + 1) + ": " + w).join(", ");
+    const over = plan.overweightBins ? ' <span class="part-weight-over">⚠ ' + plan.overweightBins + ' bin(s) over max</span>' : "";
+    return (
+      '<div class="part-vars">' +
+        '<label class="part-var-field"><span>Material</span>' +
+          '<select class="part-var-select" data-pn="' + pn + '" data-varkey="materialGroup" aria-label="Material Group for ' + pn + '">' + groupOpts + '</select></label>' +
+        '<label class="part-var-field"><span>Container</span>' +
+          '<select class="part-var-select" data-pn="' + pn + '" data-varkey="containerType" aria-label="Container Type for ' + pn + '">' + contOpts + '</select></label>' +
+        '<label class="part-var-field part-var-spec"><span>Grade</span>' +
+          '<input type="text" class="part-var-input" maxlength="40" value="' + escAttr(p.materialSpec) + '" data-pn="' + pn + '" data-varkey="materialSpec" aria-label="Material Grade for ' + pn + '" /></label>' +
+      '</div>' +
+      '<div class="part-flags" aria-label="Handling variables for ' + pn + '">' + chips + '</div>' +
+      '<div class="part-weight mono">⚖ <strong>' + plan.binWeightKg + ' kg / bin</strong>' +
+        ' <span class="part-weight-detail">(' + weights + ' kg · unit ' + plan.unitWeightKg + ' kg + tare ' + plan.tareWeightKg + ' kg' + (plan.maxBinWeightKg ? ' · max ' + plan.maxBinWeightKg + ' kg' : '') + ')</span>' + over + '</div>'
+    );
+  }
+
   function renderPartsPanel() {
     if (!PARTS || !el.partsList) return;
     const summary = PARTS.summarizeCatalog(sim.parts.catalog, sim.parts.bins);
@@ -3601,9 +3684,22 @@
       '<span class="parts-kpi">Pieces <strong>' + summary.deliveredPcs + '</strong> / ' + summary.totalPcs + '</span>',
     ].join("");
 
-    el.partsList.innerHTML = sim.parts.catalog
+    // v8.1: material filter pills with live counts
+    if (el.partsMaterialFilters) {
+      const groups = ["All"].concat(PARTS.MATERIAL_GROUPS);
+      const filter = sim.parts.materialFilter || "All";
+      el.partsMaterialFilters.innerHTML = groups
+        .map((g) => {
+          const count = g === "All" ? sim.parts.catalog.length : (summary.byMaterial[g] || 0);
+          return '<button type="button" class="mat-pill mat-' + g.toLowerCase() + (filter === g ? " active" : "") + '" data-mat="' + g + '" aria-pressed="' + (filter === g) + '">' + g + ' (' + count + ')</button>';
+        })
+        .join("");
+    }
+    const visibleParts = sim.parts.catalog.filter((p) => !sim.parts.materialFilter || sim.parts.materialFilter === "All" || p.materialGroup === sim.parts.materialFilter);
+
+    el.partsList.innerHTML = (visibleParts.length ? "" : '<div class="empty-state">No parts in this material group.</div>') + visibleParts
       .map((p) => {
-        const plan = PARTS.computeBinPlan(p.orderQty, p.qpc);
+        const plan = PARTS.computeBinPlan(p.orderQty, p.qpc, p);
         const tracked = sim.parts.bins[p.partNumber] || [];
         const prog = PARTS.partProgress(p, tracked);
         const shownBins = plan.exceedsMaxBins ? PARTS.MAX_BINS : plan.binsRequired;
@@ -3627,7 +3723,7 @@
               '<div>' +
                 '<div class="part-pn">' + p.partNumber + ' · ' + p.category + '</div>' +
                 '<div class="part-name">' + p.name + '</div>' +
-                '<div class="part-route">' + p.pickStation + ' &rarr; ' + p.dropStation + ' · ' + p.weightKgPerBin + ' kg/full bin</div>' +
+                '<div class="part-route">' + p.pickStation + ' &rarr; ' + p.dropStation + ' · <span class="mat-tag mat-' + String(p.materialGroup || "").toLowerCase() + '">' + (p.materialGroup || "—") + ' / ' + (p.materialSpec || "") + '</span></div>' +
               '</div>' +
               '<span class="part-bin-badge ' + badgeCls + '">' + badgeTxt + '</span>' +
             '</div>' +
@@ -3635,6 +3731,7 @@
               stepperHtml(p.partNumber, "orderQty", p.orderQty, "Order Qty") +
               stepperHtml(p.partNumber, "qpc", p.qpc, "QPC") +
             '</div>' +
+            materialVarsHtml(p, plan) +
             '<div class="part-bins">' + pills + '<span class="part-prog-text">' + plan.utilizationPct + '% bin fill</span></div>' +
             (plan.exceedsMaxBins ? '<div class="part-warn">Needs ' + plan.binsRequired + ' bins — exceeds the 3-bin limit. Dispatch is blocked until Order Qty &le; 3 &times; QPC.</div>' : "") +
             '<div class="part-progress"><div class="part-progress-fill" style="width:' + pct + '%"></div></div>' +
@@ -3689,28 +3786,20 @@
     }
   }
 
-  // Workflow Lab: overlay selected part metadata on the Blackboard without touching lab logic.
-  function decorateWfRunnerWithPart(runner, labId) {
-    if (!PARTS || !runner || !sim.wfLab.partNumber) return runner;
+  // v8.1: build the selected part context for the Workflow Lab runner (part fields + material & handling variables).
+  function getWfPartContext() {
+    if (!PARTS || !sim.wfLab.partNumber) return null;
     const part = PARTS.findPart(sim.parts.catalog, sim.wfLab.partNumber);
-    if (!part) return runner;
+    if (!part) return null;
     const bins = PARTS.createBinMissionsForPart(part);
-    const first = bins[0];
-    const baseGet = runner.getBlackboard;
-    runner.getBlackboard = function () {
-      const bb = baseGet();
-      bb.partNumber = part.partNumber;
-      bb.partName = part.name;
-      bb.orderQty = Number(part.orderQty);
-      bb.qpc = Number(part.qpc);
-      bb.binQty = first ? first.binQty : null;
-      bb.binIndex = 1;
-      bb.totalBins = bins.length;
-      bb.binLabel = "Bin 1/" + bins.length;
-      bb.partBinLpn = first ? first.lpn : null;
-      return bb;
-    };
-    return runner;
+    const first = bins[0] || null;
+    return { part: part, bin: first ? Object.assign({}, first, { totalBins: bins.length }) : { totalBins: bins.length } };
+  }
+
+  function partCheckOptionsHtml(current) {
+    const list = (WF && WF.PART_VAR_CHECKS) || ["material == Plastics"];
+    const cur = current || list[0];
+    return list.map((c) => '<option value="' + c + '"' + (c === cur ? " selected" : "") + '>' + c + '</option>').join("");
   }
 
   function renderAllPartsHook() {
@@ -3726,11 +3815,54 @@
     if (!PARTS) return;
     sim.parts.catalog = PARTS.getDefaultCatalog();
     sim.parts.bins = {};
+    sim.parts.materialFilter = "All";
     refreshPartDropdowns();
     renderPartsPanel();
     showToast("Reset 12-part catalog to defaults");
   });
+  el.partsMaterialFilters.addEventListener("click", (e) => {
+    const pill = e.target.closest(".mat-pill");
+    if (!pill) return;
+    sim.parts.materialFilter = pill.dataset.mat || "All";
+    renderPartsPanel();
+  });
+
+  function setPartMaterialVar(pn, key, value) {
+    const p = PARTS && PARTS.findPart(sim.parts.catalog, pn);
+    if (!p) return;
+    if (key === "materialGroup" && PARTS.MATERIAL_GROUPS.indexOf(value) < 0) return;
+    if (key === "containerType" && PARTS.CONTAINER_TYPES.indexOf(value) < 0) return;
+    p[key] = key === "materialSpec" ? String(value).slice(0, 40) : value;
+    refreshTrackedBinVars(pn);
+    renderPartsPanel();
+    if (sim.wfLab.open) resetWfRunner();
+  }
+
+  // Keep already-dispatched bin missions in sync with edited material variables.
+  function refreshTrackedBinVars(pn) {
+    const p = PARTS.findPart(sim.parts.catalog, pn);
+    const list = sim.parts.bins[pn];
+    if (!p || !list) return;
+    const fresh = PARTS.createBinMissionsForPart(p);
+    list.forEach((b) => {
+      const f = fresh.find((x) => x.binIndex === b.binIndex) || fresh[0];
+      if (!f) return;
+      ["partName", "materialGroup", "materialSpec", "containerType", "unitWeightKg", "tareWeightKg", "esdSensitive", "fragile", "stackable", "recyclable", "binWeightKg", "weightKg", "maxBinWeightKg"].forEach((k) => { b[k] = f[k]; });
+    });
+  }
+
   el.partsList.addEventListener("click", (e) => {
+    const flagBtn = e.target.closest(".part-flag-chip");
+    if (flagBtn) {
+      const p = PARTS.findPart(sim.parts.catalog, flagBtn.dataset.pn);
+      if (p) {
+        p[flagBtn.dataset.flag] = !p[flagBtn.dataset.flag];
+        refreshTrackedBinVars(p.partNumber);
+        renderPartsPanel();
+        if (sim.wfLab.open) resetWfRunner();
+      }
+      return;
+    }
     const stepBtn = e.target.closest(".part-step-btn");
     if (stepBtn) {
       const p = PARTS.findPart(sim.parts.catalog, stepBtn.dataset.pn);
@@ -3744,8 +3876,16 @@
     }
   });
   el.partsList.addEventListener("change", (e) => {
+    const sel = e.target.closest("select[data-varkey], input[data-varkey]");
+    if (sel) {
+      setPartMaterialVar(sel.dataset.pn, sel.dataset.varkey, sel.value);
+      return;
+    }
     const inp = e.target.closest("input[data-pn]");
-    if (inp) setPartValue(inp.dataset.pn, inp.dataset.key, inp.value);
+    if (inp) {
+      setPartValue(inp.dataset.pn, inp.dataset.key, inp.value);
+      refreshTrackedBinVars(inp.dataset.pn);
+    }
   });
   el.dispPart.addEventListener("change", () => {
     const p = PARTS && PARTS.findPart(sim.parts.catalog, el.dispPart.value);
@@ -3768,7 +3908,7 @@
   refreshDispatcherStations();
   resetAll(true);
   refreshDispatcherRobots();
-  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v8 ready! Tap 'Parts & QPC (12)' to dispatch 12 manufacturing parts split into 1-3 bins by Quantity Per Container!");
+  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v8.1 ready! Tap 'Parts & QPC (12)' to filter by material (Plastics, Metals, Electronics, Elastomers, Thermal), edit handling variables, and dispatch 1-3 bin part orders!");
   renderAll();
   requestAnimationFrame(tick);
 })();

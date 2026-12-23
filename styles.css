@@ -1435,3 +1435,31 @@ html, body {
   .parts-list { grid-template-columns: 1fr; }
   .parts-head-actions .btn { flex: 1; }
 }
+
+/* v8.1: Material & handling variables */
+.parts-material-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 14px 6px; }
+.mat-pill { min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--border-hi); background: #0d1626; color: #cbd5e1; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.mat-pill.active { background: #1e3a5f; border-color: #38bdf8; color: #f0f9ff; box-shadow: 0 0 0 1px rgba(56,189,248,0.35); }
+.mat-pill.mat-plastics { border-color: rgba(244,114,182,0.55); }
+.mat-pill.mat-plastics.active { background: #4a1d3a; border-color: #f472b6; color: #fce7f3; }
+.mat-tag { display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 10.5px; background: rgba(148,163,184,0.14); color: #e2e8f0; }
+.mat-tag.mat-plastics { background: rgba(244,114,182,0.18); color: #fbcfe8; }
+.mat-tag.mat-metals { background: rgba(148,163,184,0.22); color: #e2e8f0; }
+.mat-tag.mat-electronics { background: rgba(34,211,238,0.16); color: #a5f3fc; }
+.mat-tag.mat-elastomers { background: rgba(167,139,250,0.18); color: #ddd6fe; }
+.mat-tag.mat-thermal { background: rgba(251,146,60,0.18); color: #fed7aa; }
+.part-vars { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.part-var-field { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: var(--muted); }
+.part-var-field.part-var-spec { grid-column: 1 / -1; }
+.part-var-select, .part-var-input { min-height: 32px; background: #080e17; color: #f8fafc; border: 1px solid var(--border-hi); border-radius: 6px; font-size: 12px; padding: 2px 6px; width: 100%; box-sizing: border-box; }
+.part-flags { display: flex; flex-wrap: wrap; gap: 5px; }
+.part-flag-chip { min-height: 30px; padding: 3px 9px; border-radius: 999px; border: 1px dashed var(--border-hi); background: #0a1019; color: #64748b; font-size: 11px; font-weight: 600; cursor: pointer; }
+.part-flag-chip.on { border-style: solid; border-color: #10b981; background: rgba(16,185,129,0.14); color: #6ee7b7; }
+.part-weight { font-size: 11px; color: #e2e8f0; }
+.part-weight strong { color: #fbbf24; }
+.part-weight-detail { color: #94a3b8; font-size: 10px; }
+.part-weight-over { color: #fda4af; }
+.wf-pal-btn.cat-condition { border-color: rgba(244,114,182,0.5); color: #fbcfe8; }
+.bb-card.bb-plastics .bb-val { color: #fbcfe8; }
+.bb-card.bb-material .bb-val { color: #bae6fd; }
+.bb-card.bb-flag .bb-val { color: #fde68a; }
