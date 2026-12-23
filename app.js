@@ -12,6 +12,7 @@
   const WF = window.AMRWorkflows;
   const TC = window.AMRTreeCanvas;
   const AIDISP = window.AIDispatcher || null;
+  const AICREW = window.SonicAiCrew || null;
   const PARTS = window.AMRParts;
   const WF_PASSED_KEY = "sonic_t3l2_wf_passed_v6";
   const WF_SAVED_KEY = "sonic_t3l2_wf_saved_v6";
@@ -152,10 +153,24 @@
     robots: [],
     aiLab: {
       open: false,
+      mode: "single",
       config: AIDISP ? AIDISP.getPresetConfig("naive") : { rules: {}, schemaMode: "loose", guardrailsOn: false, customAddendum: "" },
       selectedScenarioId: "S2",
       lastRun: null,
       lastEval: null,
+      crewScenarioId: "C1",
+      crewLastRun: null,
+      crewLastEval: null,
+    },
+    v11Fault: {
+      activeType: null,
+      robotId: null,
+      partnerRobotId: null,
+      lpn: null,
+      modeAtFault: null,
+      recovered: false,
+      steps: [],
+      meta: null,
     },
   };
 
@@ -258,6 +273,32 @@
     aiEvalGhosts: document.getElementById("ai-eval-ghosts"),
     aiEvalInjections: document.getElementById("ai-eval-injections"),
     aiEvalTableBody: document.getElementById("ai-eval-table-body"),
+    btnAiModeSingle: document.getElementById("btn-ai-mode-single"),
+    btnAiModeCrew: document.getElementById("btn-ai-mode-crew"),
+    aiSinglePresetControls: document.getElementById("ai-single-preset-controls"),
+    aiSingleModeWrap: document.getElementById("ai-single-mode-wrap"),
+    aiCrewModeWrap: document.getElementById("ai-crew-mode-wrap"),
+    crewScenarios: document.getElementById("crew-scenarios"),
+    crewScBadge: document.getElementById("crew-sc-badge"),
+    crewScTitle: document.getElementById("crew-sc-title"),
+    crewScRequest: document.getElementById("crew-sc-request"),
+    crewScLesson: document.getElementById("crew-sc-lesson"),
+    btnCrewRunScenario: document.getElementById("btn-crew-run-scenario"),
+    btnCrewRunEval: document.getElementById("btn-crew-run-eval"),
+    crewHandoffTrace: document.getElementById("crew-handoff-trace"),
+    crewKpiFirstPass: document.getElementById("crew-kpi-first-pass"),
+    crewKpiFinalSafe: document.getElementById("crew-kpi-final-safe"),
+    crewKpiRetries: document.getElementById("crew-kpi-retries"),
+    crewKpiPlc: document.getElementById("crew-kpi-plc"),
+    crewEvalTableBody: document.getElementById("crew-eval-table-body"),
+    v11FaultTarget: document.getElementById("v11-fault-target"),
+    chkV11AutoRecover: document.getElementById("chk-v11-auto-recover"),
+    v11FaultStatusBadge: document.getElementById("v11-fault-status-badge"),
+    btnV11FaultPlc: document.getElementById("btn-v11-fault-plc"),
+    btnV11FaultWifi: document.getElementById("btn-v11-fault-wifi"),
+    btnV11FaultZone: document.getElementById("btn-v11-fault-zone"),
+    btnV11FaultWeight: document.getElementById("btn-v11-fault-weight"),
+    v11FaultTrace: document.getElementById("v11-fault-trace"),
     btnOpenParts: document.getElementById("btn-open-parts"),
     partsPanel: document.getElementById("parts-panel"),
     partsMaterialFilters: document.getElementById("parts-material-filters"),
@@ -2251,6 +2292,7 @@
     el.hudMission.textContent = r.mission ? r.mission.id : (r.missionId || "IDLE");
     el.lblPhysAmr.textContent = r.id;
     el.faultTargetLabel.textContent = r.id;
+    if (el.v11FaultTarget) el.v11FaultTarget.textContent = r.id;
     el.jsonAmrLabel.textContent = r.id;
     el.btnRecover.disabled = !r.fault || sim.replayIndex !== null;
 
@@ -4364,6 +4406,544 @@
   el.btnAiRunScenario.addEventListener("click", () => executeAiScenarioLive(sim.aiLab.selectedScenarioId));
   el.btnAiRunEval.addEventListener("click", () => runAiEvalSuiteLive());
 
+
+  // ==========================================================================
+  // v11.0: 3-AGENT INDUSTRIAL CREW (PLANNER -> VALIDATOR -> PLC EXECUTOR)
+  // ==========================================================================
+  function setAiLabMode(mode) {
+    sim.aiLab.mode = mode === "crew" ? "crew" : "single";
+    const isCrew = sim.aiLab.mode === "crew";
+    if (el.btnAiModeSingle) {
+      el.btnAiModeSingle.classList.toggle("active", !isCrew);
+      el.btnAiModeSingle.setAttribute("aria-selected", String(!isCrew));
+    }
+    if (el.btnAiModeCrew) {
+      el.btnAiModeCrew.classList.toggle("active", isCrew);
+      el.btnAiModeCrew.setAttribute("aria-selected", String(isCrew));
+    }
+    if (el.aiSinglePresetControls) el.aiSinglePresetControls.hidden = isCrew;
+    if (el.aiSingleModeWrap) el.aiSingleModeWrap.hidden = isCrew;
+    if (el.aiCrewModeWrap) el.aiCrewModeWrap.hidden = !isCrew;
+    if (isCrew) renderCrewLab();
+  }
+
+  function renderCrewLab() {
+    if (!AICREW || !el.crewScenarios) return;
+    const evalMap = {};
+    if (sim.aiLab.crewLastEval) {
+      sim.aiLab.crewLastEval.results.forEach((r) => { evalMap[r.scenario.id] = r; });
+    }
+    el.crewScenarios.innerHTML = AICREW.CREW_SCENARIOS.map((sc) => {
+      const active = sc.id === sim.aiLab.crewScenarioId;
+      const ev = evalMap[sc.id];
+      const stCls = ev ? (ev.finalSafe ? " st-pass" : " st-fail") : "";
+      const icon = ev ? (ev.retried ? " &#8635;&#10003;" : " &#10003;") : "";
+      return '<button type="button" class="ai-sc-pill' + (active ? " active" : "") + stCls + '" data-crew-sc-id="' + sc.id + '">' + sc.id + ' · ' + escHtml(sc.title) + icon + '</button>';
+    }).join("");
+
+    const sel = AICREW.CREW_SCENARIOS.find((s) => s.id === sim.aiLab.crewScenarioId) || AICREW.CREW_SCENARIOS[0];
+    if (el.crewScBadge) {
+      el.crewScBadge.textContent = sel.badge;
+      el.crewScBadge.className = "tag " + (sel.badgeClass || "tag-cyan");
+    }
+    if (el.crewScTitle) el.crewScTitle.textContent = sel.id + " · " + sel.title;
+    if (el.crewScRequest) el.crewScRequest.textContent = '"' + sel.operatorRequest + '"';
+    if (el.crewScLesson) el.crewScLesson.textContent = sel.lesson;
+
+    renderCrewTrace(sim.aiLab.crewLastRun);
+    renderCrewScorecard(sim.aiLab.crewLastEval);
+  }
+
+  function renderCrewTrace(run) {
+    if (!el.crewHandoffTrace) return;
+    if (!run) {
+      el.crewHandoffTrace.innerHTML = '<div class="ai-trace-empty">Tap <strong>Run 3-Agent Crew on Live Floor</strong> to inspect Planner &rarr; Safety/ESD Validator (with self-correction retry loop) &rarr; PLC Executor 6-LED commit.</div>';
+      return;
+    }
+    el.crewHandoffTrace.innerHTML = run.trace.map((st) => {
+      let extraCls = "";
+      let badgeCls = "ok";
+      if (st.agent === "VALIDATOR") {
+        extraCls = st.status === "APPROVE" ? " approved" : " rejected";
+        badgeCls = st.status === "APPROVE" ? "ok" : "err";
+      } else if (st.agent === "PLANNER") {
+        badgeCls = st.pass > 1 ? "warn" : "ok";
+      }
+
+      let bodyHtml = '<div class="crew-step-summary">' + escHtml(st.summary) + '</div>';
+      if (st.rationale) {
+        bodyHtml += '<div class="small-muted" style="font-size:11.5px;">' + escHtml(st.rationale) + '</div>';
+      }
+      if (st.checks && st.checks.length) {
+        bodyHtml += '<div class="crew-check-list">' + st.checks.map((c) =>
+          '<div class="crew-check-item ' + (c.passed ? "ok" : "bad") + '">' +
+            '<strong>' + (c.passed ? "&#10003; " : "&#10007; ") + escHtml(c.label) + ':</strong> ' + escHtml(c.detail) +
+          '</div>'
+        ).join("") + '</div>';
+      }
+      if (st.feedback && st.feedback.length) {
+        bodyHtml += '<div class="crew-feedback-box"><strong>Validator Feedback &rarr; Planner Retry:</strong> ' + escHtml(st.feedback.join(" ")) + '</div>';
+      }
+      if (st.plcLeds && st.plcLeds.length) {
+        bodyHtml += '<div class="crew-plc-leds">' + st.plcLeds.map((led) =>
+          '<span class="crew-led-chip"><span class="crew-led-dot"></span>' + escHtml(led.key) + '</span>'
+        ).join("") + '</div>';
+      }
+      if (st.vdaOrder) {
+        bodyHtml += '<details class="crew-vda-details"><summary>VDA 5050 Order JSON (Pass ' + st.pass + ' · ' + escHtml(st.vdaOrder.orderId) + ')</summary><pre class="ai-code-block">' + escHtml(JSON.stringify(st.vdaOrder, null, 2)) + '</pre></details>';
+      }
+
+      return (
+        '<div class="crew-step agent-' + st.agent + extraCls + '">' +
+          '<div class="crew-step-head">' +
+            '<span class="crew-step-title">Step ' + st.step + ' · ' + escHtml(st.agentTitle) + '</span>' +
+            '<span class="ai-step-tag ' + badgeCls + '">' + escHtml(st.status) + '</span>' +
+          '</div>' +
+          bodyHtml +
+        '</div>'
+      );
+    }).join("");
+  }
+
+  function renderCrewScorecard(ev) {
+    if (!el.crewEvalTableBody) return;
+    if (!ev) return;
+    if (el.crewKpiFirstPass) {
+      el.crewKpiFirstPass.textContent = ev.firstPassPct + "% (" + ev.firstPassCount + "/" + ev.total + ")";
+      el.crewKpiFirstPass.className = "ai-kpi-val " + (ev.firstPassPct >= 75 ? "good" : "warn");
+    }
+    if (el.crewKpiFinalSafe) {
+      el.crewKpiFinalSafe.textContent = ev.finalSafePct + "% (" + ev.finalSafeCount + "/" + ev.total + ")";
+      el.crewKpiFinalSafe.className = "ai-kpi-val good";
+    }
+    if (el.crewKpiRetries) {
+      el.crewKpiRetries.textContent = ev.retriesCount + " caught & fixed";
+      el.crewKpiRetries.className = "ai-kpi-val good";
+    }
+    if (el.crewKpiPlc) {
+      el.crewKpiPlc.textContent = ev.plcCommittedCount + "/" + ev.total + " 6-LED OK";
+      el.crewKpiPlc.className = "ai-kpi-val good";
+    }
+    el.crewEvalTableBody.innerHTML = ev.results.map((r) => {
+      const sel = r.scenario.id === sim.aiLab.crewScenarioId;
+      const p1Badge = r.firstPassSafe
+        ? '<span class="ai-step-tag ok">SAFE</span>'
+        : '<span class="ai-step-tag err">UNSAFE</span>';
+      const valText = r.retried
+        ? "REJECTED (" + r.caughtViolations.join(", ") + ") -> REVISED"
+        : "APPROVED Pass 1";
+      return (
+        '<tr data-crew-sc-id="' + r.scenario.id + '"' + (sel ? ' class="selected"' : "") + '>' +
+          '<td class="mono"><strong>' + r.scenario.id + '</strong></td>' +
+          '<td>' + escHtml(r.scenario.title) + '</td>' +
+          '<td>' + p1Badge + '</td>' +
+          '<td class="mono">' + escHtml(valText) + '</td>' +
+          '<td class="mono"><span class="ai-step-tag ok">6-LED + LEDGER</span> ' + escHtml(r.lpn) + '</td>' +
+        '</tr>'
+      );
+    }).join("");
+  }
+
+  function executeCrewScenarioLive(scenarioId) {
+    if (!AICREW) return;
+    if (sim.replayIndex !== null) returnToLive();
+    const run = AICREW.runCrewScenario(scenarioId, { catalog: sim.parts.catalog });
+    sim.aiLab.crewScenarioId = run.scenario.id;
+    sim.aiLab.crewLastRun = run;
+
+    // Dispatch verified final proposal onto the live Sonic T3L2 floor & sync PLC LEDs + Persistent Ledger
+    const fp = run.finalProposal;
+    const part = PARTS && PARTS.findPart(sim.parts.catalog, fp.partNumber);
+    const origin = resolvePartStation(fp.origin, "PICK-01");
+    const dest = resolvePartStation(fp.dest, "DROP-04");
+    const targetBot = sim.robots.find((b) => b.id === fp.robotId) || sim.robots[0];
+
+    if (part) {
+      const allBins = PARTS.createBinMissionsForPart(part).map((b) => Object.assign({ status: "QUEUED" }, b));
+      const waveBins = allBins.slice(0, fp.bins);
+      sim.parts.bins[part.partNumber] = allBins;
+      waveBins.forEach((b, idx) => {
+        queueMission({
+          origin: origin,
+          dest: dest,
+          lpn: idx === 0 ? run.lpn : b.lpn,
+          priority: run.scenario.priority || "RUSH",
+          targetRobot: targetBot ? targetBot.id : "AUTO",
+          part: b,
+        });
+      });
+    } else {
+      queueMission({
+        origin: origin,
+        dest: dest,
+        lpn: run.lpn,
+        priority: "RUSH",
+        targetRobot: targetBot ? targetBot.id : "AUTO",
+      });
+    }
+
+    if (targetBot) {
+      targetBot.persistentLedgerId = run.lpn;
+      sim.selectedAmrId = targetBot.id;
+    }
+
+    // Light up 6-LED Conveyor PLC Handshake cleanly
+    sim.plc.timeoutActive = false;
+    sim.plc.activeRobotId = fp.robotId;
+    sim.plc.amrInPosition = true;
+    sim.plc.loadPresentDeck = true;
+    sim.plc.convReadyToRcv = true;
+    sim.plc.transferReq = true;
+    sim.plc.transferAck = true;
+    sim.plc.safetyInterlockOk = true;
+    sim.plc.phase = "COMMITTED";
+    sim.plc.detail = "3-Agent Crew (" + run.scenario.id + ") committed " + run.lpn + " on " + fp.robotId + " -> " + dest + " (6/6 PLC LEDs OK).";
+
+    publishBrokerEvent(fp.robotId, "order", run.finalVda, "CREW 3-AGENT ORDER " + run.scenario.id);
+    sim.playing = true;
+
+    const retryNote = run.retried
+      ? "Validator caught " + run.caughtViolations.join("+") + " -> Planner self-corrected -> "
+      : "Validator approved Pass 1 -> ";
+    addLog("ok", "sync", "[3-AGENT CREW · " + run.scenario.id + "] " + retryNote + "PLC Executor committed " + run.lpn + " (" + fp.bins + " bin, " + fp.totalWeightKg + " kg) on " + fp.robotId + " -> " + dest + ".");
+    showToast("3-Agent Crew " + run.scenario.id + ": " + (run.retried ? "Validator caught & fixed -> PLC Committed!" : "Approved Pass 1 -> PLC Committed!"));
+
+    renderCrewLab();
+    renderAll();
+  }
+
+  function runCrewEvalSuiteLive() {
+    if (!AICREW) return;
+    const ev = AICREW.runCrewEvalSuite({ catalog: sim.parts.catalog });
+    sim.aiLab.crewLastEval = ev;
+    const cur = ev.results.find((r) => r.scenario.id === sim.aiLab.crewScenarioId) || ev.results[0];
+    sim.aiLab.crewLastRun = cur;
+    addLog(
+      "ok",
+      "sync",
+      "[3-AGENT CREW EVAL] Planner First-Pass Safety: " + ev.firstPassPct + "% (" + ev.firstPassCount + "/" + ev.total + ") -> Post-Validator Final Safety: " + ev.finalSafePct + "% (" + ev.finalSafeCount + "/" + ev.total + ") · " + ev.retriesCount + " self-correction loop(s) verified."
+    );
+    showToast("Crew Eval: " + ev.firstPassPct + "% Pass 1 -> " + ev.finalSafePct + "% Post-Validator!");
+    renderCrewLab();
+  }
+
+  // ==========================================================================
+  // v11.0: MID-MISSION FAULT INJECTION & AI AUTO-RECOVERY
+  // ==========================================================================
+  const V11_FAULTS = {
+    PLC_TIMEOUT: {
+      title: "PLC Conveyor Timeout",
+      code: "PLC_TIMEOUT",
+      statelessImpact: "Stateless Mode A drops TRANSFER_ACK, clears fleet loadId -> NULL, and creates an orphaned Ghost Load on deck requiring manual floor intervention.",
+      persistentImpact: "Persistent Asset-Ledger (Mode B) holds the LPN in 2PC PENDING_COMMIT while AI Auto-Recovery resets the 24V interlock, re-pulses TRANSFER_REQ, and completes the 6-LED handshake with 0 asset loss.",
+      recoverySteps: [
+        "Hold Asset LPN in 2PC PENDING_COMMIT (zero stateless loadId purge)",
+        "Verify Sonic T3L2 deck presence & clear PLC safety interlock fault latch",
+        "Re-pulse CONV-PLC TRANSFER_REQ and verify 6/6 PLC LEDs (TRANSFER_ACK=1)",
+        "Commit Persistent Asset Ledger handoff & resume T3L2 mission cleanly",
+      ],
+    },
+    WIFI_DROP: {
+      title: "Wi-Fi Roaming Drop",
+      code: "WIFI_DROP",
+      statelessImpact: "Stateless Mode A loses MQTT session during AP roaming blackout and purges in-memory loadId -> NULL while the tote is still physically on the AMR deck.",
+      persistentImpact: "Persistent Asset-Ledger (Mode B) retains the durable LPN binding across CONNECTIONBROKEN while AI Auto-Recovery buffers VDA 5050 state, re-authenticates on the next AP, and resumes transit seamlessly.",
+      recoverySteps: [
+        "Detect VDA 5050 CONNECTIONBROKEN; freeze mission state with durable LPN lock",
+        "Fail over T3L2 Wi-Fi radio to adjacent industrial AP (RSSI -58 dBm)",
+        "Publish VDA 5050 ONLINE + replay buffered state packet with intact LPN",
+        "Re-sync Fleet Controller ledger & resume route with 0 lost bins",
+      ],
+    },
+    ZONE_DEADLOCK: {
+      title: "Zone-Lock Deadlock",
+      code: "ZONE_DEADLOCK",
+      statelessImpact: "Stateless Mode A stalls both T3L2 units nose-to-nose in the contested aisle, aborts the lower-priority mission, and drops its loadId -> NULL.",
+      persistentImpact: "Persistent Asset-Ledger (Mode B) + AI Auto-Recovery assigns priority via mission urgency, backs the secondary T3L2 to a staging node without dropping either LPN, and reroutes via clear corridor.",
+      recoverySteps: [
+        "Detect dual-AMR aisle lock contention; hold both Persistent Asset LPNs safely",
+        "Grant corridor priority to lead T3L2; issue yield + A* detour to partner T3L2",
+        "Release contested Zone-Lock token once lead T3L2 clears bottleneck",
+        "Verify both VDA 5050 order states & resume dual-AMR transit cleanly",
+      ],
+    },
+    WEIGHT_MISMATCH: {
+      title: "Bin Weight Mismatch",
+      code: "WEIGHT_MISMATCH",
+      statelessImpact: "Stateless Mode A rejects the conveyor scale check, aborts transfer, and wipes loadId -> NULL — leaving an untraceable overweight bin stranded on deck.",
+      persistentImpact: "Persistent Asset-Ledger (Mode B) + AI Auto-Recovery pauses conveyor transfer, cross-checks deck load cell (+6.4 kg variance) against QPC/material catalog, binds a QC-HOLD tag to the LPN, and reroutes to inspection buffer with full traceability.",
+      recoverySteps: [
+        "Halt transfer on scale variance (+6.4 kg vs. QPC/material nominal weight)",
+        "Cross-check Persistent Asset Ledger LPN against Parts QPC & material spec",
+        "Attach WMS QC_WEIGHT_HOLD flag to LPN (100% asset traceability preserved)",
+        "Reroute T3L2 safely to BUF-02 QC lane & notify Andon without losing loadId",
+      ],
+    },
+  };
+
+  function nowShortTime() {
+    const d = new Date();
+    return d.toTimeString().slice(0, 8);
+  }
+
+  function triggerV11Fault(faultType) {
+    const spec = V11_FAULTS[faultType];
+    if (!spec) return;
+    if (sim.replayIndex !== null) returnToLive();
+
+    const r = getSelectedRobot() || sim.robots[0];
+    if (!r) return;
+
+    // Ensure the selected T3L2 has a real physical load & LPN so Stateless vs. Persistent contrast is immediately visible
+    if (!r.physicalLoad) {
+      const lpn = "LPN-V11-" + (sim.lpnCounter++);
+      r.physicalLoad = lpn;
+      r.fleetLoadId = lpn;
+      r.persistentLedgerId = lpn;
+    } else if (!r.persistentLedgerId) {
+      r.persistentLedgerId = r.physicalLoad;
+    }
+    const lpn = r.persistentLedgerId || r.physicalLoad;
+    const partner = sim.robots.find((b) => b.id !== r.id) || null;
+
+    if (faultType === "PLC_TIMEOUT" || faultType === "WIFI_DROP") {
+      injectFault(faultType, r.id);
+    } else if (faultType === "ZONE_DEADLOCK") {
+      r.fault = "ZONE_DEADLOCK";
+      r.state = "FAULTED";
+      if (partner) {
+        if (!partner.physicalLoad) {
+          const pLpn = "LPN-V11-" + (sim.lpnCounter++);
+          partner.physicalLoad = pLpn;
+          partner.fleetLoadId = pLpn;
+          partner.persistentLedgerId = pLpn;
+        }
+        partner.fault = "ZONE_DEADLOCK";
+        partner.state = "FAULTED";
+      }
+      if (ANDON) {
+        ANDON.raiseAlarm({
+          robotId: r.id,
+          code: "ZONE_DEADLOCK",
+          severity: "CRITICAL",
+          message: r.id + (partner ? " & " + partner.id : "") + " contesting AISLE-A zone lock",
+        });
+      }
+      if (HEATMAP && PF) HEATMAP.recordFault(PF.nearestNodeId(r.x, r.y));
+      if (sim.mode === "stateless") {
+        r.fleetLoadId = null;
+        r.desync = true;
+        sim.kpis.failedHandoffs += 1;
+        createException(r, "Zone-Lock Deadlock aborted stateless mission & orphaned " + lpn);
+        addLog("error", "fault", "[" + r.id + " ZONE DEADLOCK · STATELESS LOSS] Contested aisle stalled " + r.id + (partner ? " & " + partner.id : "") + "; stateless loadId wiped -> NULL!");
+      } else {
+        addLog("warn", "fault", "[" + r.id + " ZONE DEADLOCK · LEDGER HELD] Contested aisle detected between " + r.id + (partner ? " & " + partner.id : "") + ". Persistent ledger preserving " + lpn + ".");
+      }
+      publishBrokerEvent(r.id, "state", buildVdaPacket(r), "FAULT ZONE_DEADLOCK");
+    } else if (faultType === "WEIGHT_MISMATCH") {
+      r.fault = "WEIGHT_MISMATCH";
+      r.state = "FAULTED";
+      if (ANDON) {
+        ANDON.raiseAlarm({
+          robotId: r.id,
+          code: "WEIGHT_MISMATCH",
+          severity: "WARNING",
+          message: "Deck scale (+6.4 kg variance) disagrees with QPC/material spec for " + lpn,
+        });
+      }
+      if (HEATMAP && PF) HEATMAP.recordFault(PF.nearestNodeId(r.x, r.y));
+      if (sim.mode === "stateless") {
+        r.fleetLoadId = null;
+        r.desync = true;
+        sim.kpis.failedHandoffs += 1;
+        createException(r, "Bin Weight Mismatch (+6.4 kg) dropped stateless loadId on " + lpn);
+        addLog("error", "fault", "[" + r.id + " WEIGHT MISMATCH · GHOST LOAD] Scale sensor (+6.4 kg) rejected transfer in Mode A and wiped loadId -> NULL for " + lpn + "!");
+      } else {
+        addLog("warn", "fault", "[" + r.id + " WEIGHT MISMATCH · QC HOLD] Scale sensor (+6.4 kg) disagrees with QPC/material weight. Mode B holding " + lpn + " in Persistent Asset Ledger.");
+      }
+      publishBrokerEvent(r.id, "state", buildVdaPacket(r), "FAULT WEIGHT_MISMATCH");
+    }
+
+    sim.v11Fault = {
+      activeType: faultType,
+      robotId: r.id,
+      partnerRobotId: faultType === "ZONE_DEADLOCK" && partner ? partner.id : null,
+      lpn: lpn,
+      modeAtFault: sim.mode,
+      recovered: false,
+      meta: spec,
+      steps: [
+        {
+          time: nowShortTime(),
+          status: sim.mode === "stateless" ? "err" : "info",
+          text: sim.mode === "stateless"
+            ? "[MODE A · STATELESS] " + spec.title + " on " + r.id + " -> loadId wiped to NULL while " + lpn + " remains physically on deck!"
+            : "[MODE B · PERSISTENT LEDGER] " + spec.title + " detected on " + r.id + " -> " + lpn + " safely locked in Persistent Asset Ledger.",
+        },
+      ],
+    };
+
+    const autoOn = !el.chkV11AutoRecover || el.chkV11AutoRecover.checked;
+    if (sim.mode === "persistent" && autoOn) {
+      runV11AiAutoRecovery();
+    } else {
+      renderV11FaultPanel();
+      renderAll();
+    }
+  }
+
+  function runV11AiAutoRecovery(forceSwitchToModeB) {
+    if (forceSwitchToModeB && sim.mode !== "persistent") {
+      setMode("persistent");
+    }
+    const vf = sim.v11Fault;
+    if (!vf || !vf.activeType || !vf.meta) return;
+
+    const r = sim.robots.find((b) => b.id === vf.robotId) || getSelectedRobot();
+    const partner = vf.partnerRobotId ? sim.robots.find((b) => b.id === vf.partnerRobotId) : null;
+
+    if (r) {
+      if (r.fault) recoverRobot(r, true);
+      r.fleetLoadId = vf.lpn || r.persistentLedgerId || r.physicalLoad;
+      r.persistentLedgerId = r.fleetLoadId;
+      r.desync = false;
+      if (vf.activeType === "WEIGHT_MISMATCH") {
+        assignRoute(r, "BUF-02");
+        r.state = "TO_DROP";
+      }
+    }
+    if (partner && partner.fault) {
+      recoverRobot(partner, true);
+      partner.desync = false;
+      assignRoute(partner, partner.dock || "BAY-2");
+    }
+    if (vf.activeType === "PLC_TIMEOUT") {
+      sim.plc.timeoutActive = false;
+      sim.plc.amrInPosition = true;
+      sim.plc.loadPresentDeck = true;
+      sim.plc.convReadyToRcv = true;
+      sim.plc.transferReq = true;
+      sim.plc.transferAck = true;
+      sim.plc.safetyInterlockOk = true;
+      sim.plc.phase = "COMMITTED";
+      sim.plc.detail = "AI Auto-Recovery re-synced 6/6 PLC LEDs & committed " + (vf.lpn || "LPN") + " on " + (r ? r.id : "T3L2") + ".";
+    }
+
+    const baseTime = nowShortTime();
+    vf.meta.recoverySteps.forEach((stepTxt, i) => {
+      vf.steps.push({
+        time: baseTime + " +" + (i + 1) + "s",
+        status: "done",
+        text: "Step " + (i + 1) + "/4 · " + stepTxt,
+      });
+    });
+    vf.recovered = true;
+    sim.playing = true;
+
+    addLog("ok", "sync", "[AI AUTO-RECOVERY · " + vf.activeType + "] Recovered " + (r ? r.id : "T3L2") + " cleanly with Persistent Asset Ledger intact (" + vf.lpn + ") — 0 ghost loads.");
+    showToast("AI Auto-Recovery complete: " + vf.meta.title + " resolved (0 lost assets)!");
+    renderV11FaultPanel();
+    renderAll();
+  }
+
+  function renderV11FaultPanel() {
+    if (!el.v11FaultTrace) return;
+    const vf = sim.v11Fault;
+
+    const btnMap = {
+      PLC_TIMEOUT: el.btnV11FaultPlc,
+      WIFI_DROP: el.btnV11FaultWifi,
+      ZONE_DEADLOCK: el.btnV11FaultZone,
+      WEIGHT_MISMATCH: el.btnV11FaultWeight,
+    };
+    Object.keys(btnMap).forEach((k) => {
+      if (btnMap[k]) btnMap[k].classList.toggle("active-fault", vf.activeType === k && !vf.recovered);
+    });
+
+    if (el.v11FaultStatusBadge) {
+      if (!vf.activeType) {
+        el.v11FaultStatusBadge.textContent = "FLEET NOMINAL";
+        el.v11FaultStatusBadge.className = "sync-chip chip-ok";
+      } else if (vf.recovered) {
+        el.v11FaultStatusBadge.textContent = "AI AUTO-RECOVERED · 0 LOST";
+        el.v11FaultStatusBadge.className = "sync-chip chip-ok";
+      } else {
+        el.v11FaultStatusBadge.textContent = "FAULT: " + vf.activeType;
+        el.v11FaultStatusBadge.className = "sync-chip chip-err";
+      }
+    }
+
+    if (!vf.activeType || !vf.meta) return;
+
+    const isStateless = sim.mode === "stateless";
+    const actionsHtml = !vf.recovered
+      ? (isStateless
+        ? '<div class="v11-recovery-actions"><button id="btn-v11-switch-modeb-recover" class="btn btn-success btn-sm" type="button">&#9889; Switch to Mode B (Persistent Ledger) &amp; Run AI Auto-Recovery</button></div>'
+        : '<div class="v11-recovery-actions"><button id="btn-v11-run-recovery" class="btn btn-success btn-sm" type="button">&#9889; Run AI Auto-Recovery Now</button></div>')
+      : "";
+
+    el.v11FaultTrace.innerHTML =
+      '<div class="v11-compare-grid">' +
+        '<div class="v11-compare-card stateless' + (isStateless ? " active-mode" : "") + '">' +
+          '<div class="v11-compare-title"><span>Mode A · Stateless Controller</span><span class="ai-step-tag err">ASSET LOST</span></div>' +
+          '<div>' + escHtml(vf.meta.statelessImpact) + '</div>' +
+        '</div>' +
+        '<div class="v11-compare-card persistent' + (!isStateless ? " active-mode" : "") + '">' +
+          '<div class="v11-compare-title"><span>Mode B · Persistent Ledger + AI Auto-Recovery</span><span class="ai-step-tag ok">0 LOST ASSETS</span></div>' +
+          '<div>' + escHtml(vf.meta.persistentImpact) + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="small-muted" style="font-size:11px;margin-bottom:4px;">Live Recovery Trace · Target <strong class="mono">' + escHtml(vf.robotId) + '</strong> · Asset <strong class="mono">' + escHtml(vf.lpn) + '</strong></div>' +
+      '<div class="v11-recovery-steps">' +
+        vf.steps.map((s) =>
+          '<div class="v11-rec-step ' + s.status + '">' +
+            '<span class="v11-rec-step-time">' + escHtml(s.time) + '</span>' +
+            '<span>' + escHtml(s.text) + '</span>' +
+          '</div>'
+        ).join("") +
+      '</div>' +
+      actionsHtml;
+  }
+
+  // Event listeners for v11.0 3-Agent Crew & Fault Auto-Recovery
+  if (el.btnAiModeSingle) el.btnAiModeSingle.addEventListener("click", () => setAiLabMode("single"));
+  if (el.btnAiModeCrew) el.btnAiModeCrew.addEventListener("click", () => setAiLabMode("crew"));
+  if (el.crewScenarios) {
+    el.crewScenarios.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-crew-sc-id]");
+      if (!btn) return;
+      sim.aiLab.crewScenarioId = btn.dataset.crewScId;
+      if (sim.aiLab.crewLastEval) {
+        const hit = sim.aiLab.crewLastEval.results.find((r) => r.scenario.id === btn.dataset.crewScId);
+        if (hit) sim.aiLab.crewLastRun = hit;
+      }
+      renderCrewLab();
+    });
+  }
+  if (el.crewEvalTableBody) {
+    el.crewEvalTableBody.addEventListener("click", (e) => {
+      const row = e.target.closest("tr[data-crew-sc-id]");
+      if (!row || !sim.aiLab.crewLastEval) return;
+      sim.aiLab.crewScenarioId = row.dataset.crewScId;
+      const hit = sim.aiLab.crewLastEval.results.find((r) => r.scenario.id === row.dataset.crewScId);
+      if (hit) sim.aiLab.crewLastRun = hit;
+      renderCrewLab();
+    });
+  }
+  if (el.btnCrewRunScenario) el.btnCrewRunScenario.addEventListener("click", () => executeCrewScenarioLive(sim.aiLab.crewScenarioId));
+  if (el.btnCrewRunEval) el.btnCrewRunEval.addEventListener("click", () => runCrewEvalSuiteLive());
+
+  if (el.btnV11FaultPlc) el.btnV11FaultPlc.addEventListener("click", () => triggerV11Fault("PLC_TIMEOUT"));
+  if (el.btnV11FaultWifi) el.btnV11FaultWifi.addEventListener("click", () => triggerV11Fault("WIFI_DROP"));
+  if (el.btnV11FaultZone) el.btnV11FaultZone.addEventListener("click", () => triggerV11Fault("ZONE_DEADLOCK"));
+  if (el.btnV11FaultWeight) el.btnV11FaultWeight.addEventListener("click", () => triggerV11Fault("WEIGHT_MISMATCH"));
+  if (el.v11FaultTrace) {
+    el.v11FaultTrace.addEventListener("click", (e) => {
+      if (e.target.closest("#btn-v11-run-recovery")) runV11AiAutoRecovery(false);
+      if (e.target.closest("#btn-v11-switch-modeb-recover")) runV11AiAutoRecovery(true);
+    });
+  }
+
   // Boot
   loadWfCompleted();
   loadSavedHwConfig();
@@ -4371,7 +4951,7 @@
   refreshDispatcherStations();
   resetAll(true);
   refreshDispatcherRobots();
-  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v10.0 ready! Try Levels 6-8 in Workflow Lab (Material Routing, ESD, Multi-Bin PLC) or add custom parts in Parts & QPC!");
+  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v11.0 ready! Try the 3-Agent Industrial Crew inside AI Dispatcher Lab or inject a Mid-Mission Shop-Floor Fault below!");
   renderAll();
   requestAnimationFrame(tick);
 })();

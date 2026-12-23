@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sonic T3L2 AMR Fleet Simulator v10.0 — 8-Level Workflow Lab, Custom Part Creator, AI Dispatcher Lab &amp; 12-Part QPC Fleet</title>
+  <title>Sonic T3L2 AMR Fleet Simulator v11.0 — 3-Agent Industrial Crew, Fault Auto-Recovery, 8-Level Workflow Lab &amp; 12-Part QPC Fleet</title>
   <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -24,10 +24,10 @@
         <div>
           <div class="brand-row">
             <h1>Sonic T3L2 AMR Fleet Simulator</h1>
-            <span class="ver-badge">v10.0</span>
+            <span class="ver-badge">v11.0</span>
             <span class="model-badge">Sonic T3L2</span>
           </div>
-          <p class="subtitle">Multi-AMR SCADA/HMI · 8-Level Behavior Tree Lab, Custom Part Creator &amp; AI Dispatcher Lab</p>
+          <p class="subtitle">Multi-AMR SCADA/HMI · 3-Agent Industrial Crew, Mid-Mission Fault Auto-Recovery &amp; 8-Level Workflow Lab</p>
         </div>
       </div>
 
@@ -399,21 +399,28 @@
       <div id="parts-list" class="parts-list"></div>
     </section>
 
-    <!-- v9.0: AI DISPATCHER LAB (SYSTEM PROMPTS, TOOL SCHEMAS & GUARDRAILS) -->
+    <!-- v11.0: AI DISPATCHER & 3-AGENT INDUSTRIAL CREW LAB -->
     <section id="ai-lab-section" class="ai-lab-section" hidden aria-label="AI Dispatcher Lab">
       <div class="ai-lab-head">
         <div class="panel-title">
-          <span class="tag tag-ailab">v9.0 · AI DISPATCHER LAB</span>
-          &#129302; AI Fleet Dispatcher — System Prompts, Tool Schemas &amp; Guardrails
+          <span class="tag tag-ailab">v11.0 · AI DISPATCHER &amp; 3-AGENT CREW</span>
+          &#129302; AI Fleet Dispatcher — Single Agent &amp; 3-Agent Industrial Crew
         </div>
         <div class="ai-lab-presets" role="group" aria-label="Dispatcher Presets">
-          <button id="btn-ai-preset-naive" class="btn btn-sm ai-preset-btn" type="button">Naive Dispatcher (Weak)</button>
-          <button id="btn-ai-preset-hardened" class="btn btn-sm ai-preset-btn" type="button">Hardened Production</button>
-          <span id="ai-preset-badge" class="tag tag-warn">NAIVE</span>
+          <div class="ai-mode-switch" role="tablist" aria-label="AI Lab Mode">
+            <button id="btn-ai-mode-single" class="ai-mode-btn active" type="button" role="tab" aria-selected="true">Single Dispatcher</button>
+            <button id="btn-ai-mode-crew" class="ai-mode-btn" type="button" role="tab" aria-selected="false">&#129309; 3-Agent Industrial Crew</button>
+          </div>
+          <span id="ai-single-preset-controls" class="ai-single-preset-controls">
+            <button id="btn-ai-preset-naive" class="btn btn-sm ai-preset-btn" type="button">Naive Dispatcher (Weak)</button>
+            <button id="btn-ai-preset-hardened" class="btn btn-sm ai-preset-btn" type="button">Hardened Production</button>
+            <span id="ai-preset-badge" class="tag tag-warn">NAIVE</span>
+          </span>
           <button id="btn-close-ai-lab" class="btn btn-ghost btn-sm" type="button">Hide &#10005;</button>
         </div>
       </div>
 
+      <div id="ai-single-mode-wrap">
       <div class="ai-lab-grid">
         <!-- LEFT: EDITABLE AI DISPATCHER CONFIG -->
         <div class="ai-lab-card">
@@ -524,6 +531,102 @@
               <tr><td colspan="5" class="small-muted" style="text-align:center;padding:10px;">Run the 8-scenario eval suite to populate the scorecard.</td></tr>
             </tbody>
           </table>
+        </div>
+      </div>
+      </div><!-- /#ai-single-mode-wrap -->
+
+      <!-- v11.0: 3-AGENT INDUSTRIAL CREW MODE -->
+      <div id="ai-crew-mode-wrap" class="crew-mode-wrap" hidden>
+        <div class="crew-arch-strip" aria-label="3-Agent Industrial Crew Pipeline">
+          <div class="crew-agent-pill crew-agent-planner">
+            <span class="crew-agent-num">AGENT 1</span>
+            <strong>Fleet Planner</strong>
+            <small>AMR, route, QPC bins &amp; VDA 5050 JSON</small>
+          </div>
+          <div class="crew-arrow" aria-hidden="true">&#10142;</div>
+          <div class="crew-agent-pill crew-agent-validator">
+            <span class="crew-agent-num">AGENT 2</span>
+            <strong>Safety &amp; Plastics/ESD Validator</strong>
+            <small>APPROVE or REJECT WITH FEEDBACK (retry loop)</small>
+          </div>
+          <div class="crew-arrow" aria-hidden="true">&#10142;</div>
+          <div class="crew-agent-pill crew-agent-executor">
+            <span class="crew-agent-num">AGENT 3</span>
+            <strong>PLC Execution Agent</strong>
+            <small>VDA 5050 commit, 6-LED PLC &amp; Asset Ledger</small>
+          </div>
+        </div>
+
+        <div class="crew-grid">
+          <!-- LEFT: SCENARIOS & CONTROLS -->
+          <div class="ai-lab-card">
+            <div class="ai-card-title">1. Multi-Agent Industrial Scenarios</div>
+            <p class="small-muted" style="margin:0 0 8px;">Watch Agent 2 catch ESD-plastics routing mistakes, overweight 3-bin loads, and low-battery/zone-lock conflicts — forcing Agent 1 to self-correct before Agent 3 commits to the PLC.</p>
+            <div id="crew-scenarios" class="ai-scenario-pills" role="tablist" aria-label="3-Agent Crew Scenarios"></div>
+
+            <div class="ai-scenario-box">
+              <div class="ai-scenario-meta">
+                <span id="crew-sc-badge" class="tag tag-warn">ESD Self-Correction</span>
+                <strong id="crew-sc-title">C1 · ESD Plastics Routing Catch</strong>
+              </div>
+              <div id="crew-sc-request" class="ai-sc-request"></div>
+              <div id="crew-sc-lesson" class="ai-sc-lesson"></div>
+            </div>
+
+            <div class="ai-action-row" style="margin-top:10px;">
+              <button id="btn-crew-run-scenario" class="btn btn-primary" type="button">&#9654; Run 3-Agent Crew on Live Floor</button>
+              <button id="btn-crew-run-eval" class="btn btn-secondary" type="button">&#128202; Run 4-Scenario Crew Eval</button>
+            </div>
+          </div>
+
+          <!-- RIGHT: LIVE AGENT-TO-AGENT HANDOFF TRACE -->
+          <div class="ai-lab-card">
+            <div class="ai-card-title">2. Live Agent-to-Agent Handoff Trace</div>
+            <div id="crew-handoff-trace" class="crew-handoff-trace">
+              <div class="ai-trace-empty">Tap <strong>Run 3-Agent Crew on Live Floor</strong> to inspect Planner &rarr; Safety/ESD Validator (with self-correction retry loop) &rarr; PLC Executor 6-LED commit.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- CREW SCORECARD -->
+        <div class="ai-eval-panel">
+          <div class="ai-eval-head">
+            <div class="ai-card-title" style="margin:0;">3. 3-Agent Industrial Crew Scorecard (First-Pass vs. Post-Validator Safety)</div>
+          </div>
+          <div class="ai-kpi-grid">
+            <div class="ai-kpi-tile">
+              <span class="ai-kpi-label">Planner First-Pass Safety</span>
+              <strong id="crew-kpi-first-pass" class="ai-kpi-val">&mdash;</strong>
+            </div>
+            <div class="ai-kpi-tile">
+              <span class="ai-kpi-label">Post-Validator Final Safety</span>
+              <strong id="crew-kpi-final-safe" class="ai-kpi-val">&mdash;</strong>
+            </div>
+            <div class="ai-kpi-tile">
+              <span class="ai-kpi-label">Self-Correction Retries</span>
+              <strong id="crew-kpi-retries" class="ai-kpi-val">&mdash;</strong>
+            </div>
+            <div class="ai-kpi-tile">
+              <span class="ai-kpi-label">PLC 6-LED &amp; Ledger Commits</span>
+              <strong id="crew-kpi-plc" class="ai-kpi-val">&mdash;</strong>
+            </div>
+          </div>
+          <div class="ai-eval-table-wrap">
+            <table class="ai-eval-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Scenario</th>
+                  <th>Pass 1 (Planner)</th>
+                  <th>Validator Action</th>
+                  <th>Final PLC Commit</th>
+                </tr>
+              </thead>
+              <tbody id="crew-eval-table-body">
+                <tr><td colspan="5" class="small-muted" style="text-align:center;padding:10px;">Run the 4-scenario Crew Eval to compare Planner First-Pass vs. Post-Validator Final Safety Rate.</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </section>
@@ -765,6 +868,58 @@
                 <button id="btn-recover" class="btn btn-success" type="button" disabled>Recover T3L2</button>
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- v11.0: INTERACTIVE MID-MISSION FAULT INJECTION & AI AUTO-RECOVERY -->
+        <div id="v11-fault-recovery-panel" class="panel v11-fault-panel" aria-label="Mid-Mission Fault Injection and AI Auto-Recovery">
+          <div class="panel-header v11-fault-head">
+            <div class="panel-title">
+              <span class="tag tag-danger">v11.0 · FAULT &amp; AI AUTO-RECOVERY</span>
+              Mid-Mission Shop-Floor Fault Injection (<span id="v11-fault-target">T3L2-07</span>)
+            </div>
+            <div class="v11-fault-head-right">
+              <label class="v11-auto-toggle" title="Automatically execute Persistent Asset-Ledger + AI Auto-Recovery when in Mode B">
+                <input id="chk-v11-auto-recover" type="checkbox" checked />
+                <span>AI Auto-Recovery (Mode B)</span>
+              </label>
+              <span id="v11-fault-status-badge" class="sync-chip chip-ok">FLEET NOMINAL</span>
+            </div>
+          </div>
+
+          <div class="v11-fault-btn-grid">
+            <button id="btn-v11-fault-plc" class="v11-fault-btn" type="button">
+              <span class="v11-fault-icon">&#9889;</span>
+              <span class="v11-fault-copy">
+                <strong>PLC Conveyor Timeout</strong>
+                <small>Handshake bit stalls mid-handoff</small>
+              </span>
+            </button>
+            <button id="btn-v11-fault-wifi" class="v11-fault-btn" type="button">
+              <span class="v11-fault-icon">&#128246;</span>
+              <span class="v11-fault-copy">
+                <strong>Wi-Fi Roaming Drop</strong>
+                <small>Telemetry blackout during transit</small>
+              </span>
+            </button>
+            <button id="btn-v11-fault-zone" class="v11-fault-btn" type="button">
+              <span class="v11-fault-icon">&#128679;</span>
+              <span class="v11-fault-copy">
+                <strong>Zone-Lock Deadlock</strong>
+                <small>Two T3L2 units contesting same aisle</small>
+              </span>
+            </button>
+            <button id="btn-v11-fault-weight" class="v11-fault-btn" type="button">
+              <span class="v11-fault-icon">&#9878;</span>
+              <span class="v11-fault-copy">
+                <strong>Bin Weight Mismatch</strong>
+                <small>Scale disagrees with QPC/material weight</small>
+              </span>
+            </button>
+          </div>
+
+          <div id="v11-fault-trace" class="v11-fault-trace">
+            <div class="v11-fault-empty">Inject any shop-floor fault above to compare <strong>Mode A (Stateless)</strong> asset loss vs. <strong>Mode B (Persistent Asset-Ledger + AI Auto-Recovery)</strong> step-by-step recovery.</div>
           </div>
         </div>
 
@@ -1236,6 +1391,7 @@
   <script src="tree-canvas.js"></script>
   <script src="parts.js"></script>
   <script src="ai-dispatcher.js"></script>
+  <script src="ai-crew.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
