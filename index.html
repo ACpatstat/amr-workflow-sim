@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sonic T3L2 AMR Fleet Simulator v5 — T3L2 Config, Heatmap, A/B Benchmark &amp; ISA-18.2 Andon</title>
+  <title>Sonic T3L2 AMR Fleet Simulator v6 — Workflow Tree Builder &amp; Beginner Debug Lab</title>
   <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -24,10 +24,10 @@
         <div>
           <div class="brand-row">
             <h1>Sonic T3L2 AMR Fleet Simulator</h1>
-            <span class="ver-badge">v5.0</span>
+            <span class="ver-badge">v6.0</span>
             <span class="model-badge">Sonic T3L2</span>
           </div>
-          <p class="subtitle">Multi-AMR SCADA/HMI · T3L2 Customizer, Heatmap, A/B Benchmark &amp; ISA-18.2 Andon</p>
+          <p class="subtitle">Multi-AMR SCADA/HMI · Behavior Tree Workflow Builder, Debug Lab &amp; Sonic T3L2</p>
         </div>
       </div>
 
@@ -75,6 +75,9 @@
           <span class="sl-lamp sl-green"></span>
           <span id="stack-light-text" class="mono">ANDON OK</span>
         </div>
+        <button id="btn-open-wf-lab" class="btn btn-wflab" type="button" title="Open Beginner Behavior Tree Builder &amp; Debug Lab">
+          &#127795; Workflow Lab
+        </button>
         <button id="btn-open-config" class="btn btn-config" type="button" title="Customize Sonic T3L2 Hardware, Top Module & Fleet Size">
           T3L2 Config
         </button>
@@ -144,6 +147,107 @@
       <div class="kpi-card">
         <span class="kpi-label">FLEET UTILIZATION</span>
         <strong class="kpi-val mono" id="kpi-util">0%</strong>
+      </div>
+    </section>
+
+
+    <!-- WORKFLOW TREE BUILDER & BEGINNER DEBUG LAB (v6) -->
+    <section id="wf-lab-section" class="wf-lab-section" hidden aria-label="Workflow Tree Builder and Beginner Debug Lab">
+      <div class="panel wf-lab-panel">
+        <div class="panel-header wf-lab-head">
+          <div class="panel-title">
+            <span class="tag tag-wflab">WORKFLOW LAB · v6</span>
+            Sonic T3L2 Behavior Tree Builder &amp; Beginner Debug Lab
+          </div>
+          <div class="wf-head-actions">
+            <button id="btn-wf-blank-tree" class="btn btn-ghost btn-sm" type="button">Blank Tree</button>
+            <button id="btn-wf-save-tree" class="btn btn-secondary btn-sm" type="button">Save Custom Tree</button>
+            <button id="btn-wf-export-tree" class="btn btn-ghost btn-sm" type="button">Export JSON</button>
+            <button id="btn-wf-import-tree" class="btn btn-ghost btn-sm" type="button">Import JSON</button>
+            <input id="wf-import-file" type="file" accept=".json,application/json" hidden />
+            <button id="btn-close-wf-lab" class="btn btn-outline btn-sm" type="button">Close Lab &times;</button>
+          </div>
+        </div>
+
+        <!-- 5 PROGRESSIVE LAB PICKER -->
+        <div id="wf-lab-tabs" class="wf-lab-tabs" role="tablist" aria-label="Debug Labs"></div>
+
+        <!-- MISSION BRIEF & GOAL CHECKLIST -->
+        <div class="wf-brief-grid">
+          <div class="wf-brief-card">
+            <div class="wf-brief-top">
+              <div>
+                <span id="wf-lab-level" class="tag tag-cyan">Level 1 · Start Here</span>
+                <h3 id="wf-lab-title">The Ghost Load Bug</h3>
+              </div>
+              <div class="wf-brief-btns">
+                <button id="btn-wf-hint" class="btn btn-warn btn-sm" type="button">Need a Hint?</button>
+                <button id="btn-wf-reset-lab" class="btn btn-ghost btn-sm" type="button">Reset Lab</button>
+              </div>
+            </div>
+            <p id="wf-lab-brief" class="wf-brief-text"></p>
+            <div id="wf-hint-box" class="wf-hint-box" hidden></div>
+          </div>
+
+          <div class="wf-goals-card">
+            <div class="wf-goals-head">
+              <span class="group-label">GOAL CHECKLIST</span>
+              <span id="wf-pass-banner" class="sync-chip chip-ok" hidden>&#10003; LAB PASSED!</span>
+            </div>
+            <ul id="wf-goal-list" class="wf-goal-list"></ul>
+          </div>
+        </div>
+
+        <!-- DEBUGGER CONTROLS -->
+        <div class="wf-debugger-bar">
+          <div class="wf-debug-btns">
+            <button id="btn-wf-run" class="btn btn-primary btn-sm" type="button">&#9654; Run Tree</button>
+            <button id="btn-wf-step" class="btn btn-secondary btn-sm" type="button">&#9197; Step Next</button>
+            <button id="btn-wf-pause" class="btn btn-warn btn-sm" type="button" disabled>&#10074;&#10074; Pause</button>
+            <button id="btn-wf-reset-run" class="btn btn-ghost btn-sm" type="button">&#8634; Reset Run</button>
+          </div>
+          <div class="wf-debug-status">
+            <span class="small-muted">Tap any <strong style="color:#fda4af;">●</strong> dot to set a breakpoint · Drives <strong>T3L2-07</strong> live on the floor below!</span>
+            <span id="wf-run-status" class="sync-chip chip-neutral">IDLE</span>
+          </div>
+        </div>
+
+        <!-- MAIN 2-COLUMN BUILDER + BLACKBOARD -->
+        <div class="wf-workspace-grid">
+          <!-- LEFT: TREE EDITOR + ADD NODE PALETTE -->
+          <div class="wf-editor-col">
+            <div class="wf-subhead">
+              <span>BEHAVIOR TREE EDITOR</span>
+              <span id="wf-parent-label" class="mono small-muted">Target parent: SEQUENCE (Root)</span>
+            </div>
+            <div id="wf-tree-view" class="wf-tree-view"></div>
+
+            <div class="wf-palette-wrap">
+              <div class="wf-subhead">
+                <span>+ ADD NODE TO SELECTED CONTROL NODE</span>
+                <span class="small-muted">Tap to insert</span>
+              </div>
+              <div id="wf-palette" class="wf-palette"></div>
+            </div>
+          </div>
+
+          <!-- RIGHT: LIVE BLACKBOARD + EXECUTION TRACE -->
+          <div class="wf-inspector-col">
+            <div class="wf-subhead">
+              <span>LIVE BLACKBOARD (T3L2-07 MEMORY)</span>
+              <span class="mono small-muted">Updates every step</span>
+            </div>
+            <div id="wf-blackboard" class="wf-blackboard mono"></div>
+
+            <div class="wf-subhead" style="margin-top:10px;">
+              <span>STEP-BY-STEP EXECUTION TRACE</span>
+              <span class="small-muted">Plain-English debugger log</span>
+            </div>
+            <div id="wf-trace-log" class="wf-trace-log">
+              <div class="empty-state">Click <strong>&#9654; Run Tree</strong> or <strong>&#9197; Step Next</strong> to trace your Behavior Tree step-by-step.</div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -679,7 +783,7 @@
   <aside id="notes-drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
     <div class="drawer-header">
       <div>
-        <span class="tag">ARCHITECTURE BRIEF · v5 · SONIC T3L2</span>
+        <span class="tag">ARCHITECTURE BRIEF · v6 · SONIC T3L2</span>
         <h2 id="drawer-title">Why AMRs Lose Load State (And How to Fix It)</h2>
       </div>
       <button id="btn-close-notes" class="btn btn-ghost" type="button" aria-label="Close Engineering Notes">&times;</button>
@@ -846,6 +950,7 @@
   <script src="heatmap.js"></script>
   <script src="benchmark.js"></script>
   <script src="andon.js"></script>
+  <script src="workflows.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

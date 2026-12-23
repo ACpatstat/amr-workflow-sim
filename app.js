@@ -9,6 +9,9 @@
   const HEATMAP = window.AMRHeatmap;
   const BENCH = window.AMRBenchmark;
   const ANDON = window.AMRAndon;
+  const WF = window.AMRWorkflows;
+  const WF_PASSED_KEY = "sonic_t3l2_wf_passed_v6";
+  const WF_SAVED_KEY = "sonic_t3l2_wf_saved_v6";
 
   const LAYOUT_STORAGE_KEY = "sonic_t3l2_amr_layout_v4";
   const HW_CONFIG_STORAGE_KEY = "sonic_t3l2_hw_config_v5";
@@ -84,6 +87,15 @@
     heatmapAccum: 0,
     lastBenchmark: null,
     hwConfig: Object.assign({}, DEFAULT_HW_CONFIG),
+    wfLab: {
+      open: false,
+      labId: "lab1",
+      tree: null,
+      selectedParentId: null,
+      runner: null,
+      runTimer: null,
+      completedLabs: {},
+    },
     plc: {
       amrInPosition: false,
       loadPresentDeck: false,
@@ -172,6 +184,34 @@
 
     stackLightPill: document.getElementById("stack-light-pill"),
     stackLightText: document.getElementById("stack-light-text"),
+    btnOpenWfLab: document.getElementById("btn-open-wf-lab"),
+    wfLabSection: document.getElementById("wf-lab-section"),
+    btnCloseWfLab: document.getElementById("btn-close-wf-lab"),
+    btnWfBlankTree: document.getElementById("btn-wf-blank-tree"),
+    btnWfSaveTree: document.getElementById("btn-wf-save-tree"),
+    btnWfExportTree: document.getElementById("btn-wf-export-tree"),
+    btnWfImportTree: document.getElementById("btn-wf-import-tree"),
+    wfImportFile: document.getElementById("wf-import-file"),
+    wfLabTabs: document.getElementById("wf-lab-tabs"),
+    wfLabLevel: document.getElementById("wf-lab-level"),
+    wfLabTitle: document.getElementById("wf-lab-title"),
+    wfLabBrief: document.getElementById("wf-lab-brief"),
+    btnWfHint: document.getElementById("btn-wf-hint"),
+    wfHintBox: document.getElementById("wf-hint-box"),
+    btnWfResetLab: document.getElementById("btn-wf-reset-lab"),
+    wfPassBanner: document.getElementById("wf-pass-banner"),
+    wfGoalList: document.getElementById("wf-goal-list"),
+    btnWfRun: document.getElementById("btn-wf-run"),
+    btnWfStep: document.getElementById("btn-wf-step"),
+    btnWfPause: document.getElementById("btn-wf-pause"),
+    btnWfResetRun: document.getElementById("btn-wf-reset-run"),
+    wfRunStatus: document.getElementById("wf-run-status"),
+    wfParentLabel: document.getElementById("wf-parent-label"),
+    wfTreeView: document.getElementById("wf-tree-view"),
+    wfPalette: document.getElementById("wf-palette"),
+    wfBlackboard: document.getElementById("wf-blackboard"),
+    wfTraceLog: document.getElementById("wf-trace-log"),
+
     btnOpenConfig: document.getElementById("btn-open-config"),
     btnOpenBenchmark: document.getElementById("btn-open-benchmark"),
     btnStartDemo: document.getElementById("btn-start-demo"),
@@ -2799,13 +2839,446 @@
     showToast("Downloaded A/B Benchmark JSON");
   });
 
+
+  // === v6: WORKFLOW TREE BUILDER & BEGINNER DEBUG LAB ===
+  function loadWfCompleted() {
+    try {
+      const raw = localStorage.getItem(WF_PASSED_KEY);
+      if (raw) sim.wfLab.completedLabs = JSON.parse(raw) || {};
+    } catch (_) {}
+  }
+
+  function saveWfCompleted() {
+    try { localStorage.setItem(WF_PASSED_KEY, JSON.stringify(sim.wfLab.completedLabs)); } catch (_) {}
+  }
+
+  function stopWfRunTimer() {
+    clearInterval(sim.wfLab.runTimer);
+    sim.wfLab.runTimer = null;
+    el.btnWfPause.disabled = true;
+  }
+
+  function syncFloorFromBlackboard(bb) {
+    if (!bb) return;
+    const r = sim.robots.find((bot) => bot.id === "T3L2-07") || sim.robots[0];
+    if (!r) return;
+    sim.selectedAmrId = r.id;
+
+    const stations = getStationsMap();
+    const stKey = bb.robotPos === "CHARGE" ? r.dock : bb.robotPos;
+    const pos = stations[stKey] || stations["BAY-1"] || { x: 125, y: 370 };
+    r.x = pos.x;
+    r.y = pos.y;
+    r.battery = bb.battery;
+    r.charging = bb.robotPos === "CHARGE" || bb.robotPos === "BAY-1";
+    r.physicalLoad = bb.deckOccupied ? (bb.physicalLpn || "LPN-401") : null;
+    r.fleetLoadId = bb.boundLoadId;
+    r.persistentLedgerId = bb.wmsLedgerLoadId;
+    r.desync = Boolean(bb.ghostLoad);
+    r.state = bb.ghostLoad ? "GHOST LOAD" : bb.deliveredCleanly ? "DELIVERED" : bb.deckOccupied ? "CARRYING" : "WF_LAB";
+    r.wmsLocation = bb.wmsLedgerLoadId ? (bb.deliveredCleanly ? bb.robotPos : "IN_TRANSIT (" + r.id + ")") : "UNBOUND";
+    r.acks = {
+      pick: Boolean(bb.pickedAtPick01),
+      transit: Boolean(bb.everBoundToWms),
+      drop: Boolean(bb.deliveredCleanly),
+    };
+
+    // Sync CONV-PLC LEDs live
+    sim.plc.amrInPosition = bb.robotPos === "CONV-PLC";
+    sim.plc.loadPresentDeck = Boolean(bb.deckOccupied);
+    sim.plc.convReadyToRcv = bb.robotPos === "CONV-PLC" ? Boolean(bb.plcReady) : true;
+    sim.plc.transferReq = Boolean(bb.plcTransferReq);
+    sim.plc.transferAck = Boolean(bb.plcAck);
+    sim.plc.safetyInterlockOk = Boolean(bb.safetyInterlockOk);
+    sim.plc.phase = bb.plcTransferCommitted ? "COMMITTED" : bb.plcAck ? "TRANSFER_ACK" : bb.plcTransferReq ? "TRANSFER_REQ" : "IDLE";
+    sim.plc.detail = bb.robotPos === "CONV-PLC"
+      ? "Workflow Lab on T3L2-07 at CONV-PLC · READY=" + bb.plcReady + " REQ=" + bb.plcTransferReq + " ACK=" + bb.plcAck
+      : "Workflow Lab active on T3L2-07 · Currently at " + bb.robotPos;
+
+    publishBrokerEvent(r.id, "state", buildVdaPacket(r), "WF_LAB " + bb.robotPos);
+    renderRobotsSvg();
+    renderPlcPanel();
+    renderSelectedInspector();
+    renderFleetCards();
+  }
+
+  function resetWfRunner() {
+    if (!WF || !sim.wfLab.tree) return;
+    stopWfRunTimer();
+    sim.wfLab.runner = WF.createRunner(sim.wfLab.tree, sim.wfLab.labId);
+    syncFloorFromBlackboard(sim.wfLab.runner.getBlackboard());
+    renderWfLab();
+  }
+
+  function loadWfLab(labId, forceStarter) {
+    if (!WF) return;
+    stopWfRunTimer();
+    const lab = WF.LABS.find((l) => l.id === labId) || WF.LABS[0];
+    sim.wfLab.labId = lab.id;
+
+    let tree = null;
+    if (!forceStarter) {
+      try {
+        const savedAll = JSON.parse(localStorage.getItem(WF_SAVED_KEY) || "{}");
+        if (savedAll[lab.id]) tree = WF.cloneTree(savedAll[lab.id]);
+      } catch (_) {}
+    }
+    if (!tree) tree = lab.buildStarterTree();
+
+    sim.wfLab.tree = tree;
+    sim.wfLab.selectedParentId = tree.id;
+    el.wfHintBox.hidden = true;
+    el.wfHintBox.textContent = "💡 Hint: " + lab.hint;
+    el.wfLabLevel.textContent = lab.level;
+    el.wfLabTitle.textContent = lab.title;
+    el.wfLabBrief.textContent = lab.brief;
+
+    resetWfRunner();
+  }
+
+  function executeOneWfStep(ignoreBp) {
+    if (!sim.wfLab.runner) resetWfRunner();
+    const runner = sim.wfLab.runner;
+    const out = runner.step(Boolean(ignoreBp));
+    syncFloorFromBlackboard(runner.getBlackboard());
+    renderWfLab();
+
+    if (out.pausedAtBreakpoint) {
+      stopWfRunTimer();
+      showToast("Paused at breakpoint — inspect Blackboard, then click Step Next or Run!");
+      return;
+    }
+
+    if (out.done) {
+      stopWfRunTimer();
+      const goals = runner.getGoals();
+      if (goals.passed) {
+        sim.wfLab.completedLabs[sim.wfLab.labId] = true;
+        saveWfCompleted();
+        renderWfLab();
+        showToast("🎉 Lab Passed! Your Sonic T3L2 workflow ran cleanly with 0 Ghost Loads!");
+        addLog("ok", "sync", "[WORKFLOW LAB PASSED] Completed " + sim.wfLab.labId.toUpperCase() + " cleanly on T3L2-07!");
+      } else if (out.status === "FAILURE") {
+        addLog("error", "fault", "[WORKFLOW LAB] " + (runner.getLastError() || "Workflow failed — inspect the red node!"));
+      }
+    }
+  }
+
+  function renderWfPalette() {
+    if (!WF || !el.wfPalette) return;
+    const groups = [
+      { key: "navigation", title: "Navigation" },
+      { key: "load", title: "Load & Sensors" },
+      { key: "plc", title: "PLC Handshake" },
+      { key: "control", title: "Control / Recovery" },
+    ];
+    el.wfPalette.innerHTML = groups
+      .map((g) => {
+        const nodes = Object.values(WF.NODE_CATALOG).filter((n) => n.category === g.key);
+        return (
+          '<div class="wf-pal-group">' +
+            '<div class="wf-pal-group-title">' + g.title + '</div>' +
+            '<div class="wf-pal-btns">' +
+              nodes
+                .map(
+                  (n) =>
+                    '<button type="button" class="wf-pal-btn cat-' + n.category + '" data-ntype="' + n.type + '" title="' + n.desc + '">' +
+                      n.icon + ' ' + n.label +
+                    '</button>'
+                )
+                .join("") +
+            '</div>' +
+          '</div>'
+        );
+      })
+      .join("");
+
+    el.wfPalette.querySelectorAll(".wf-pal-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const added = WF.addChildNode(sim.wfLab.tree, sim.wfLab.selectedParentId, btn.dataset.ntype);
+        if (added) {
+          if (WF.NODE_CATALOG[added.type].isControl) {
+            sim.wfLab.selectedParentId = added.id;
+          }
+          resetWfRunner();
+          showToast("Added " + added.type + " to tree");
+        }
+      });
+    });
+  }
+
+  function renderBtNodeHtml(node, depth, statuses, messages, isRoot) {
+    const def = WF.NODE_CATALOG[node.type] || { icon: "•", label: node.type, desc: "", isControl: false };
+    const st = statuses[node.id] || "IDLE";
+    const isTargetParent = def.isControl && sim.wfLab.selectedParentId === node.id;
+    const indentPx = depth * 18;
+
+    let paramHtml = "";
+    if (node.type === "MOVE_TO") {
+      paramHtml =
+        '<select class="bt-param-select" data-nid="' + node.id + '" data-pkey="station" aria-label="Target Station">' +
+        WF.STATIONS.map((s) => '<option value="' + s + '"' + (node.params.station === s ? " selected" : "") + '>' + s + '</option>').join("") +
+        '</select>';
+    } else if (node.type === "RETRY") {
+      paramHtml =
+        '<select class="bt-param-select" data-nid="' + node.id + '" data-pkey="attempts" aria-label="Retry Attempts">' +
+        [1, 2, 3, 4].map((n) => '<option value="' + n + '"' + (Number(node.params.attempts) === n ? " selected" : "") + '>' + n + 'x</option>').join("") +
+        '</select>';
+    }
+
+    const rowCls =
+      "bt-row" +
+      (def.isControl ? " is-control" : "") +
+      (isTargetParent ? " is-target-parent" : "") +
+      (st !== "IDLE" ? " st-" + st : "");
+
+    let html =
+      '<div class="bt-node-wrap" style="margin-left:' + indentPx + 'px;">' +
+        '<div class="' + rowCls + '" data-nid="' + node.id + '" data-isctrl="' + (def.isControl ? "1" : "0") + '" title="' + def.desc + '">' +
+          '<div class="bt-left">' +
+            (!def.isControl
+              ? '<button type="button" class="bt-bp-btn ' + (node.breakpoint ? "active" : "") + '" data-bp="' + node.id + '" title="Toggle Breakpoint">●</button>'
+              : "") +
+            '<span class="bt-type-badge">' + def.icon + ' ' + def.label + (isRoot ? " (Root)" : "") + '</span>' +
+            paramHtml +
+            '<span class="bt-status-pill ' + st + '">' + st + '</span>' +
+          '</div>' +
+          '<div class="bt-actions">' +
+            (!isRoot
+              ? '<button type="button" class="bt-act-btn" data-act="up" data-nid="' + node.id + '" title="Move Up">↑</button>' +
+                '<button type="button" class="bt-act-btn" data-act="down" data-nid="' + node.id + '" title="Move Down">↓</button>' +
+                '<button type="button" class="bt-act-btn del" data-act="del" data-nid="' + node.id + '" title="Delete Node">✕</button>'
+              : "") +
+          '</div>' +
+        '</div>' +
+        (st === "FAILURE" && messages[node.id]
+          ? '<div class="bt-fail-callout">' + messages[node.id] + '</div>'
+          : "") +
+      '</div>';
+
+    if (Array.isArray(node.children)) {
+      if (node.children.length === 0) {
+        html += '<div class="small-muted" style="margin-left:' + (indentPx + 22) + 'px;padding:4px 0;">Empty — tap any node in the palette below to add children here!</div>';
+      } else {
+        for (const ch of node.children) {
+          html += renderBtNodeHtml(ch, depth + 1, statuses, messages, false);
+        }
+      }
+    }
+    return html;
+  }
+
+  function renderWfLab() {
+    if (!WF || !sim.wfLab.tree || !sim.wfLab.runner) return;
+
+    // 1. Lab Tabs
+    el.wfLabTabs.innerHTML = WF.LABS
+      .map((l) => {
+        const active = l.id === sim.wfLab.labId;
+        const done = Boolean(sim.wfLab.completedLabs[l.id]);
+        return (
+          '<button type="button" class="wf-lab-tab ' + (active ? "active" : "") + '" data-lab="' + l.id + '">' +
+            (done ? '<span class="lab-check">✓</span>' : "") +
+            '<span>' + l.level.split("·")[0].trim() + ': ' + l.title + '</span>' +
+          '</button>'
+        );
+      })
+      .join("");
+    el.wfLabTabs.querySelectorAll(".wf-lab-tab").forEach((b) => {
+      b.addEventListener("click", () => loadWfLab(b.dataset.lab, false));
+    });
+
+    // 2. Goals & Run Status
+    const runner = sim.wfLab.runner;
+    const status = runner.getStatus();
+    const goals = runner.getGoals();
+    el.wfPassBanner.hidden = !goals.passed;
+    el.wfGoalList.innerHTML = goals.items
+      .map((g) => '<li class="wf-goal-item ' + (g.done ? "done" : "") + '"><span>' + (g.done ? "✅" : "⬜") + '</span><span>' + g.text + '</span></li>')
+      .join("");
+
+    el.wfRunStatus.textContent = status;
+    el.wfRunStatus.className = "sync-chip " + (status === "SUCCESS" ? "chip-ok" : status === "FAILURE" ? "chip-error" : status === "RUNNING" || status === "PAUSED_BP" ? "chip-warn" : "chip-neutral");
+
+    // 3. Target Parent Label
+    const parentNode = WF.findNode(sim.wfLab.tree, sim.wfLab.selectedParentId) || sim.wfLab.tree;
+    sim.wfLab.selectedParentId = parentNode.id;
+    el.wfParentLabel.textContent = "Adding into: " + parentNode.type + (parentNode.id === sim.wfLab.tree.id ? " (Root)" : "");
+
+    // 4. Tree View
+    el.wfTreeView.innerHTML = renderBtNodeHtml(sim.wfLab.tree, 0, runner.getNodeStatus(), runner.getNodeMessages(), true);
+
+    el.wfTreeView.querySelectorAll(".bt-row[data-isctrl='1']").forEach((row) => {
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("button, select")) return;
+        sim.wfLab.selectedParentId = row.dataset.nid;
+        renderWfLab();
+      });
+    });
+    el.wfTreeView.querySelectorAll(".bt-bp-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        WF.toggleBreakpoint(sim.wfLab.tree, btn.dataset.bp);
+        renderWfLab();
+      });
+    });
+    el.wfTreeView.querySelectorAll(".bt-param-select").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        const val = sel.dataset.pkey === "attempts" ? Number(sel.value) : sel.value;
+        WF.updateNodeParam(sim.wfLab.tree, sel.dataset.nid, sel.dataset.pkey, val);
+        resetWfRunner();
+      });
+    });
+    el.wfTreeView.querySelectorAll(".bt-act-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const act = btn.dataset.act;
+        const nid = btn.dataset.nid;
+        if (act === "up") WF.moveNode(sim.wfLab.tree, nid, "up");
+        else if (act === "down") WF.moveNode(sim.wfLab.tree, nid, "down");
+        else if (act === "del") WF.deleteNode(sim.wfLab.tree, nid);
+        resetWfRunner();
+      });
+    });
+
+    // 5. Blackboard Inspector
+    const bb = runner.getBlackboard();
+    const bbCards = [
+      { k: "robotPos", v: bb.robotPos, cls: "" },
+      { k: "deckOccupied", v: String(bb.deckOccupied), cls: bb.deckOccupied ? "bb-ok" : "" },
+      { k: "scannedLpn", v: bb.scannedLpn || "null", cls: bb.scannedLpn ? "bb-ok" : "" },
+      { k: "boundLoadId", v: bb.boundLoadId || "null", cls: bb.ghostLoad ? "bb-err" : bb.boundLoadId ? "bb-ok" : "" },
+      { k: "wmsLedgerLoadId", v: bb.wmsLedgerLoadId || "null", cls: bb.ghostLoad ? "bb-err" : bb.wmsLedgerLoadId ? "bb-ok" : "" },
+      { k: "plcReady / plcAck", v: bb.plcReady + " / " + bb.plcAck, cls: bb.plcAck ? "bb-ok" : "" },
+    ];
+    el.wfBlackboard.innerHTML = bbCards
+      .map((c) => '<div class="bb-card ' + c.cls + '"><span class="bb-key">' + c.k + '</span><span class="bb-val">' + c.v + '</span></div>')
+      .join("");
+
+    // 6. Trace Log
+    const trace = runner.getTrace();
+    if (trace.length === 0) {
+      el.wfTraceLog.innerHTML = '<div class="empty-state">Click <strong>&#9654; Run Tree</strong> or <strong>&#9197; Step Next</strong> to trace your Behavior Tree step-by-step.</div>';
+    } else {
+      el.wfTraceLog.innerHTML = trace
+        .slice(0, 20)
+        .map((t) => '<div class="wf-trace-item ' + t.level + '"><strong>#' + t.step + ' ' + t.nodeType + ':</strong> ' + t.msg + '</div>')
+        .join("");
+    }
+  }
+
+  function toggleWfLab(forceOpen) {
+    const next = forceOpen !== undefined ? forceOpen : !sim.wfLab.open;
+    sim.wfLab.open = next;
+    el.wfLabSection.hidden = !next;
+    el.btnOpenWfLab.classList.toggle("active", next);
+    if (next) {
+      sim.playing = false; // pause background wave so Alan can debug T3L2-07 cleanly
+      if (!sim.wfLab.tree) {
+        renderWfPalette();
+        loadWfLab("lab1", false);
+      } else {
+        renderWfLab();
+      }
+      el.wfLabSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      stopWfRunTimer();
+    }
+    renderAll();
+  }
+
+  el.btnOpenWfLab.addEventListener("click", () => toggleWfLab());
+  el.btnCloseWfLab.addEventListener("click", () => toggleWfLab(false));
+  el.btnWfHint.addEventListener("click", () => { el.wfHintBox.hidden = !el.wfHintBox.hidden; });
+  el.btnWfResetLab.addEventListener("click", () => {
+    loadWfLab(sim.wfLab.labId, true);
+    showToast("Reset lab to starter tree");
+  });
+  el.btnWfBlankTree.addEventListener("click", () => {
+    if (!WF) return;
+    sim.wfLab.tree = WF.createBlankTree();
+    sim.wfLab.selectedParentId = sim.wfLab.tree.id;
+    resetWfRunner();
+    showToast("Started blank SEQUENCE tree — build from scratch!");
+  });
+  el.btnWfSaveTree.addEventListener("click", () => {
+    try {
+      const savedAll = JSON.parse(localStorage.getItem(WF_SAVED_KEY) || "{}");
+      savedAll[sim.wfLab.labId] = sim.wfLab.tree;
+      localStorage.setItem(WF_SAVED_KEY, JSON.stringify(savedAll));
+      showToast("Saved custom tree for " + sim.wfLab.labId.toUpperCase() + "!");
+    } catch (_) {
+      showToast("Could not save to localStorage.");
+    }
+  });
+  el.btnWfExportTree.addEventListener("click", () => {
+    if (!sim.wfLab.tree) return;
+    downloadJsonFile({ labId: sim.wfLab.labId, tree: sim.wfLab.tree }, "sonic-t3l2-workflow-" + sim.wfLab.labId + ".json");
+    showToast("Exported Behavior Tree JSON");
+  });
+  el.btnWfImportTree.addEventListener("click", () => el.wfImportFile.click());
+  el.wfImportFile.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || "{}"));
+        const imported = parsed.tree || parsed;
+        if (!imported || !imported.type) throw new Error("Invalid tree");
+        sim.wfLab.tree = WF.cloneTree(imported);
+        sim.wfLab.selectedParentId = sim.wfLab.tree.id;
+        resetWfRunner();
+        showToast("Imported custom Behavior Tree JSON!");
+      } catch (_) {
+        showToast("Invalid Behavior Tree JSON file.");
+      }
+      el.wfImportFile.value = "";
+    };
+    reader.readAsText(file);
+  });
+
+  el.btnWfRun.addEventListener("click", () => {
+    if (!sim.wfLab.runner) resetWfRunner();
+    const st = sim.wfLab.runner.getStatus();
+    if (st === "SUCCESS" || st === "FAILURE") resetWfRunner();
+    stopWfRunTimer();
+    el.btnWfPause.disabled = false;
+    executeOneWfStep(st === "PAUSED_BP");
+    sim.wfLab.runTimer = setInterval(() => {
+      if (!sim.wfLab.runner) return stopWfRunTimer();
+      const curSt = sim.wfLab.runner.getStatus();
+      if (curSt === "SUCCESS" || curSt === "FAILURE" || curSt === "PAUSED_BP") {
+        stopWfRunTimer();
+        return;
+      }
+      executeOneWfStep(false);
+    }, 850);
+  });
+  el.btnWfStep.addEventListener("click", () => {
+    stopWfRunTimer();
+    if (!sim.wfLab.runner) resetWfRunner();
+    const st = sim.wfLab.runner.getStatus();
+    if (st === "SUCCESS" || st === "FAILURE") resetWfRunner();
+    executeOneWfStep(st === "PAUSED_BP");
+  });
+  el.btnWfPause.addEventListener("click", () => {
+    stopWfRunTimer();
+    showToast("Paused Behavior Tree execution");
+  });
+  el.btnWfResetRun.addEventListener("click", () => {
+    resetWfRunner();
+    showToast("Reset run & Blackboard");
+  });
+
   // Boot
+  loadWfCompleted();
   loadSavedHwConfig();
   loadSavedLayout();
   refreshDispatcherStations();
   resetAll(true);
   refreshDispatcherRobots();
-  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v5 ready. Try 'T3L2 Config', 'Heatmap', 'Run A/B Benchmark', ISA-18.2 Andon, or 'Demo Walkthrough'!");
+  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v6 ready! Tap 'Workflow Lab' to build & debug Behavior Trees step-by-step on T3L2-07!");
   renderAll();
   requestAnimationFrame(tick);
 })();

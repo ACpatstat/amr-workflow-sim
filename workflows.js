@@ -1,0 +1,745 @@
+(() => {
+  "use strict";
+
+  const NODE_CATALOG = {
+    // Control Nodes
+    SEQUENCE: {
+      type: "SEQUENCE",
+      category: "control",
+      isControl: true,
+      label: "SEQUENCE",
+      icon: "→",
+      desc: "Runs children in order from top to bottom. Stops immediately on the first FAILURE.",
+    },
+    FALLBACK: {
+      type: "FALLBACK",
+      category: "control",
+      isControl: true,
+      label: "FALLBACK",
+      icon: "?",
+      desc: "Tries children in order as backups. Succeeds as soon as ONE child returns SUCCESS.",
+    },
+    RETRY: {
+      type: "RETRY",
+      category: "control",
+      isControl: true,
+      label: "RETRY",
+      icon: "↻",
+      defaultParams: { attempts: 2 },
+      desc: "Retries its child up to N times if it fails.",
+    },
+
+    // Navigation
+    MOVE_TO: {
+      type: "MOVE_TO",
+      category: "navigation",
+      isControl: false,
+      label: "MOVE_TO",
+      icon: "🧭",
+      defaultParams: { station: "PICK-01" },
+      desc: "Drives Sonic T3L2-07 along A* aisles to the chosen station.",
+    },
+    CHARGE_IF_LOW: {
+      type: "CHARGE_IF_LOW",
+      category: "navigation",
+      isControl: false,
+      label: "CHARGE_IF_LOW",
+      icon: "⚡",
+      desc: "Checks battery. If below 25%, routes to Charge Bay and recharges to 90%.",
+    },
+
+    // Load & Sensors
+    LIFT_UP: {
+      type: "LIFT_UP",
+      category: "load",
+      isControl: false,
+      label: "LIFT_UP",
+      icon: "⬆",
+      desc: "Raises the Sonic T3L2 lift deck to physically pick up a pallet at PICK-01 or BUF-02.",
+    },
+    LIFT_DOWN: {
+      type: "LIFT_DOWN",
+      category: "load",
+      isControl: false,
+      label: "LIFT_DOWN",
+      icon: "⬇",
+      desc: "Lowers the lift deck to drop the pallet at DROP-04 or BUF-02. Checks WMS binding!",
+    },
+    CHECK_DECK_SENSOR: {
+      type: "CHECK_DECK_SENSOR",
+      category: "load",
+      isControl: false,
+      label: "CHECK_DECK_SENSOR",
+      icon: "👁",
+      desc: "Reads physical deck photo-eye. Returns SUCCESS if deckOccupied === true.",
+    },
+    SCAN_LPN_RFID: {
+      type: "SCAN_LPN_RFID",
+      category: "load",
+      isControl: false,
+      label: "SCAN_LPN_RFID",
+      icon: "📡",
+      desc: "Scans the physical pallet barcode/RFID tag to read its LPN ID (e.g., LPN-401).",
+    },
+    BIND_LOAD_TO_LEDGER: {
+      type: "BIND_LOAD_TO_LEDGER",
+      category: "load",
+      isControl: false,
+      label: "BIND_LOAD_TO_LEDGER",
+      icon: "🔒",
+      desc: "Locks the scanned LPN into both the Fleet Controller and WMS Inventory Ledger.",
+    },
+    CLEAR_LOAD_LOCAL: {
+      type: "CLEAR_LOAD_LOCAL",
+      category: "load",
+      isControl: false,
+      label: "CLEAR_LOAD_LOCAL",
+      icon: "⚠",
+      desc: "Classic bug node: wipes local boundLoadId without syncing WMS (causes Ghost Loads!).",
+    },
+
+    // PLC Handshake
+    WAIT_PLC_READY: {
+      type: "WAIT_PLC_READY",
+      category: "plc",
+      isControl: false,
+      label: "WAIT_PLC_READY",
+      icon: "🟢",
+      desc: "At CONV-PLC, waits for CONV_READY_TO_RCV signal from the conveyor PLC.",
+    },
+    SEND_TRANSFER_REQ: {
+      type: "SEND_TRANSFER_REQ",
+      category: "plc",
+      isControl: false,
+      label: "SEND_TRANSFER_REQ",
+      icon: "📤",
+      desc: "Asserts TRANSFER_REQ to start the powered roller transfer into CONV-PLC.",
+    },
+    WAIT_TRANSFER_ACK: {
+      type: "WAIT_TRANSFER_ACK",
+      category: "plc",
+      isControl: false,
+      label: "WAIT_TRANSFER_ACK",
+      icon: "✅",
+      desc: "Waits for PLC TRANSFER_ACK and SAFETY_INTERLOCK_OK before releasing ownership.",
+    },
+    RELEASE_LOAD_ON_ACK: {
+      type: "RELEASE_LOAD_ON_ACK",
+      category: "plc",
+      isControl: false,
+      label: "RELEASE_LOAD_ON_ACK",
+      icon: "🤝",
+      desc: "Atomically commits the CONV-PLC handoff and clears the deck only after PLC ACK.",
+    },
+  };
+
+  const STATIONS = ["PICK-01", "BUF-02", "CONV-PLC", "DROP-04", "CHARGE"];
+
+  let idSeq = 1;
+  function makeNode(type, params, children) {
+    const def = NODE_CATALOG[type];
+    const p = Object.assign({}, def && def.defaultParams ? def.defaultParams : {}, params || {});
+    const node = {
+      id: "n_" + (idSeq++),
+      type: type,
+      params: p,
+      breakpoint: false,
+    };
+    if (def && def.isControl) {
+      node.children = Array.isArray(children) ? children : [];
+    }
+    return node;
+  }
+
+  function cloneTree(node) {
+    if (!node) return null;
+    const copy = {
+      id: node.id,
+      type: node.type,
+      params: Object.assign({}, node.params || {}),
+      breakpoint: Boolean(node.breakpoint),
+    };
+    if (Array.isArray(node.children)) {
+      copy.children = node.children.map(cloneTree);
+    }
+    return copy;
+  }
+
+  function createBlankTree() {
+    return makeNode("SEQUENCE", {}, []);
+  }
+
+  // === 5 PROGRESSIVE BEGINNER DEBUG LABS ===
+  const LABS = [
+    {
+      id: "lab1",
+      level: "Level 1 · Start Here",
+      title: "The Ghost Load Bug",
+      brief:
+        "T3L2-07 picks up a pallet at PICK-01 and drives it to DROP-04, but when it lowers its deck, WMS rejects the drop as a GHOST LOAD! Run or Step through the tree to see why the Blackboard's boundLoadId stays null, then add the missing sensor + ledger steps.",
+      hint:
+        "Select the root SEQUENCE, add SCAN_LPN_RFID and BIND_LOAD_TO_LEDGER from the 'Load & Sensors' palette, and use the ↑ buttons to place them right after LIFT_UP (before LIFT_DOWN).",
+      buildStarterTree: () =>
+        makeNode("SEQUENCE", {}, [
+          makeNode("MOVE_TO", { station: "PICK-01" }),
+          makeNode("LIFT_UP"),
+          makeNode("MOVE_TO", { station: "DROP-04" }),
+          makeNode("LIFT_DOWN"),
+        ]),
+    },
+    {
+      id: "lab2",
+      level: "Level 2 · Fix Order",
+      title: "Wrong Order (Backwards Lift & Early Wipe)",
+      brief:
+        "Someone wired this workflow with TWO classic beginner mistakes: a bug node (CLEAR_LOAD_LOCAL) is wiping the robot's loadId right after binding it, AND the robot tries to LIFT_DOWN before driving to DROP-04! Clean up the tree and fix the order.",
+      hint:
+        "Tap ✕ to delete CLEAR_LOAD_LOCAL, then tap ↑ on MOVE_TO (DROP-04) so it runs BEFORE LIFT_DOWN.",
+      buildStarterTree: () =>
+        makeNode("SEQUENCE", {}, [
+          makeNode("MOVE_TO", { station: "PICK-01" }),
+          makeNode("LIFT_UP"),
+          makeNode("SCAN_LPN_RFID"),
+          makeNode("BIND_LOAD_TO_LEDGER"),
+          makeNode("CLEAR_LOAD_LOCAL"),
+          makeNode("LIFT_DOWN"),
+          makeNode("MOVE_TO", { station: "DROP-04" }),
+        ]),
+    },
+    {
+      id: "lab3",
+      level: "Level 3 · Recovery",
+      title: "Fault Recovery with a Fallback Branch",
+      brief:
+        "Halfway to DROP-04, a simulated Wi-Fi glitch wipes T3L2-07's local boundLoadId! Even though it scanned the pallet at PICK-01, it arrives at DROP-04 with boundLoadId = null. Add a recovery branch before LIFT_DOWN so T3L2-07 checks its deck sensor, re-scans RFID, and re-binds the load!",
+      hint:
+        "After MOVE_TO (DROP-04) and before LIFT_DOWN, add CHECK_DECK_SENSOR, SCAN_LPN_RFID, and BIND_LOAD_TO_LEDGER (either directly or inside a FALLBACK/SEQUENCE recovery branch).",
+      buildStarterTree: () =>
+        makeNode("SEQUENCE", {}, [
+          makeNode("MOVE_TO", { station: "PICK-01" }),
+          makeNode("LIFT_UP"),
+          makeNode("SCAN_LPN_RFID"),
+          makeNode("BIND_LOAD_TO_LEDGER"),
+          makeNode("MOVE_TO", { station: "DROP-04" }),
+          makeNode("LIFT_DOWN"),
+        ]),
+    },
+    {
+      id: "lab4",
+      level: "Level 4 · PLC I/O",
+      title: "Conveyor PLC Handshake Bug",
+      brief:
+        "T3L2-07 drives a bound pallet to CONV-PLC and immediately calls RELEASE_LOAD_ON_ACK — which fails with PLC_HANDSHAKE_MISSING! Real factory conveyors require a 3-step electrical handshake before you release a pallet.",
+      hint:
+        "Insert WAIT_PLC_READY, SEND_TRANSFER_REQ, and WAIT_TRANSFER_ACK (in that exact order) right after MOVE_TO (CONV-PLC) and before RELEASE_LOAD_ON_ACK.",
+      buildStarterTree: () =>
+        makeNode("SEQUENCE", {}, [
+          makeNode("MOVE_TO", { station: "PICK-01" }),
+          makeNode("LIFT_UP"),
+          makeNode("SCAN_LPN_RFID"),
+          makeNode("BIND_LOAD_TO_LEDGER"),
+          makeNode("MOVE_TO", { station: "CONV-PLC" }),
+          makeNode("RELEASE_LOAD_ON_ACK"),
+        ]),
+    },
+    {
+      id: "lab5",
+      level: "Level 5 · Sandbox",
+      title: "Build Your Own Tree from Scratch",
+      brief:
+        "You have a blank SEQUENCE root! Build a complete Sonic T3L2 workflow yourself from the node palette: pick a pallet at PICK-01, scan & bind its LPN to WMS, and safely deliver it to DROP-04 OR commit a full CONV-PLC handshake with zero Ghost Loads.",
+      hint:
+        "Try: MOVE_TO(PICK-01) → LIFT_UP → SCAN_LPN_RFID → BIND_LOAD_TO_LEDGER → MOVE_TO(DROP-04) → LIFT_DOWN (or route to CONV-PLC with the 3 PLC handshake nodes + RELEASE_LOAD_ON_ACK).",
+      buildStarterTree: () => createBlankTree(),
+    },
+  ];
+
+  // === TREE EDITING HELPERS ===
+  function findNode(root, id) {
+    if (!root) return null;
+    if (root.id === id) return root;
+    if (Array.isArray(root.children)) {
+      for (const ch of root.children) {
+        const hit = findNode(ch, id);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+
+  function findParent(root, id) {
+    if (!root || !Array.isArray(root.children)) return null;
+    for (let i = 0; i < root.children.length; i++) {
+      if (root.children[i].id === id) return { parent: root, index: i };
+      const deeper = findParent(root.children[i], id);
+      if (deeper) return deeper;
+    }
+    return null;
+  }
+
+  function addChildNode(root, parentId, nodeType, customParams) {
+    if (!NODE_CATALOG[nodeType]) return null;
+    let target = findNode(root, parentId);
+    if (!target || !Array.isArray(target.children)) target = root;
+    const child = makeNode(nodeType, customParams);
+    target.children.push(child);
+    return child;
+  }
+
+  function deleteNode(root, id) {
+    if (!root || root.id === id) return false;
+    const info = findParent(root, id);
+    if (!info) return false;
+    info.parent.children.splice(info.index, 1);
+    return true;
+  }
+
+  function moveNode(root, id, direction) {
+    const info = findParent(root, id);
+    if (!info) return false;
+    const arr = info.parent.children;
+    const idx = info.index;
+    const targetIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= arr.length) return false;
+    const tmp = arr[idx];
+    arr[idx] = arr[targetIdx];
+    arr[targetIdx] = tmp;
+    return true;
+  }
+
+  function updateNodeParam(root, id, key, value) {
+    const node = findNode(root, id);
+    if (!node) return false;
+    node.params = node.params || {};
+    node.params[key] = value;
+    return true;
+  }
+
+  function toggleBreakpoint(root, id) {
+    const node = findNode(root, id);
+    if (!node) return false;
+    node.breakpoint = !node.breakpoint;
+    return node.breakpoint;
+  }
+
+  // === STEP-BY-STEP BEHAVIOR TREE EXECUTION ENGINE ===
+  function createInitialBlackboard(labId) {
+    return {
+      labId: labId || "lab1",
+      robotPos: "BAY-1",
+      battery: 88,
+      deckOccupied: false,
+      physicalLpn: null,
+      scannedLpn: null,
+      boundLoadId: null,
+      wmsLedgerLoadId: null,
+      plcReady: false,
+      plcTransferReq: false,
+      plcAck: false,
+      safetyInterlockOk: true,
+      ghostLoad: false,
+      pickedAtPick01: false,
+      everBoundToWms: false,
+      deliveredCleanly: false,
+      plcTransferCommitted: false,
+      glitchInjected: false,
+    };
+  }
+
+  function evaluateLeaf(node, bb) {
+    const p = node.params || {};
+    switch (node.type) {
+      case "MOVE_TO": {
+        const dest = p.station || "PICK-01";
+        bb.robotPos = dest;
+        bb.battery = Math.max(15, bb.battery - 4);
+        // Reset PLC signals if leaving CONV-PLC
+        if (dest !== "CONV-PLC") {
+          bb.plcReady = false;
+          bb.plcTransferReq = false;
+          bb.plcAck = false;
+        }
+        // Lab 3 simulated mid-transit Wi-Fi / controller glitch after picking!
+        if (bb.labId === "lab3" && !bb.glitchInjected && bb.deckOccupied && dest !== "PICK-01") {
+          bb.glitchInjected = true;
+          bb.boundLoadId = null;
+          bb.scannedLpn = null;
+          return {
+            status: "SUCCESS",
+            msg: "Moved to " + dest + " — ⚡ MID-TRANSIT WI-FI GLITCH wiped local boundLoadId & scannedLpn! Physical pallet (" + bb.physicalLpn + ") is still on deck.",
+            level: "warn",
+          };
+        }
+        return { status: "SUCCESS", msg: "T3L2-07 drove to " + dest + ".", level: "info" };
+      }
+
+      case "LIFT_UP": {
+        if (bb.deckOccupied) {
+          return { status: "FAILURE", msg: "Failed: Deck is already carrying " + bb.physicalLpn + "!", level: "error" };
+        }
+        if (bb.robotPos !== "PICK-01" && bb.robotPos !== "BUF-02") {
+          return { status: "FAILURE", msg: "Failed: No pallet to pick at " + bb.robotPos + ". Move to PICK-01 or BUF-02 first.", level: "error" };
+        }
+        bb.deckOccupied = true;
+        bb.physicalLpn = "LPN-401";
+        if (bb.robotPos === "PICK-01") bb.pickedAtPick01 = true;
+        return { status: "SUCCESS", msg: "Raised lift deck at " + bb.robotPos + ": physically carrying LPN-401 (photo-eye TRUE).", level: "ok" };
+      }
+
+      case "CHECK_DECK_SENSOR": {
+        if (bb.deckOccupied) {
+          return { status: "SUCCESS", msg: "Photo-eye sensor confirmed deckOccupied = true.", level: "ok" };
+        }
+        return { status: "FAILURE", msg: "Failed: Photo-eye sensor reports deckOccupied = false (deck is empty).", level: "error" };
+      }
+
+      case "SCAN_LPN_RFID": {
+        if (!bb.deckOccupied || !bb.physicalLpn) {
+          return { status: "FAILURE", msg: "Failed: RFID scanner found no pallet on deck. Run LIFT_UP at PICK-01 first!", level: "error" };
+        }
+        bb.scannedLpn = bb.physicalLpn;
+        return { status: "SUCCESS", msg: "RFID/Barcode scanned physical tag: " + bb.scannedLpn + ".", level: "ok" };
+      }
+
+      case "BIND_LOAD_TO_LEDGER": {
+        if (!bb.scannedLpn) {
+          return { status: "FAILURE", msg: "Failed: No scannedLpn to bind! Add SCAN_LPN_RFID before BIND_LOAD_TO_LEDGER.", level: "error" };
+        }
+        bb.boundLoadId = bb.scannedLpn;
+        bb.wmsLedgerLoadId = bb.scannedLpn;
+        bb.everBoundToWms = true;
+        return { status: "SUCCESS", msg: "Bound " + bb.boundLoadId + " into Fleet Controller & WMS Inventory Ledger.", level: "ok" };
+      }
+
+      case "CLEAR_LOAD_LOCAL": {
+        bb.boundLoadId = null;
+        return { status: "SUCCESS", msg: "⚠ CLEAR_LOAD_LOCAL wiped boundLoadId -> null without notifying WMS!", level: "warn" };
+      }
+
+      case "LIFT_DOWN": {
+        if (!bb.deckOccupied) {
+          return { status: "FAILURE", msg: "Failed: Deck is empty — nothing to drop!", level: "error" };
+        }
+        if (bb.robotPos !== "DROP-04" && bb.robotPos !== "BUF-02") {
+          return {
+            status: "FAILURE",
+            msg: "Failed: Tried to lower deck at " + bb.robotPos + "! Move to DROP-04 before LIFT_DOWN.",
+            level: "error",
+          };
+        }
+        if (!bb.boundLoadId || !bb.wmsLedgerLoadId || bb.boundLoadId !== bb.physicalLpn) {
+          bb.ghostLoad = true;
+          bb.deckOccupied = false;
+          return {
+            status: "FAILURE",
+            msg: "Failed: T3L2-07 tried to drop at " + bb.robotPos + ", but Fleet/WMS has no bound loadId — GHOST LOAD! Add SCAN_LPN_RFID and BIND_LOAD_TO_LEDGER before dropping.",
+            level: "error",
+          };
+        }
+        const delivered = bb.physicalLpn;
+        bb.deckOccupied = false;
+        bb.physicalLpn = null;
+        bb.boundLoadId = null;
+        bb.scannedLpn = null;
+        bb.deliveredCleanly = true;
+        return { status: "SUCCESS", msg: "Drop confirmed at " + bb.robotPos + "! " + delivered + " reconciled cleanly in WMS.", level: "ok" };
+      }
+
+      case "WAIT_PLC_READY": {
+        if (bb.robotPos !== "CONV-PLC") {
+          return { status: "FAILURE", msg: "Failed: Must be docked at CONV-PLC to read CONV_READY_TO_RCV (currently at " + bb.robotPos + ").", level: "error" };
+        }
+        bb.plcReady = true;
+        return { status: "SUCCESS", msg: "CONV-PLC confirmed CONV_READY_TO_RCV = true.", level: "ok" };
+      }
+
+      case "SEND_TRANSFER_REQ": {
+        if (bb.robotPos !== "CONV-PLC" || !bb.plcReady) {
+          return { status: "FAILURE", msg: "Failed: Cannot send TRANSFER_REQ before WAIT_PLC_READY at CONV-PLC.", level: "error" };
+        }
+        if (!bb.deckOccupied) {
+          return { status: "FAILURE", msg: "Failed: No pallet on deck to transfer into CONV-PLC.", level: "error" };
+        }
+        bb.plcTransferReq = true;
+        return { status: "SUCCESS", msg: "T3L2-07 asserted TRANSFER_REQ to CONV-PLC.", level: "info" };
+      }
+
+      case "WAIT_TRANSFER_ACK": {
+        if (!bb.plcTransferReq) {
+          return { status: "FAILURE", msg: "Failed: Must run SEND_TRANSFER_REQ before waiting for TRANSFER_ACK.", level: "error" };
+        }
+        bb.plcAck = true;
+        bb.safetyInterlockOk = true;
+        return { status: "SUCCESS", msg: "CONV-PLC returned TRANSFER_ACK + SAFETY_INTERLOCK_OK = true.", level: "ok" };
+      }
+
+      case "RELEASE_LOAD_ON_ACK": {
+        if (bb.robotPos !== "CONV-PLC") {
+          return { status: "FAILURE", msg: "Failed: Not docked at CONV-PLC (currently at " + bb.robotPos + ").", level: "error" };
+        }
+        if (!bb.plcReady || !bb.plcTransferReq || !bb.plcAck) {
+          return {
+            status: "FAILURE",
+            msg: "Failed (PLC_HANDSHAKE_MISSING): Cannot release pallet without WAIT_PLC_READY → SEND_TRANSFER_REQ → WAIT_TRANSFER_ACK first!",
+            level: "error",
+          };
+        }
+        if (!bb.boundLoadId || !bb.wmsLedgerLoadId) {
+          bb.ghostLoad = true;
+          return {
+            status: "FAILURE",
+            msg: "Failed: GHOST LOAD at CONV-PLC — pallet has no boundLoadId in WMS! Scan & bind before transferring.",
+            level: "error",
+          };
+        }
+        const transferred = bb.physicalLpn;
+        bb.deckOccupied = false;
+        bb.physicalLpn = null;
+        bb.boundLoadId = null;
+        bb.scannedLpn = null;
+        bb.plcTransferCommitted = true;
+        bb.deliveredCleanly = true;
+        return { status: "SUCCESS", msg: "Atomic 2PC CONV-PLC handoff committed! " + transferred + " transferred & synced to WMS.", level: "ok" };
+      }
+
+      case "CHARGE_IF_LOW": {
+        if (bb.battery < 25) {
+          bb.robotPos = "CHARGE";
+          bb.battery = 90;
+          return { status: "SUCCESS", msg: "Battery was low — routed to Charge Bay and recharged to 90%.", level: "ok" };
+        }
+        return { status: "SUCCESS", msg: "Battery at " + bb.battery + "% (OK, no charge needed).", level: "info" };
+      }
+
+      default:
+        return { status: "FAILURE", msg: "Unknown node type: " + node.type, level: "error" };
+    }
+  }
+
+  function evaluateLabGoals(labId, bb, runStatus) {
+    if (labId === "lab4") {
+      const items = [
+        { text: "Pick pallet at PICK-01 & bind LPN to WMS", done: bb.pickedAtPick01 && bb.everBoundToWms },
+        { text: "Run full CONV-PLC handshake (READY → REQ → ACK)", done: bb.plcReady && bb.plcTransferReq && bb.plcAck },
+        { text: "Commit RELEASE_LOAD_ON_ACK cleanly", done: bb.plcTransferCommitted },
+        { text: "Zero Ghost Loads", done: !bb.ghostLoad && runStatus === "SUCCESS" },
+      ];
+      return { passed: runStatus === "SUCCESS" && items.every((i) => i.done), items: items };
+    }
+    if (labId === "lab5") {
+      const items = [
+        { text: "Pick pallet at PICK-01", done: bb.pickedAtPick01 },
+        { text: "Scan & Bind LPN to WMS Ledger", done: bb.everBoundToWms },
+        { text: "Complete safe DROP-04 drop OR CONV-PLC handshake", done: bb.deliveredCleanly },
+        { text: "Zero Ghost Loads", done: !bb.ghostLoad && runStatus === "SUCCESS" },
+      ];
+      return { passed: runStatus === "SUCCESS" && items.every((i) => i.done), items: items };
+    }
+    // Labs 1, 2, 3
+    const items = [
+      { text: "Pick pallet physically at PICK-01", done: bb.pickedAtPick01 },
+      { text: "Scan RFID & Bind LPN into WMS Ledger", done: bb.everBoundToWms },
+      { text: "Deliver pallet cleanly at DROP-04", done: bb.deliveredCleanly },
+      { text: "Zero Ghost Loads", done: !bb.ghostLoad && runStatus === "SUCCESS" },
+    ];
+    return { passed: runStatus === "SUCCESS" && items.every((i) => i.done), items: items };
+  }
+
+  function createRunner(tree, labId) {
+    const bb = createInitialBlackboard(labId);
+    const nodeStatus = {}; // id -> IDLE | RUNNING | SUCCESS | FAILURE
+    const nodeMessage = {};
+    const trace = [];
+    let status = "IDLE"; // IDLE | RUNNING | PAUSED_BP | SUCCESS | FAILURE
+    let activeNodeId = null;
+    let lastError = null;
+    let pendingBreakpointNodeId = null;
+
+    // Frame stack for iterative step-by-step BT execution
+    const stack = [{ node: tree, childIdx: 0, attemptsLeft: (tree.params && tree.params.attempts) || 2 }];
+
+    function recordTrace(node, level, msg) {
+      trace.unshift({
+        step: trace.length + 1,
+        nodeId: node.id,
+        nodeType: node.type,
+        level: level,
+        msg: msg,
+      });
+    }
+
+    function propagateResult(childResult) {
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1];
+        const n = top.node;
+        if (n.type === "SEQUENCE") {
+          if (childResult === "FAILURE") {
+            nodeStatus[n.id] = "FAILURE";
+            stack.pop();
+            childResult = "FAILURE";
+            continue;
+          }
+          top.childIdx += 1;
+          if (top.childIdx >= (n.children || []).length) {
+            nodeStatus[n.id] = "SUCCESS";
+            stack.pop();
+            childResult = "SUCCESS";
+            continue;
+          }
+          return null; // more children to run
+        } else if (n.type === "FALLBACK") {
+          if (childResult === "SUCCESS") {
+            nodeStatus[n.id] = "SUCCESS";
+            stack.pop();
+            childResult = "SUCCESS";
+            continue;
+          }
+          top.childIdx += 1;
+          if (top.childIdx >= (n.children || []).length) {
+            nodeStatus[n.id] = "FAILURE";
+            stack.pop();
+            childResult = "FAILURE";
+            continue;
+          }
+          return null;
+        } else if (n.type === "RETRY") {
+          if (childResult === "SUCCESS") {
+            nodeStatus[n.id] = "SUCCESS";
+            stack.pop();
+            childResult = "SUCCESS";
+            continue;
+          }
+          top.attemptsLeft -= 1;
+          if (top.attemptsLeft > 0 && n.children && n.children.length > 0) {
+            top.childIdx = 0;
+            return null;
+          }
+          nodeStatus[n.id] = "FAILURE";
+          stack.pop();
+          childResult = "FAILURE";
+          continue;
+        } else {
+          stack.pop();
+        }
+      }
+      return childResult;
+    }
+
+    function step(ignoreBreakpointOnce) {
+      if (status === "SUCCESS" || status === "FAILURE") {
+        return { done: true, status: status };
+      }
+
+      if (!tree.children || tree.children.length === 0) {
+        status = "FAILURE";
+        lastError = "Tree is empty! Add nodes from the palette to build your workflow.";
+        recordTrace(tree, "error", lastError);
+        return { done: true, status: status, error: lastError };
+      }
+
+      status = "RUNNING";
+
+      // Descend to next leaf node
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1];
+        const n = top.node;
+        const def = NODE_CATALOG[n.type];
+
+        if (def && def.isControl) {
+          nodeStatus[n.id] = "RUNNING";
+          const kids = n.children || [];
+          if (kids.length === 0) {
+            const finalRes = propagateResult("FAILURE");
+            if (finalRes) {
+              status = finalRes;
+              return { done: true, status: status };
+            }
+            continue;
+          }
+          if (top.childIdx < kids.length) {
+            const nextChild = kids[top.childIdx];
+            stack.push({
+              node: nextChild,
+              childIdx: 0,
+              attemptsLeft: (nextChild.params && nextChild.params.attempts) || 2,
+            });
+            continue;
+          }
+        } else {
+          // Leaf node! Check breakpoint first
+          if (n.breakpoint && !ignoreBreakpointOnce && pendingBreakpointNodeId !== n.id) {
+            pendingBreakpointNodeId = n.id;
+            activeNodeId = n.id;
+            nodeStatus[n.id] = "RUNNING";
+            status = "PAUSED_BP";
+            recordTrace(n, "warn", "⏸ Hit Breakpoint before " + n.type + ". Inspect Blackboard, then click Step Next or Run.");
+            return { done: false, pausedAtBreakpoint: true, nodeId: n.id, status: status };
+          }
+          pendingBreakpointNodeId = null;
+          activeNodeId = n.id;
+
+          const res = evaluateLeaf(n, bb);
+          nodeStatus[n.id] = res.status;
+          nodeMessage[n.id] = res.msg;
+          recordTrace(n, res.level || "info", res.msg);
+          if (res.status === "FAILURE") lastError = res.msg;
+
+          stack.pop(); // pop leaf
+          const finalRes = propagateResult(res.status);
+          if (finalRes) {
+            status = finalRes;
+            return { done: true, status: status, nodeId: n.id, leafResult: res };
+          }
+          return { done: false, status: "RUNNING", nodeId: n.id, leafResult: res };
+        }
+      }
+
+      status = "SUCCESS";
+      return { done: true, status: status };
+    }
+
+    function runToCompletion(maxSteps) {
+      const limit = maxSteps || 80;
+      for (let i = 0; i < limit; i++) {
+        const out = step(false);
+        if (out.done || out.pausedAtBreakpoint) return out;
+      }
+      status = "FAILURE";
+      lastError = "Exceeded max step limit.";
+      return { done: true, status: status };
+    }
+
+    return {
+      getBlackboard: () => Object.assign({}, bb),
+      getNodeStatus: () => Object.assign({}, nodeStatus),
+      getNodeMessages: () => Object.assign({}, nodeMessage),
+      getTrace: () => trace.slice(),
+      getStatus: () => status,
+      getActiveNodeId: () => activeNodeId,
+      getLastError: () => lastError,
+      getGoals: () => evaluateLabGoals(labId, bb, status),
+      step: step,
+      runToCompletion: runToCompletion,
+    };
+  }
+
+  const api = {
+    NODE_CATALOG: NODE_CATALOG,
+    STATIONS: STATIONS,
+    LABS: LABS,
+    makeNode: makeNode,
+    cloneTree: cloneTree,
+    createBlankTree: createBlankTree,
+    findNode: findNode,
+    findParent: findParent,
+    addChildNode: addChildNode,
+    deleteNode: deleteNode,
+    moveNode: moveNode,
+    updateNodeParam: updateNodeParam,
+    toggleBreakpoint: toggleBreakpoint,
+    createRunner: createRunner,
+  };
+
+  if (typeof window !== "undefined") window.AMRWorkflows = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})();
