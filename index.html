@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AMR Fleet &amp; Load-Handoff Workflow Simulator</title>
+  <meta name="description" content="Interactive industrial HMI simulator demonstrating why Autonomous Mobile Robots (AMRs) lose asset/load state across workflows and how persistent asset-ledgers with VDA 5050 handoffs fix it." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP BAR -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="6" width="18" height="12" rx="2" />
+            <circle cx="8" cy="18" r="2" />
+            <circle cx="16" cy="18" r="2" />
+            <path d="M8 6V3h8v3" />
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+          </svg>
+        </div>
+        <div>
+          <h1>AMR Fleet &amp; Load-Handoff Simulator</h1>
+          <p class="subtitle">Industrial HMI · VDA 5050 Telemetry &amp; WMS Reconciliation Lab</p>
+        </div>
+      </div>
+
+      <!-- ARCHITECTURE MODE TOGGLE -->
+      <div class="mode-switcher" role="group" aria-label="Architecture Mode">
+        <button id="btn-mode-a" class="mode-btn active-danger" data-mode="stateless" type="button">
+          <span class="mode-dot"></span>
+          <span class="mode-text">
+            <strong>Mode A: Stateless / Mission-Scoped</strong>
+            <small>Why loads get dropped</small>
+          </span>
+        </button>
+        <button id="btn-mode-b" class="mode-btn" data-mode="persistent" type="button">
+          <span class="mode-dot"></span>
+          <span class="mode-text">
+            <strong>Mode B: Persistent Ledger + VDA 5050</strong>
+            <small>Atomic handoff &amp; reconciliation</small>
+          </span>
+        </button>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="global-status-pill" class="status-pill status-idle">
+          <span class="pulse-dot"></span>
+          <span id="global-status-text">IDLE · READY</span>
+        </div>
+        <button id="btn-open-notes" class="btn btn-outline" type="button">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+          </svg>
+          Engineering Notes
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace">
+      <!-- LEFT COLUMN: FLOOR MAP + SYNC BAR + CONTROLS -->
+      <section class="floor-column">
+        <!-- SCENARIO BAR -->
+        <div class="panel scenario-bar">
+          <div class="scenario-label">SCENARIO</div>
+          <div class="scenario-pills" role="group" aria-label="Simulation Scenarios">
+            <button class="pill active" data-scenario="chained" type="button">1. Chained 2-Mission Transfer</button>
+            <button class="pill" data-scenario="fault_recovery" type="button">2. Mid-Transit Fault &amp; Recovery</button>
+            <button class="pill" data-scenario="presence_only" type="button">3. Photo-Eye Only (No Asset ID)</button>
+          </div>
+          <div class="scenario-hint" id="scenario-hint">
+            Chains Mission 1 (Pick &rarr; Buffer) into Mission 2 (Buffer &rarr; Conveyor &rarr; Drop). Watch what happens at the Buffer handoff!
+          </div>
+        </div>
+
+        <!-- 2D FACTORY FLOOR HMI -->
+        <div class="panel floor-panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="tag">FLOOR-01</span>
+              2D Factory Floor Telemetry
+            </div>
+            <div class="floor-metrics">
+              <span>AMR: <strong class="mono">AMR-07</strong></span>
+              <span>BAT: <strong class="mono" id="hud-battery">88%</strong></span>
+              <span>POS: <strong class="mono" id="hud-pos">(12.0, 48.0)</strong></span>
+              <span>MISSION: <strong class="mono" id="hud-mission">NONE</strong></span>
+            </div>
+          </div>
+
+          <div class="floor-canvas-wrap">
+            <svg id="floor-svg" viewBox="0 0 900 460" preserveAspectRatio="xMidYMid meet" role="img" aria-label="2D Factory Floor Grid with AMR and Stations">
+              <defs>
+                <pattern id="grid-small" width="30" height="30" patternUnits="userSpaceOnUse">
+                  <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#182336" stroke-width="1" />
+                </pattern>
+                <pattern id="grid-large" width="150" height="150" patternUnits="userSpaceOnUse">
+                  <rect width="150" height="150" fill="url(#grid-small)" />
+                  <path d="M 150 0 L 0 0 0 150" fill="none" stroke="#22314c" stroke-width="1.2" />
+                </pattern>
+                <filter id="glow-cyan" x="-40%" y="-40%" width="180%" height="180%">
+                  <feGaussianBlur stdDeviation="4" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <filter id="glow-red" x="-40%" y="-40%" width="180%" height="180%">
+                  <feGaussianBlur stdDeviation="5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+
+              <!-- Background Grid -->
+              <rect width="900" height="460" fill="#0b111b" />
+              <rect width="900" height="460" fill="url(#grid-large)" />
+
+              <!-- Zone Outlines -->
+              <rect x="24" y="24" width="230" height="230" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
+              <text x="36" y="44" class="zone-label">ZONE A · INBOUND PICK</text>
+
+              <rect x="290" y="24" width="320" height="230" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
+              <text x="302" y="44" class="zone-label">ZONE B · STAGING &amp; PLC CONVEYOR</text>
+
+              <rect x="646" y="24" width="230" height="230" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
+              <text x="658" y="44" class="zone-label">ZONE C · OUTBOUND DROP</text>
+
+              <rect x="24" y="290" width="230" height="146" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
+              <text x="36" y="310" class="zone-label">ZONE D · CHARGING DOCK</text>
+
+              <!-- Guideway / Aisle Track -->
+              <path id="track-base" d="M 140 365 L 140 165 L 365 165 L 535 165 L 760 165 L 760 365 L 140 365" fill="none" stroke="#1e2d45" stroke-width="18" stroke-linejoin="round" stroke-linecap="round" />
+              <path id="track-center" d="M 140 365 L 140 165 L 365 165 L 535 165 L 760 165 L 760 365 L 140 365" fill="none" stroke="#30486d" stroke-width="2" stroke-dasharray="8 8" stroke-linejoin="round" />
+              <path id="track-active" d="" fill="none" stroke="#22d3ee" stroke-width="3" stroke-dasharray="6 4" stroke-linejoin="round" opacity="0.85" />
+
+              <!-- STATIONS -->
+              <!-- 1. Charging Dock -->
+              <g id="stn-dock" class="station" transform="translate(140, 365)">
+                <rect x="-52" y="-32" width="104" height="64" rx="8" class="station-box" />
+                <text x="0" y="-10" text-anchor="middle" class="station-code">STN-CHG-05</text>
+                <text x="0" y="7" text-anchor="middle" class="station-name">Charging Dock</text>
+                <text x="0" y="22" text-anchor="middle" class="station-sub" id="stn-dock-status">48V READY</text>
+              </g>
+
+              <!-- 2. Pick Station -->
+              <g id="stn-pick" class="station" transform="translate(140, 120)">
+                <rect x="-58" y="-38" width="116" height="76" rx="8" class="station-box" />
+                <text x="0" y="-16" text-anchor="middle" class="station-code">STN-PICK-01</text>
+                <text x="0" y="1" text-anchor="middle" class="station-name">Pick Station</text>
+                <rect id="pick-pallet-badge" x="-44" y="10" width="88" height="20" rx="4" fill="#10b981" fill-opacity="0.18" stroke="#10b981" />
+                <text id="pick-pallet-text" x="0" y="24" text-anchor="middle" class="pallet-mini">PALLET-4821</text>
+              </g>
+
+              <!-- 3. Buffer Rack -->
+              <g id="stn-buffer" class="station" transform="translate(365, 120)">
+                <rect x="-58" y="-38" width="116" height="76" rx="8" class="station-box" />
+                <text x="0" y="-16" text-anchor="middle" class="station-code">STN-BUF-02</text>
+                <text x="0" y="1" text-anchor="middle" class="station-name">Buffer Rack</text>
+                <text id="stn-buffer-status" x="0" y="21" text-anchor="middle" class="station-sub">M1 &rarr; M2 HANDOFF</text>
+              </g>
+
+              <!-- 4. Conveyor Handoff -->
+              <g id="stn-conveyor" class="station" transform="translate(535, 120)">
+                <rect x="-58" y="-38" width="116" height="76" rx="8" class="station-box" />
+                <text x="0" y="-16" text-anchor="middle" class="station-code">STN-CONV-03</text>
+                <text x="0" y="1" text-anchor="middle" class="station-name">Conveyor PLC</text>
+                <text id="stn-conveyor-status" x="0" y="21" text-anchor="middle" class="station-sub">PHOTO-EYE: CLEAR</text>
+              </g>
+
+              <!-- 5. Drop Station -->
+              <g id="stn-drop" class="station" transform="translate(760, 120)">
+                <rect x="-58" y="-38" width="116" height="76" rx="8" class="station-box" />
+                <text x="0" y="-16" text-anchor="middle" class="station-code">STN-DROP-04</text>
+                <text x="0" y="1" text-anchor="middle" class="station-name">Drop Station</text>
+                <text id="stn-drop-status" x="0" y="21" text-anchor="middle" class="station-sub">WMS WAITING</text>
+              </g>
+
+              <!-- Wi-Fi Signal Indicator on Floor -->
+              <g id="wifi-zone-badge" transform="translate(450, 318)">
+                <rect x="-110" y="-22" width="220" height="44" rx="6" fill="#0f1726" stroke="#22314c" />
+                <text x="0" y="-4" text-anchor="middle" class="zone-label" id="floor-banner-title">VDA 5050 MQTT BROKER</text>
+                <text x="0" y="13" text-anchor="middle" class="station-sub" id="floor-banner-sub">CONNECTED · 12ms RTT</text>
+              </g>
+
+              <!-- Obstacle Marker (hidden unless injected) -->
+              <g id="obstacle-marker" transform="translate(450, 165)" style="display:none;">
+                <polygon points="0,-18 17,12 -17,12" fill="#f59e0b" fill-opacity="0.25" stroke="#f59e0b" stroke-width="2" />
+                <text x="0" y="7" text-anchor="middle" fill="#fbbf24" font-size="14" font-weight="700">!</text>
+                <text x="0" y="28" text-anchor="middle" fill="#fbbf24" font-size="10" font-family="monospace">OBSTACLE</text>
+              </g>
+
+              <!-- AMR ROBOT GROUP -->
+              <g id="amr-unit" transform="translate(140, 365)">
+                <!-- Lidar Safety Field -->
+                <path id="amr-lidar" d="M 0 0 L 42 -22 A 48 48 0 0 1 42 22 Z" fill="#22d3ee" fill-opacity="0.14" stroke="#22d3ee" stroke-opacity="0.35" stroke-width="1" />
+                <!-- Chassis -->
+                <rect x="-24" y="-18" width="48" height="36" rx="7" fill="#162338" stroke="#22d3ee" stroke-width="2.2" filter="url(#glow-cyan)" id="amr-chassis" />
+                <!-- Wheels -->
+                <rect x="-18" y="-21" width="12" height="4" rx="1.5" fill="#64748b" />
+                <rect x="6" y="-21" width="12" height="4" rx="1.5" fill="#64748b" />
+                <rect x="-18" y="17" width="12" height="4" rx="1.5" fill="#64748b" />
+                <rect x="6" y="17" width="12" height="4" rx="1.5" fill="#64748b" />
+                <!-- Direction Chevron -->
+                <polygon points="16,-6 22,0 16,6" fill="#22d3ee" id="amr-chevron" />
+                <!-- Physical Payload on Deck (toggled dynamically) -->
+                <g id="amr-payload" style="display:none;">
+                  <rect x="-14" y="-11" width="24" height="22" rx="3" fill="#10b981" fill-opacity="0.88" stroke="#d1fae5" stroke-width="1.5" id="amr-payload-box" />
+                  <line x1="-14" y1="0" x2="10" y2="0" stroke="#064e3b" stroke-width="1.2" />
+                  <line x1="-2" y1="-11" x2="-2" y2="11" stroke="#064e3b" stroke-width="1.2" />
+                </g>
+                <!-- Floating Label (counter-rotated in JS so always readable) -->
+                <g id="amr-badge-group" transform="translate(0, -34)">
+                  <rect id="amr-badge-bg" x="-56" y="-13" width="112" height="22" rx="5" fill="#0b111b" stroke="#22d3ee" stroke-width="1.2" />
+                  <text id="amr-badge-text" x="0" y="2" text-anchor="middle" class="amr-badge-txt">AMR-07 · EMPTY</text>
+                </g>
+              </g>
+            </svg>
+          </div>
+
+          <!-- 3-WAY SOURCE OF TRUTH SYNC BAR -->
+          <div class="sync-grid" aria-label="Three-Way State Synchronization">
+            <div class="sync-card" id="card-physical">
+              <div class="sync-head">
+                <span>1. PHYSICAL DECK (SENSOR)</span>
+                <span class="sync-chip chip-neutral" id="chip-physical">CLEAR</span>
+              </div>
+              <div class="sync-value mono" id="val-physical">No physical load</div>
+              <div class="sync-meta" id="meta-physical">Photo-eye: FALSE · Deck weight: 0 kg</div>
+            </div>
+
+            <div class="sync-card" id="card-fleet">
+              <div class="sync-head">
+                <span>2. FLEET MANAGER STATE</span>
+                <span class="sync-chip chip-neutral" id="chip-fleet">IDLE</span>
+              </div>
+              <div class="sync-value mono" id="val-fleet">loadId: null</div>
+              <div class="sync-meta" id="meta-fleet">Scope: Mission-scoped (ephemeral)</div>
+            </div>
+
+            <div class="sync-card" id="card-wms">
+              <div class="sync-head">
+                <span>3. WMS INVENTORY LEDGER</span>
+                <span class="sync-chip chip-ok" id="chip-wms">SYNCED</span>
+              </div>
+              <div class="sync-value mono" id="val-wms">PALLET-4821 @ PICK-01</div>
+              <div class="sync-meta" id="meta-wms">Last ACK: none</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- CONTROLS PANEL -->
+        <div class="panel controls-panel">
+          <div class="controls-row">
+            <div class="control-group">
+              <span class="group-label">MISSION CONTROL</span>
+              <div class="btn-row">
+                <button id="btn-play" class="btn btn-primary" type="button">&#9654; Play</button>
+                <button id="btn-step" class="btn btn-secondary" type="button">Step &rarr;</button>
+                <button id="btn-reset" class="btn btn-ghost" type="button">&#8634; Reset</button>
+              </div>
+            </div>
+
+            <div class="control-group speed-group">
+              <span class="group-label">SPEED <strong class="mono" id="speed-label">1.0x</strong></span>
+              <input id="speed-slider" type="range" min="0.5" max="3" step="0.25" value="1" aria-label="Simulation Speed" />
+            </div>
+
+            <div class="control-group fault-group">
+              <span class="group-label">FAULT INJECTION &amp; RECOVERY</span>
+              <div class="btn-row">
+                <button id="btn-fault-estop" class="btn btn-danger" type="button">E-Stop</button>
+                <button id="btn-fault-obstacle" class="btn btn-warn" type="button">Obstacle</button>
+                <button id="btn-fault-wifi" class="btn btn-warn" type="button">Wi-Fi Drop</button>
+                <button id="btn-fault-abort" class="btn btn-danger" type="button">Mission Abort</button>
+                <button id="btn-recover" class="btn btn-success" type="button" disabled>Manual Recovery</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: STATE MACHINE + VDA 5050 JSON + TELEMETRY LOG -->
+      <aside class="telemetry-column">
+        <!-- WORKFLOW STATE PIPELINE -->
+        <div class="panel pipeline-panel">
+          <div class="panel-header">
+            <div class="panel-title">Workflow State Machine &amp; Handoff ACKs</div>
+            <span class="mono small-muted" id="ack-summary">ACKs: 0/3</span>
+          </div>
+          <ol class="pipeline-steps" id="pipeline-steps">
+            <li data-step="IDLE"><span class="step-dot"></span><span>IDLE @ DOCK</span><span class="step-badge"></span></li>
+            <li data-step="DISPATCH_M1"><span class="step-dot"></span><span>DISPATCH M1 (Pick &rarr; Buffer)</span><span class="step-badge"></span></li>
+            <li data-step="PICK_CONFIRM"><span class="step-dot"></span><span>PICK LOAD (PALLET-4821)</span><span class="step-badge" id="badge-pick">pick_confirmed</span></li>
+            <li data-step="TRANSIT_BUFFER"><span class="step-dot"></span><span>IN TRANSIT &rarr; BUFFER</span><span class="step-badge" id="badge-transit">in_transit</span></li>
+            <li data-step="HANDOFF_M2"><span class="step-dot"></span><span>M1 &rarr; M2 HANDOFF @ BUFFER</span><span class="step-badge" id="badge-m2">ledger_carry</span></li>
+            <li data-step="CONVEYOR_XFER"><span class="step-dot"></span><span>CONVEYOR PLC INTERLOCK</span><span class="step-badge" id="badge-conv">sensor_check</span></li>
+            <li data-step="DROP_CONFIRM"><span class="step-dot"></span><span>DROP &amp; WMS RECEIPT</span><span class="step-badge" id="badge-drop">drop_confirmed</span></li>
+            <li data-step="RETURN_DOCK"><span class="step-dot"></span><span>RETURN TO DOCK</span><span class="step-badge"></span></li>
+          </ol>
+        </div>
+
+        <!-- LIVE VDA 5050 JSON PACKET -->
+        <div class="panel json-panel">
+          <div class="panel-header">
+            <div class="panel-title">VDA 5050 State Packet</div>
+            <span class="mono small-muted" id="packet-seq">seq #1</span>
+          </div>
+          <pre id="vda-json" class="code-box mono"></pre>
+        </div>
+
+        <!-- EVENT & TELEMETRY LOG -->
+        <div class="panel log-panel">
+          <div class="panel-header">
+            <div class="panel-title">Event &amp; Reconciliation Log</div>
+            <div class="log-filters">
+              <button class="filter-btn active" data-filter="all" type="button">All</button>
+              <button class="filter-btn" data-filter="sync" type="button">Sync</button>
+              <button class="filter-btn" data-filter="fault" type="button">Faults</button>
+            </div>
+          </div>
+          <div id="event-log" class="event-log mono" aria-live="polite"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- SLIDE-OVER ENGINEERING NOTES DRAWER -->
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="notes-drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
+    <div class="drawer-header">
+      <div>
+        <span class="tag">ARCHITECTURE BRIEF</span>
+        <h2 id="drawer-title">Why AMRs Lose Load State (And How to Fix It)</h2>
+      </div>
+      <button id="btn-close-notes" class="btn btn-ghost" type="button" aria-label="Close Engineering Notes">&times;</button>
+    </div>
+
+    <div class="drawer-body">
+      <p class="lead">
+        In production warehouses and factories, Autonomous Mobile Robots rarely "drop" a physical pallet &mdash; they drop the <strong>digital binding</strong> between the robot and the Asset ID. When Fleet Manager, PLC, and WMS disagree, operators get ghost inventory, blocked conveyors, and manual cycle counts.
+      </p>
+
+      <h3>The 5 Architectural Root Causes</h3>
+
+      <div class="note-card">
+        <div class="note-num">01</div>
+        <div>
+          <h4>Mission-Scoped Load State</h4>
+          <p>Many fleet managers attach <code>loadId</code> to the <em>Mission/Order object</em> instead of the <em>Vehicle</em>. When Mission 1 completes at a buffer rack and Mission 2 starts without explicitly passing the asset payload, the new mission initializes with <code>loadId: null</code> even though the pallet never left the deck.</p>
+        </div>
+      </div>
+
+      <div class="note-card">
+        <div class="note-num">02</div>
+        <div>
+          <h4>Fault, Abort &amp; Manual Recovery Resets</h4>
+          <p>When an E-Stop, obstacle timeout, or operator abort cancels an active mission, naive state machines reset the robot to <code>IDLE / EMPTY</code>. After manual recovery, the robot drives off carrying an untracked "ghost load."</p>
+        </div>
+      </div>
+
+      <div class="note-card">
+        <div class="note-num">03</div>
+        <div>
+          <h4>Presence-Only Sensing (Boolean &ne; Identity)</h4>
+          <p>Photo-eyes, load cells, and inductive sensors only report <code>occupied: true/false</code>. Without binding an RFID/barcode scan at pick time to a persistent ledger, a conveyor PLC can see a pallet physically present while the WMS has no idea which SKU or lot it is.</p>
+        </div>
+      </div>
+
+      <div class="note-card">
+        <div class="note-num">04</div>
+        <div>
+          <h4>Async WMS &harr; Fleet Split-Brain</h4>
+          <p>Fire-and-forget REST webhooks without atomic two-phase handoff acknowledgements (<code>pick_confirmed</code>, <code>in_transit</code>, <code>drop_confirmed</code>) cause race conditions where the WMS marks a pallet delivered before the PLC roller interlock finishes.</p>
+        </div>
+      </div>
+
+      <div class="note-card">
+        <div class="note-num">05</div>
+        <div>
+          <h4>Wi-Fi Dead Zones &amp; Idempotency Gaps</h4>
+          <p>Factory aisles have RF shadows. If a robot drops off MQTT/Wi-Fi during a transfer and reconnects without sequence numbers and idempotent state reconciliation, stale packets overwrite newer inventory transitions.</p>
+        </div>
+      </div>
+
+      <h3>The Fix: Persistent Asset-Ledger + VDA 5050</h3>
+      <ul class="fix-list">
+        <li><strong>Vehicle-Bound Ledger:</strong> Persist <code>carriedAssetId</code> on the vehicle entity across mission boundaries until an explicit <code>drop_confirmed</code> event clears it.</li>
+        <li><strong>VDA 5050 <code>loads[]</code> Telemetry:</strong> Publish structured load metadata (<code>loadId</code>, <code>loadType</code>, <code>boundingBoxReference</code>) in every state packet so Fleet Manager and WMS share one contract.</li>
+        <li><strong>Atomic Handoff ACKs:</strong> Require explicit <code>pick_confirmed &rarr; in_transit &rarr; drop_confirmed</code> transitions with idempotency keys.</li>
+        <li><strong>Recovery Reconciliation Gate:</strong> After any fault or Wi-Fi drop, compare <code>photoEye</code> vs. <code>ledger.carriedAssetId</code> and trigger a barcode/RFID re-verify before allowing new dispatch.</li>
+      </ul>
+
+      <div class="drawer-footer">
+        <p>Built by <strong>Alan Cruz</strong> · Industrial Automation &amp; AMR Systems</p>
+        <a href="https://github.com/ACpatstat/amr-workflow-sim" target="_blank" rel="noopener noreferrer" class="btn btn-outline">
+          View Source on GitHub &rarr;
+        </a>
+      </div>
+    </div>
+  </aside>
+
+  <script src="app.js"></script>
+</body>
+</html>
