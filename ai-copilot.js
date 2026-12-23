@@ -2,10 +2,10 @@
   "use strict";
 
   const VALID_STATIONS = ["PICK-01", "BUF-02", "CONV-PLC", "DROP-04"];
-  const VALID_ROBOTS = ["T3L2-07", "T3L2-12", "T3L2-19"];
+  const VALID_ROBOTS = ["T3L2-07", "T3L2-12", "T3L2-19", "T3L2-24", "T3L2-31"];
 
   function extractRobotId(text) {
-    const m = (text || "").toUpperCase().match(/(?:T3L2|AMR)-(07|12|19)/);
+    const m = (text || "").toUpperCase().match(/(?:T3L2|AMR)-(07|12|19|24|31)/);
     return m ? "T3L2-" + m[1] : null;
   }
 

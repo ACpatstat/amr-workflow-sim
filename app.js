@@ -6,8 +6,21 @@
   const COPILOT = window.AMRCopilot;
   const TL = window.AMRTimeline;
   const BROKER = window.AMRBroker;
+  const HEATMAP = window.AMRHeatmap;
+  const BENCH = window.AMRBenchmark;
+  const ANDON = window.AMRAndon;
 
   const LAYOUT_STORAGE_KEY = "sonic_t3l2_amr_layout_v4";
+  const HW_CONFIG_STORAGE_KEY = "sonic_t3l2_hw_config_v5";
+
+  const DEFAULT_HW_CONFIG = {
+    topModule: "lift_deck",
+    fleetSize: 3,
+    maxSpeedMps: 1.8,
+    maxPayloadKg: 1000,
+    lidarRangeM: 1.6,
+    batteryDrainMult: 1.0,
+  };
 
   const ZONES = {
     "ZONE-A": { x: 262, y: 170, halfW: 44, halfH: 34, owner: null, contender: null },
@@ -18,6 +31,8 @@
     { id: "T3L2-07", color: "#22d3ee", dock: "BAY-1", battery: 92 },
     { id: "T3L2-12", color: "#a78bfa", dock: "BAY-2", battery: 78 },
     { id: "T3L2-19", color: "#fb923c", dock: "BAY-3", battery: 64 },
+    { id: "T3L2-24", color: "#34d399", dock: "BAY-1", battery: 86 },
+    { id: "T3L2-31", color: "#f472b6", dock: "BAY-2", battery: 81 },
   ];
 
   const FORKLIFT_DROP_ORDER = ["N_ZA", "N_MIDN", "N_ZB", "N_MM", "N_BM", "N_CM", "N_WM", "N_EM"];
@@ -65,6 +80,10 @@
       selectedStationId: null,
     },
     replayIndex: null, // null = LIVE, number = index in TL.getAll()
+    heatmapEnabled: false,
+    heatmapAccum: 0,
+    lastBenchmark: null,
+    hwConfig: Object.assign({}, DEFAULT_HW_CONFIG),
     plc: {
       amrInPosition: false,
       loadPresentDeck: false,
@@ -151,6 +170,10 @@
     statusPill: document.getElementById("global-status-pill"),
     statusText: document.getElementById("global-status-text"),
 
+    stackLightPill: document.getElementById("stack-light-pill"),
+    stackLightText: document.getElementById("stack-light-text"),
+    btnOpenConfig: document.getElementById("btn-open-config"),
+    btnOpenBenchmark: document.getElementById("btn-open-benchmark"),
     btnStartDemo: document.getElementById("btn-start-demo"),
     btnDownloadFactsheet: document.getElementById("btn-download-factsheet"),
     demoBanner: document.getElementById("demo-banner"),
@@ -178,6 +201,10 @@
     zoneBSub: document.getElementById("zone-b-sub"),
 
     btnLayoutEditor: document.getElementById("btn-layout-editor"),
+    btnToggleHeatmap: document.getElementById("btn-toggle-heatmap"),
+    btnClearHeatmap: document.getElementById("btn-clear-heatmap"),
+    heatmapHotspotPill: document.getElementById("heatmap-hotspot-pill"),
+    heatmapLayer: document.getElementById("heatmap-layer"),
     layoutEditorBar: document.getElementById("layout-editor-bar"),
     layoutEditorHint: document.getElementById("layout-editor-hint"),
     addStationType: document.getElementById("add-station-type"),
@@ -254,6 +281,36 @@
     dispRobot: document.getElementById("disp-robot"),
     queueCountLabel: document.getElementById("queue-count-label"),
     missionQueueList: document.getElementById("mission-queue-list"),
+
+    andonMttr: document.getElementById("andon-mttr"),
+    andonActiveCount: document.getElementById("andon-active-count"),
+    btnAndonAckAll: document.getElementById("btn-andon-ack-all"),
+    andonList: document.getElementById("andon-list"),
+
+    configBackdrop: document.getElementById("config-backdrop"),
+    configModal: document.getElementById("config-modal"),
+    btnCloseConfig: document.getElementById("btn-close-config"),
+    cfgTopModule: document.getElementById("cfg-top-module"),
+    cfgFleetSize: document.getElementById("cfg-fleet-size"),
+    cfgMaxSpeed: document.getElementById("cfg-max-speed"),
+    cfgMaxSpeedVal: document.getElementById("cfg-max-speed-val"),
+    cfgMaxPayload: document.getElementById("cfg-max-payload"),
+    cfgMaxPayloadVal: document.getElementById("cfg-max-payload-val"),
+    cfgLidarRange: document.getElementById("cfg-lidar-range"),
+    cfgLidarRangeVal: document.getElementById("cfg-lidar-range-val"),
+    cfgBatDrain: document.getElementById("cfg-bat-drain"),
+    cfgBatDrainVal: document.getElementById("cfg-bat-drain-val"),
+    btnCfgReset: document.getElementById("btn-cfg-reset"),
+    btnCfgApply: document.getElementById("btn-cfg-apply"),
+
+    benchmarkBackdrop: document.getElementById("benchmark-backdrop"),
+    benchmarkModal: document.getElementById("benchmark-modal"),
+    btnCloseBenchmark: document.getElementById("btn-close-benchmark"),
+    benchmarkHighlight: document.getElementById("benchmark-highlight"),
+    benchmarkTableBody: document.getElementById("benchmark-table-body"),
+    btnRerunBenchmark: document.getElementById("btn-rerun-benchmark"),
+    btnCopyBenchMd: document.getElementById("btn-copy-bench-md"),
+    btnDownloadBenchJson: document.getElementById("btn-download-bench-json"),
 
     copilotStatus: document.getElementById("copilot-status"),
     copilotFindings: document.getElementById("copilot-findings"),
@@ -683,6 +740,8 @@
         robot.pathBlocked = true;
         addLog("error", "zone", "[" + robot.id + " PATH_BLOCKED] All A* routes to " + destKey + " are blocked by floor obstacles!");
         captureTimelineEvent("OBSTACLE", "error", robot.id + " PATH_BLOCKED to " + destKey);
+        if (ANDON) ANDON.raiseAlarm({ robotId: robot.id, code: "PATH_BLOCKED", severity: "WARNING", message: "All A* routes to " + destKey + " blocked by obstacles" });
+        if (HEATMAP && PF) HEATMAP.recordFault(PF.nearestNodeId(robot.x, robot.y));
       }
       return false;
     }
@@ -752,6 +811,10 @@
     addLog("ok", "zone", "[OBSTACLES CLEARED] All forklift blockages removed. Recomputing shortest A* paths.");
     rerouteAllRobots(null);
     captureTimelineEvent("OBSTACLE", "ok", "Cleared all floor obstacles");
+    if (ANDON) {
+      ANDON.resolveByCode("PATH_BLOCKED");
+      ANDON.raiseAlarm({ robotId: "FLEET", code: "OBSTACLES_CLEARED", severity: "INFO", message: "All aisle obstacles cleared" });
+    }
     showToast("Cleared all floor obstacles");
     renderAll();
   }
@@ -790,6 +853,7 @@
       }
       addLog("ok", "sync", "[CONV-PLC RESTORED] SAFETY_INTERLOCK_OK & CONV_READY_TO_RCV high. Handshake bus nominal.");
       captureTimelineEvent("PLC_RESTORED", "ok", "CONV-PLC interlocks restored");
+      if (ANDON) ANDON.resolveByCode("PLC_TIMEOUT");
       showToast("Conveyor PLC interlocks restored");
     }
   }
@@ -855,6 +919,8 @@
     sim.kpis.ghosts += 1;
     recordChartSample(false);
     captureTimelineEvent("GHOST_LOAD", "error", "Ghost Load on " + robot.id + " (" + exc.physicalLpn + ")");
+    if (ANDON) ANDON.raiseAlarm({ robotId: robot.id, code: "GHOST_LOAD", severity: "CRITICAL", message: reason + " (" + exc.physicalLpn + ")" });
+    if (HEATMAP && PF) HEATMAP.recordFault(PF.nearestNodeId(robot.x, robot.y));
     renderExceptions();
   }
 
@@ -879,6 +945,10 @@
       }
     }
     sim.kpis.reconciled += 1;
+    if (ANDON) {
+      ANDON.resolveAlarmsForRobot(exc.robotId);
+      ANDON.raiseAlarm({ robotId: exc.robotId, code: "RECONCILED", severity: "INFO", message: "Reconciled " + exc.physicalLpn + " via Handheld Scan" });
+    }
     recordChartSample(false);
     if (!silent) {
       addLog("ok", "sync", "[HANDHELD SCAN] Reconciled " + exc.id + " on " + exc.robotId + ": re-bound " + exc.physicalLpn + " into Fleet & WMS ledger.");
@@ -1032,6 +1102,7 @@
         } else {
           if (z.contender !== robot.id) {
             z.contender = robot.id;
+            if (HEATMAP) HEATMAP.recordContention(zName === "ZONE-A" ? "N_ZA" : "N_ZB");
             addLog("error", "zone", "[" + zName + " CONTENTION] Mode A lacks VDA 5050 zone locks! " + robot.id + " contending with " + z.owner + " — aisle stall.");
           }
           return false;
@@ -1196,6 +1267,7 @@
 
     if (type === "LOW_BAT") {
       r.battery = 18;
+      if (ANDON) ANDON.raiseAlarm({ robotId: r.id, code: "LOW_BAT", severity: "WARNING", message: "Battery dropped to 18% SoC — routing to Charge Bay" });
       addLog("warn", "fault", "[" + r.id + "] Battery dropped to 18%. Auto-routing to " + r.dock + ".");
       if (r.state === "IDLE") {
         r.state = "TO_CHARGE";
@@ -1220,6 +1292,8 @@
       sim.plc.transferAck = false;
       sim.plc.safetyInterlockOk = false;
 
+      if (ANDON) ANDON.raiseAlarm({ robotId: r.id, code: "PLC_TIMEOUT", severity: "WARNING", message: "CONV-PLC TRANSFER_ACK / SAFETY_INTERLOCK_OK dropped" });
+      if (HEATMAP && PF) HEATMAP.recordFault(PF.resolveNodeId("CONV-PLC") || "N_C1");
       if (sim.mode === "persistent") {
         const lpn = r.persistentLedgerId || r.physicalLoad || (r.mission && r.mission.lpn) || "LPN-2PC";
         sim.plc.phase = "PENDING_COMMIT";
@@ -1246,6 +1320,8 @@
 
     r.fault = type;
     r.state = "FAULTED";
+    if (ANDON) ANDON.raiseAlarm({ robotId: r.id, code: type, severity: (type === "ESTOP" || type === "ABORT") ? "CRITICAL" : "WARNING", message: type + " fault halted " + r.id });
+    if (HEATMAP && PF) HEATMAP.recordFault(PF.nearestNodeId(r.x, r.y));
     if (r.mission && type === "ABORT") r.mission.status = "FAULTED";
 
     if (type === "WIFI_DROP") {
@@ -1286,6 +1362,7 @@
     if (prevFault === "PLC_TIMEOUT" && sim.plc.timeoutActive) {
       resetPlcState(true);
     }
+    if (ANDON) ANDON.resolveAlarmsForRobot(r.id);
     if (prevFault === "WIFI_DROP") {
       publishBrokerEvent(r.id, "connection", {
         headerId: sim.seq++,
@@ -1388,6 +1465,7 @@
       addLog("warn", "sync", "Switched to Mode A: Stateless / Mission-Scoped (drift & zone contention enabled).");
     }
     captureTimelineEvent("MODE_SWITCH", "info", "Switched to " + (newMode === "persistent" ? "Mode B (VDA 5050)" : "Mode A (Stateless)"));
+    if (ANDON) ANDON.raiseAlarm({ robotId: "FLEET", code: "MODE_SWITCH", severity: "INFO", message: "Switched architecture to " + (newMode === "persistent" ? "Mode B (VDA 5050)" : "Mode A (Stateless)") });
     renderAll();
   }
 
@@ -1400,7 +1478,7 @@
       addLog("warn", "sync", "Sensor stack set to Photo-Eye Only (occupied boolean without LPN re-read).");
     }
     if (BROKER) {
-      publishBrokerEvent(sim.selectedAmrId, "factsheet", BROKER.buildFactsheet(sim.selectedAmrId, sim.sensor), "Factsheet updated (" + sim.sensor + ")");
+      publishBrokerEvent(sim.selectedAmrId, "factsheet", BROKER.buildFactsheet(sim.selectedAmrId, sim.sensor, sim.hwConfig), "Factsheet updated (" + sim.sensor + ")");
     }
     captureTimelineEvent("MODE_SWITCH", "info", "Sensor set to " + (newSensor === "rfid_barcode" ? "Photo-Eye + RFID" : "Photo-Eye Only"));
     renderAll();
@@ -1425,7 +1503,9 @@
     sim.kpis = { completed: 0, ghosts: 0, reconciled: 0, handoffSamplesMs: [], totalHandoffs: 0, failedHandoffs: 0 };
     sim.charts = { integrity: [100], completed: [0], ghosts: [0], modeSwitches: [], sampleAccum: 0, timelineAccum: 0, brokerAccum: 0 };
     Object.values(ZONES).forEach((z) => { z.owner = null; z.contender = null; });
-    sim.robots = AMR_CONFIGS.map(createRobot);
+    sim.robots = AMR_CONFIGS.slice(0, sim.hwConfig.fleetSize).map(createRobot);
+    if (ANDON) ANDON.reset();
+    if (HEATMAP) HEATMAP.clear();
     resetPlcState(true);
     if (TL) TL.reset();
     if (BROKER) {
@@ -1440,7 +1520,7 @@
           connectionState: "ONLINE",
         }, "ONLINE");
       });
-      BROKER.publish("T3L2-07", "factsheet", BROKER.buildFactsheet("T3L2-07", sim.sensor), "Sonic T3L2 v2.0.0 Factsheet");
+      BROKER.publish("T3L2-07", "factsheet", BROKER.buildFactsheet("T3L2-07", sim.sensor, sim.hwConfig), "Sonic T3L2 v2.0.0 Factsheet");
     }
     captureTimelineEvent("BOOT", "info", "Sonic T3L2 fleet initialized");
     if (!silent) {
@@ -1825,9 +1905,16 @@
           '<g class="amr-svg" data-id="' + r.id + '" transform="translate(' + r.x.toFixed(1) + ',' + r.y.toFixed(1) + ')" style="cursor:pointer;">' +
             (isSel ? '<circle r="33" fill="none" stroke="' + r.color + '" stroke-width="1.8" stroke-dasharray="4 3" filter="url(#glow-sel)" />' : "") +
             '<g transform="rotate(' + r.angle.toFixed(1) + ')">' +
-              // Dual Front & Rear LiDAR Safety Scan Arcs
-              '<path d="M 19 0 L 42 -17 A 28 28 0 0 1 42 17 Z" fill="' + lidarFill + '" stroke="' + lidarStroke + '" stroke-width="0.9" />' +
-              '<path d="M -19 0 L -34 -12 A 19 19 0 0 0 -34 12 Z" fill="' + lidarFill + '" stroke="' + lidarStroke + '" stroke-width="0.8" opacity="0.7" />' +
+              // Dual Front & Rear LiDAR Safety Scan Arcs (scaled by T3L2 Config lidarRangeM)
+              '<g transform="scale(' + (sim.hwConfig.lidarRangeM / 1.6).toFixed(2) + ')">' +
+                '<path d="M 19 0 L 42 -17 A 28 28 0 0 1 42 17 Z" fill="' + lidarFill + '" stroke="' + lidarStroke + '" stroke-width="0.9" />' +
+                '<path d="M -19 0 L -34 -12 A 19 19 0 0 0 -34 12 Z" fill="' + lidarFill + '" stroke="' + lidarStroke + '" stroke-width="0.8" opacity="0.7" />' +
+              '</g>' +
+              // Optional Tugger / Cart Hitch attachment behind chassis
+              (sim.hwConfig.topModule === "tugger_hitch"
+                ? '<line x1="-23" y1="0" x2="-31" y2="0" stroke="#94a3b8" stroke-width="2.2" />' +
+                  '<rect x="-45" y="-10" width="14" height="20" rx="3" fill="#0f172a" stroke="' + r.color + '" stroke-width="1.3" stroke-dasharray="3 2" />'
+                : "") +
               // Drive wheels (subtle side pods)
               '<rect x="-7" y="-18" width="14" height="3.2" rx="1.5" fill="#0f172a" stroke="#334155" stroke-width="0.8" />' +
               '<rect x="-7" y="14.8" width="14" height="3.2" rx="1.5" fill="#0f172a" stroke="#334155" stroke-width="0.8" />' +
@@ -1836,13 +1923,18 @@
               // RGB Status Lightbars (front & rear)
               '<rect x="20.5" y="-9" width="2.4" height="18" rx="1" fill="' + lightbarCol + '" />' +
               '<rect x="-22.9" y="-8" width="2.2" height="16" rx="1" fill="' + lightbarCol + '" opacity="0.85" />' +
-              // Lift-Deck Platform
+              // Dynamic Top Module Deck (Lift-Deck | Powered Roller Conveyor | Tugger)
               '<rect x="-14" y="-10.5" width="28" height="21" rx="3" fill="#0b1220" stroke="#2d4060" stroke-width="1.1" />' +
-              // Corner load-lock pins
-              '<circle cx="-11" cy="-7.5" r="1.4" fill="' + (r.physicalLoad ? "#10b981" : "#475569") + '" />' +
-              '<circle cx="11" cy="-7.5" r="1.4" fill="' + (r.physicalLoad ? "#10b981" : "#475569") + '" />' +
-              '<circle cx="-11" cy="7.5" r="1.4" fill="' + (r.physicalLoad ? "#10b981" : "#475569") + '" />' +
-              '<circle cx="11" cy="7.5" r="1.4" fill="' + (r.physicalLoad ? "#10b981" : "#475569") + '" />' +
+              (sim.hwConfig.topModule === "roller_conveyor"
+                ? '<line x1="-10" y1="-9" x2="-10" y2="9" stroke="#64748b" stroke-width="2" />' +
+                  '<line x1="-5" y1="-9" x2="-5" y2="9" stroke="#64748b" stroke-width="2" />' +
+                  '<line x1="0" y1="-9" x2="0" y2="9" stroke="#64748b" stroke-width="2" />' +
+                  '<line x1="5" y1="-9" x2="5" y2="9" stroke="#64748b" stroke-width="2" />' +
+                  '<line x1="10" y1="-9" x2="10" y2="9" stroke="#64748b" stroke-width="2" />'
+                : '<circle cx="-11" cy="-7.5" r="1.4" fill="' + (r.physicalLoad ? "#10b981" : "#475569") + '" />' +
+                  '<circle cx="11" cy="-7.5" r="1.4" fill="' + (r.physicalLoad ? "#10b981" : "#475569") + '" />' +
+                  '<circle cx="-11" cy="7.5" r="1.4" fill="' + (r.physicalLoad ? "#10b981" : "#475569") + '" />' +
+                  '<circle cx="11" cy="7.5" r="1.4" fill="' + (r.physicalLoad ? "#10b981" : "#475569") + '" />') +
               // T3L2 Stencil or Pallet Payload
               (r.physicalLoad
                 ? '<rect x="-10" y="-7.5" width="20" height="15" rx="2" fill="' + (r.desync ? "#f43f5e" : "#10b981") + '" fill-opacity="0.9" stroke="#ffffff" stroke-width="1" />' +
@@ -2030,7 +2122,7 @@
     el.metaWms.textContent = "ACKs: pick=" + (r.acks.pick ? "OK" : "—") + " · transit=" + (r.acks.transit ? "OK" : "—") + " · drop=" + (r.acks.drop ? "OK" : "—");
 
     if (sim.jsonView === "factsheet" && BROKER) {
-      const fs = BROKER.buildFactsheet(r.id, sensor);
+      const fs = BROKER.buildFactsheet(r.id, sensor, sim.hwConfig);
       el.packetSeq.textContent = "VDA 5050 v2.0.0";
       el.vdaJson.innerHTML = highlightJson(fs);
     } else {
@@ -2067,7 +2159,7 @@
     }
 
     el.btnPlay.innerHTML = sim.playing ? "&#10074;&#10074; Pause Fleet" : "&#9654; Play Fleet";
-    el.floorBannerSub.textContent = "3 T3L2 UNITS · " + sim.blockedNodes.size + " OBSTACLE(S) · " + (sim.mode === "persistent" ? "VDA 5050 + 2PC" : "STATELESS");
+    el.floorBannerSub.textContent = sim.robots.length + " T3L2 UNITS · " + sim.blockedNodes.size + " OBSTACLE(S) · " + (sim.mode === "persistent" ? "VDA 5050 + 2PC" : "STATELESS");
 
     renderStationsSvg();
     renderObstacleNodesSvg();
@@ -2083,6 +2175,8 @@
     renderCharts();
     renderTimelineBar();
     renderBrokerStream();
+    renderHeatmap();
+    renderAndon();
   }
 
   // === EXPORT & FACTSHEET DOWNLOAD ===
@@ -2101,7 +2195,7 @@
   function downloadFactsheetJson() {
     if (!BROKER) return;
     const r = getSelectedRobot();
-    const fs = BROKER.buildFactsheet(r ? r.id : "T3L2-07", sim.sensor);
+    const fs = BROKER.buildFactsheet(r ? r.id : "T3L2-07", sim.sensor, sim.hwConfig);
     downloadJsonFile(fs, "sonic-t3l2-vda5050-factsheet-" + (r ? r.id : "T3L2-07") + ".json");
     showToast("Downloaded Sonic T3L2 VDA 5050 Factsheet JSON");
   }
@@ -2197,7 +2291,7 @@
         const dx = target.x - r.x;
         const dy = target.y - r.y;
         const dist = Math.hypot(dx, dy);
-        const step = 125 * sim.speed * dt;
+        const step = 125 * (sim.hwConfig.maxSpeedMps / 1.8) * sim.speed * dt;
         const nextX = dist <= step ? target.x : r.x + (dx / dist) * step;
         const nextY = dist <= step ? target.y : r.y + (dy / dist) * step;
 
@@ -2209,7 +2303,7 @@
         if (dist > 0.5) r.angle = (Math.atan2(dy, dx) * 180) / Math.PI;
         r.x = nextX;
         r.y = nextY;
-        r.battery = Math.max(12, r.battery - dt * 1.15 * sim.speed);
+        r.battery = Math.max(12, r.battery - dt * 1.15 * sim.hwConfig.batteryDrainMult * sim.speed);
         needsRender = true;
 
         if (dist <= step) {
@@ -2230,6 +2324,16 @@
       if (sim.charts.timelineAccum >= 2.2) {
         sim.charts.timelineAccum = 0;
         captureTimelineEvent("TICK", "tick", "Telemetry snapshot");
+      }
+      sim.heatmapAccum += dt;
+      if (sim.heatmapAccum >= 0.6 && HEATMAP && PF) {
+        sim.heatmapAccum = 0;
+        for (const r of sim.robots) {
+          if (r.state !== "CHARGING" && r.state !== "IDLE") {
+            HEATMAP.recordDwell(PF.nearestNodeId(r.x, r.y), 1);
+          }
+        }
+        renderHeatmap();
       }
       if (sim.charts.brokerAccum >= 1.4) {
         sim.charts.brokerAccum = 0;
@@ -2460,11 +2564,248 @@
     if (e.key === "Escape") closeDrawer();
   });
 
+
+  // === v5: HEATMAP, ANDON, T3L2 HARDWARE CUSTOMIZER & A/B BENCHMARK ===
+  function renderHeatmap() {
+    if (!HEATMAP || !PF) return;
+    HEATMAP.renderOverlaySvg(el.heatmapLayer, PF.NODES, sim.heatmapEnabled);
+    const top = HEATMAP.getTopBottleneck(PF.NODES, getStationsMap());
+    if (top) {
+      el.heatmapHotspotPill.textContent = "Hotspot: " + top.displayLabel + " (" + top.sharePct + "% dwell)";
+      el.heatmapHotspotPill.className = "zone-pill " + (top.sharePct >= 30 ? "zone-conflict" : "zone-busy");
+    } else {
+      el.heatmapHotspotPill.textContent = "Hotspot: —";
+      el.heatmapHotspotPill.className = "zone-pill zone-free";
+    }
+  }
+
+  function renderAndon() {
+    if (!ANDON) return;
+    const stats = ANDON.getStats();
+    el.andonMttr.textContent = "MTTR: " + stats.mttrSec.toFixed(1) + " s";
+    el.andonActiveCount.textContent = stats.activeCount + " active";
+    el.andonActiveCount.className = "sync-chip " + (stats.criticalCount > 0 ? "chip-error" : stats.warningCount > 0 ? "chip-warn" : "chip-ok");
+
+    const sl = stats.stackLight;
+    if (sl === "RED_FLASH") {
+      el.stackLightPill.className = "stack-light-pill state-red-flash";
+      el.stackLightText.textContent = "CRITICAL (" + stats.unackedCount + ")";
+    } else if (sl === "RED") {
+      el.stackLightPill.className = "stack-light-pill state-red";
+      el.stackLightText.textContent = "CRITICAL ACKED";
+    } else if (sl === "AMBER") {
+      el.stackLightPill.className = "stack-light-pill state-amber";
+      el.stackLightText.textContent = "WARNING (" + stats.warningCount + ")";
+    } else {
+      el.stackLightPill.className = "stack-light-pill state-green";
+      el.stackLightText.textContent = "ANDON OK";
+    }
+
+    const list = ANDON.getAlarms();
+    if (list.length === 0) {
+      el.andonList.innerHTML = '<div class="empty-state">Stack light GREEN · No active ISA-18.2 alarms.</div>';
+      return;
+    }
+    el.andonList.innerHTML = list
+      .slice(0, 14)
+      .map((a) =>
+        '<div class="andon-item sev-' + a.severity + (a.resolved ? " is-resolved" : "") + '">' +
+          '<div class="andon-item-main">' +
+            '<div class="andon-item-top">' +
+              '<span class="andon-sev-pill ' + a.severity + '">' + a.severity + '</span>' +
+              '<span>' + a.robotId + ' · ' + a.code + '</span>' +
+              '<span class="small-muted">[' + a.time + ']</span>' +
+              (a.resolved ? '<span class="small-muted">RESOLVED</span>' : "") +
+            '</div>' +
+            '<div class="andon-msg">' + a.message + '</div>' +
+          '</div>' +
+          (!a.acked && !a.resolved
+            ? '<button class="btn btn-ghost btn-sm andon-ack-btn" data-aid="' + a.id + '" type="button">Ack</button>'
+            : "") +
+        '</div>'
+      )
+      .join("");
+
+    el.andonList.querySelectorAll(".andon-ack-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        ANDON.ackAlarm(btn.dataset.aid);
+        renderAndon();
+      });
+    });
+  }
+
+  function refreshDispatcherRobots() {
+    const prev = el.dispRobot.value || "AUTO";
+    const opts = ['<option value="AUTO">Auto-Assign Nearest Idle</option>'].concat(
+      sim.robots.map((r) => '<option value="' + r.id + '">' + r.id + ' (Sonic T3L2)</option>')
+    );
+    el.dispRobot.innerHTML = opts.join("");
+    el.dispRobot.value = sim.robots.some((r) => r.id === prev) ? prev : "AUTO";
+  }
+
+  function loadSavedHwConfig() {
+    try {
+      const raw = localStorage.getItem(HW_CONFIG_STORAGE_KEY);
+      if (raw) {
+        sim.hwConfig = Object.assign({}, DEFAULT_HW_CONFIG, JSON.parse(raw));
+      }
+    } catch (_) {}
+  }
+
+  function syncConfigModalInputs() {
+    const c = sim.hwConfig;
+    el.cfgTopModule.value = c.topModule;
+    el.cfgFleetSize.value = String(c.fleetSize);
+    el.cfgMaxSpeed.value = String(c.maxSpeedMps);
+    el.cfgMaxSpeedVal.textContent = Number(c.maxSpeedMps).toFixed(1) + " m/s";
+    el.cfgMaxPayload.value = String(c.maxPayloadKg);
+    el.cfgMaxPayloadVal.textContent = c.maxPayloadKg + " kg";
+    el.cfgLidarRange.value = String(c.lidarRangeM);
+    el.cfgLidarRangeVal.textContent = Number(c.lidarRangeM).toFixed(1) + " m";
+    el.cfgBatDrain.value = String(c.batteryDrainMult);
+    el.cfgBatDrainVal.textContent = Number(c.batteryDrainMult).toFixed(1) + "x";
+  }
+
+  function applyHwConfigFromModal() {
+    const nextSize = Number(el.cfgFleetSize.value);
+    sim.hwConfig = {
+      topModule: el.cfgTopModule.value,
+      fleetSize: nextSize,
+      maxSpeedMps: Number(el.cfgMaxSpeed.value),
+      maxPayloadKg: Number(el.cfgMaxPayload.value),
+      lidarRangeM: Number(el.cfgLidarRange.value),
+      batteryDrainMult: Number(el.cfgBatDrain.value),
+    };
+    try { localStorage.setItem(HW_CONFIG_STORAGE_KEY, JSON.stringify(sim.hwConfig)); } catch (_) {}
+
+    const desiredConfigs = AMR_CONFIGS.slice(0, nextSize);
+    const existingById = {};
+    sim.robots.forEach((r) => { existingById[r.id] = r; });
+    sim.robots = desiredConfigs.map((cfg) => existingById[cfg.id] || createRobot(cfg));
+    if (!sim.robots.some((r) => r.id === sim.selectedAmrId)) {
+      sim.selectedAmrId = sim.robots[0].id;
+    }
+    refreshDispatcherRobots();
+    if (BROKER) {
+      publishBrokerEvent(sim.selectedAmrId, "factsheet", BROKER.buildFactsheet(sim.selectedAmrId, sim.sensor, sim.hwConfig), "T3L2 Config updated");
+    }
+    addLog("ok", "sync", "[T3L2 CONFIG] Applied: " + sim.hwConfig.topModule + ", " + nextSize + " units, " + sim.hwConfig.maxSpeedMps + " m/s, " + sim.hwConfig.maxPayloadKg + " kg, LiDAR " + sim.hwConfig.lidarRangeM + "m.");
+    showToast("Sonic T3L2 hardware profile applied!");
+    closeConfigModal();
+    renderAll();
+  }
+
+  function openConfigModal() {
+    syncConfigModalInputs();
+    el.configBackdrop.hidden = false;
+    el.configModal.hidden = false;
+  }
+  function closeConfigModal() {
+    el.configBackdrop.hidden = true;
+    el.configModal.hidden = true;
+  }
+
+  function runAndRenderBenchmark() {
+    if (!BENCH) return;
+    const res = BENCH.runABBenchmark(sim.hwConfig);
+    sim.lastBenchmark = res;
+    el.benchmarkHighlight.innerHTML =
+      "<strong>Result (" + res.hardwareConfig.model + " · " + res.missionCount + " Missions):</strong> Mode B (VDA 5050 + RFID) eliminated <strong>" +
+      res.delta.ghostLoadsEliminated + " Ghost Load(s)</strong>, boosted Data Integrity by <strong>+" + res.delta.integrityGainPct +
+      "%</strong>, and saves an estimated <strong>" + res.delta.manualMinutesSavedPer12HrShift + " min/12-hr shift</strong> of manual cycle-count recovery!";
+
+    const rows = [
+      ["Missions Completed", res.runA.missionsCompleted + " / " + res.missionCount, res.runB.missionsCompleted + " / " + res.missionCount, "+" + res.delta.missionsCompletedGain],
+      ["Ghost Loads Triggered", String(res.runA.ghostLoads), String(res.runB.ghostLoads), "-" + res.delta.ghostLoadsEliminated],
+      ["Auto-Reconciled Loads", String(res.runA.autoReconciled), String(res.runB.autoReconciled), "+" + (res.runB.autoReconciled - res.runA.autoReconciled)],
+      ["Data Integrity %", res.runA.dataIntegrityPct + "%", res.runB.dataIntegrityPct + "%", "+" + res.delta.integrityGainPct + "%"],
+      ["Orphaned PLC Transfers", String(res.runA.orphanedPlcTransfers), String(res.runB.orphanedPlcTransfers), "-" + res.delta.orphanedPlcEliminated],
+      ["Avg Recovery Time (s)", res.runA.avgRecoverySec + " s", res.runB.avgRecoverySec + " s", "-" + res.delta.recoverySpeedupSec + " s"],
+      ["Est. Manual Intervention Saved / 12-hr Shift", "0 min", res.delta.manualMinutesSavedPer12HrShift + " min saved", "-" + res.delta.manualMinutesSavedPer12HrShift + " min/shift"],
+    ];
+
+    el.benchmarkTableBody.innerHTML = rows
+      .map((r) =>
+        '<tr>' +
+          '<td>' + r[0] + '</td>' +
+          '<td class="mono-col bench-bad">' + r[1] + '</td>' +
+          '<td class="mono-col bench-good">' + r[2] + '</td>' +
+          '<td class="mono-col bench-gain">' + r[3] + '</td>' +
+        '</tr>'
+      )
+      .join("");
+  }
+
+  function openBenchmarkModal() {
+    el.benchmarkBackdrop.hidden = false;
+    el.benchmarkModal.hidden = false;
+    runAndRenderBenchmark();
+  }
+  function closeBenchmarkModal() {
+    el.benchmarkBackdrop.hidden = true;
+    el.benchmarkModal.hidden = true;
+  }
+
+  el.btnToggleHeatmap.addEventListener("click", () => {
+    sim.heatmapEnabled = !sim.heatmapEnabled;
+    el.btnToggleHeatmap.classList.toggle("active", sim.heatmapEnabled);
+    renderHeatmap();
+  });
+  el.btnClearHeatmap.addEventListener("click", () => {
+    if (HEATMAP) HEATMAP.clear();
+    renderHeatmap();
+    showToast("Cleared traffic bottleneck heatmap");
+  });
+  el.btnAndonAckAll.addEventListener("click", () => {
+    if (ANDON) {
+      const n = ANDON.ackAll();
+      showToast(n > 0 ? "Acknowledged " + n + " ISA-18.2 alarm(s)" : "All alarms already acknowledged");
+      renderAndon();
+    }
+  });
+
+  el.btnOpenConfig.addEventListener("click", openConfigModal);
+  el.btnCloseConfig.addEventListener("click", closeConfigModal);
+  el.configBackdrop.addEventListener("click", closeConfigModal);
+  el.cfgMaxSpeed.addEventListener("input", () => { el.cfgMaxSpeedVal.textContent = Number(el.cfgMaxSpeed.value).toFixed(1) + " m/s"; });
+  el.cfgMaxPayload.addEventListener("input", () => { el.cfgMaxPayloadVal.textContent = el.cfgMaxPayload.value + " kg"; });
+  el.cfgLidarRange.addEventListener("input", () => { el.cfgLidarRangeVal.textContent = Number(el.cfgLidarRange.value).toFixed(1) + " m"; });
+  el.cfgBatDrain.addEventListener("input", () => { el.cfgBatDrainVal.textContent = Number(el.cfgBatDrain.value).toFixed(1) + "x"; });
+  el.btnCfgApply.addEventListener("click", applyHwConfigFromModal);
+  el.btnCfgReset.addEventListener("click", () => {
+    sim.hwConfig = Object.assign({}, DEFAULT_HW_CONFIG);
+    try { localStorage.removeItem(HW_CONFIG_STORAGE_KEY); } catch (_) {}
+    syncConfigModalInputs();
+    applyHwConfigFromModal();
+  });
+
+  el.btnOpenBenchmark.addEventListener("click", openBenchmarkModal);
+  el.btnCloseBenchmark.addEventListener("click", closeBenchmarkModal);
+  el.benchmarkBackdrop.addEventListener("click", closeBenchmarkModal);
+  el.btnRerunBenchmark.addEventListener("click", () => {
+    runAndRenderBenchmark();
+    showToast("Re-ran 12-mission A/B Benchmark");
+  });
+  el.btnCopyBenchMd.addEventListener("click", () => {
+    if (!BENCH || !sim.lastBenchmark) return;
+    const md = BENCH.formatMarkdownReport(sim.lastBenchmark);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(md).then(() => showToast("Copied Markdown Benchmark Report!")).catch(() => showToast("Clipboard unavailable."));
+    }
+  });
+  el.btnDownloadBenchJson.addEventListener("click", () => {
+    if (!sim.lastBenchmark) return;
+    downloadJsonFile(sim.lastBenchmark, "sonic-t3l2-ab-benchmark-" + Date.now() + ".json");
+    showToast("Downloaded A/B Benchmark JSON");
+  });
+
   // Boot
+  loadSavedHwConfig();
   loadSavedLayout();
   refreshDispatcherStations();
   resetAll(true);
-  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v4 ready. Try 'Demo Walkthrough', 'Layout Editor', Timeline Replay, or the VDA 5050 MQTT Broker Bridge!");
+  refreshDispatcherRobots();
+  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v5 ready. Try 'T3L2 Config', 'Heatmap', 'Run A/B Benchmark', ISA-18.2 Andon, or 'Demo Walkthrough'!");
   renderAll();
   requestAnimationFrame(tick);
 })();

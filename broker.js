@@ -9,7 +9,25 @@
   let wsUrl = "";
   let statusListeners = [];
 
-  function buildFactsheet(serialNumber, sensorMode) {
+  const TOP_MODULE_LABELS = {
+    lift_deck: "Lift-Deck (Pallet/Rack)",
+    roller_conveyor: "Powered Roller Conveyor",
+    tugger_hitch: "Tugger / Cart Hitch",
+  };
+
+  function buildFactsheet(serialNumber, sensorMode, hwConfig) {
+    const hw = Object.assign(
+      {
+        topModule: "lift_deck",
+        fleetSize: 3,
+        maxSpeedMps: 1.8,
+        maxPayloadKg: 1000,
+        lidarRangeM: 1.6,
+        batteryDrainMult: 1.0,
+      },
+      hwConfig || {}
+    );
+    const modLabel = TOP_MODULE_LABELS[hw.topModule] || TOP_MODULE_LABELS.lift_deck;
     return {
       headerId: Math.floor(Date.now() / 1000),
       timestamp: new Date().toISOString(),
@@ -17,30 +35,35 @@
       manufacturer: "Sonic",
       seriesName: "T3L2",
       serialNumber: serialNumber || "T3L2-07",
-      specsSource: "SIMULATED_DEFAULTS (no public Sonic T3L2 datasheet published)",
+      specsSource: "SIMULATED_DEFAULTS (no public Sonic T3L2 datasheet published; user-tunable via T3L2 Config)",
       typeSpecification: {
         seriesName: "T3L2",
-        seriesDescription: "Sonic T3L2 Industrial Lift-Deck AMR (Simulated Profile)",
+        seriesDescription: "Sonic T3L2 Industrial AMR — " + modLabel,
+        topModule: hw.topModule,
+        topModuleLabel: modLabel,
         agvKinematic: "DIFF",
-        agvClass: "CARRIER",
-        maxLoadMassKg: 1000,
+        agvClass: hw.topModule === "tugger_hitch" ? "TRACTOR" : "CARRIER",
+        maxLoadMassKg: Number(hw.maxPayloadKg),
+        fleetSizeConfigured: Number(hw.fleetSize),
         localizationTypes: ["SLAM_LIDAR", "GRID_ODOMETRY"],
         navigationTypes: ["AUTONOMOUS_ASTAR"],
       },
       physicalParameters: {
-        note: "Simulated default kinematics",
+        note: "Simulated kinematics (live-tuned from T3L2 Config)",
         speedMinMps: 0.1,
-        speedMaxMps: 1.8,
+        speedMaxMps: Number(hw.maxSpeedMps),
         accelerationMaxMps2: 0.8,
         decelerationMaxMps2: 1.2,
+        lidarProtectiveFieldM: Number(hw.lidarRangeM),
+        batteryDrainMultiplier: Number(hw.batteryDrainMult),
         heightMinM: 0.28,
         heightMaxM: 0.36,
         widthM: 0.82,
         lengthM: 1.18,
       },
       sensorSuite: {
-        frontLidar: "270-deg Safety Laser Scanner (Simulated)",
-        rearLidar: "270-deg Safety Laser Scanner (Simulated)",
+        frontLidar: "270-deg Safety Laser Scanner (" + hw.lidarRangeM + "m protective field)",
+        rearLidar: "270-deg Safety Laser Scanner (" + hw.lidarRangeM + "m protective field)",
         deckPresence: "Photo-Eye Optical Sensor",
         loadIdentity: sensorMode === "rfid_barcode" ? "UHF RFID + 2D Barcode Auto-Verify (ENABLED)" : "NOT_EQUIPPED (Photo-Eye Only)",
       },

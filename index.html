@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sonic T3L2 AMR Fleet &amp; Load-Handoff Simulator v4 — A*, Layout Editor, Replay &amp; VDA 5050 MQTT</title>
+  <title>Sonic T3L2 AMR Fleet Simulator v5 — T3L2 Config, Heatmap, A/B Benchmark &amp; ISA-18.2 Andon</title>
   <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -24,10 +24,10 @@
         <div>
           <div class="brand-row">
             <h1>Sonic T3L2 AMR Fleet Simulator</h1>
-            <span class="ver-badge">v4.0</span>
+            <span class="ver-badge">v5.0</span>
             <span class="model-badge">Sonic T3L2</span>
           </div>
-          <p class="subtitle">Multi-AMR SCADA/HMI · A* Layout Editor, Timeline Replay, PLC I/O &amp; VDA 5050 Broker</p>
+          <p class="subtitle">Multi-AMR SCADA/HMI · T3L2 Customizer, Heatmap, A/B Benchmark &amp; ISA-18.2 Andon</p>
         </div>
       </div>
 
@@ -69,6 +69,18 @@
       </div>
 
       <div class="topbar-actions">
+        <div id="stack-light-pill" class="stack-light-pill state-green" title="ISA-18.2 Andon Stack Light">
+          <span class="sl-lamp sl-red"></span>
+          <span class="sl-lamp sl-amber"></span>
+          <span class="sl-lamp sl-green"></span>
+          <span id="stack-light-text" class="mono">ANDON OK</span>
+        </div>
+        <button id="btn-open-config" class="btn btn-config" type="button" title="Customize Sonic T3L2 Hardware, Top Module & Fleet Size">
+          T3L2 Config
+        </button>
+        <button id="btn-open-benchmark" class="btn btn-bench" type="button" title="Run Automated Mode A vs. Mode B 12-Mission Benchmark">
+          Run A/B Benchmark
+        </button>
         <div id="global-status-pill" class="status-pill status-idle">
           <span class="pulse-dot"></span>
           <span id="global-status-text">FLEET IDLE</span>
@@ -161,6 +173,9 @@
             </div>
             <div class="floor-toolbar-right">
               <button id="btn-layout-editor" class="btn btn-layout btn-sm" type="button">Layout Editor</button>
+              <button id="btn-toggle-heatmap" class="btn btn-heat btn-sm" type="button">Heatmap</button>
+              <button id="btn-clear-heatmap" class="btn btn-ghost btn-sm" type="button" title="Clear Traffic Heatmap">Clear</button>
+              <span id="heatmap-hotspot-pill" class="zone-pill zone-free">Hotspot: —</span>
               <div class="floor-metrics">
                 <span>UNIT: <strong class="mono" id="hud-selected">T3L2-07</strong></span>
                 <span>BAT: <strong class="mono" id="hud-battery">92%</strong></span>
@@ -254,6 +269,9 @@
                 <text x="0" y="-3" text-anchor="middle" class="zone-label" id="floor-banner-title">VDA 5050 MQTT · SONIC T3L2</text>
                 <text x="0" y="12" text-anchor="middle" class="station-sub" id="floor-banner-sub">3 T3L2 UNITS · 0 OBSTACLES</text>
               </g>
+
+              <!-- Toggleable Traffic & Bottleneck Heatmap Layer -->
+              <g id="heatmap-layer"></g>
 
               <!-- Dynamic Stations Layer (Interactive in Layout Editor) -->
               <g id="stations-layer"></g>
@@ -490,6 +508,24 @@
 
       <!-- RIGHT COLUMN -->
       <aside class="telemetry-column">
+        <!-- ISA-18.2 ANDON ALARM BOARD & MTTR TRACKER -->
+        <div id="andon-panel" class="panel andon-panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="tag tag-rose">ISA-18.2 ANDON</span>
+              Andon Alarm Board &amp; MTTR
+            </div>
+            <div class="andon-head-right">
+              <span id="andon-mttr" class="mono small-muted">MTTR: 0.0 s</span>
+              <span id="andon-active-count" class="sync-chip chip-ok">0 active</span>
+              <button id="btn-andon-ack-all" class="btn btn-ghost btn-sm" type="button">Ack All</button>
+            </div>
+          </div>
+          <div id="andon-list" class="andon-list">
+            <div class="empty-state">Stack light GREEN · No active ISA-18.2 alarms.</div>
+          </div>
+        </div>
+
         <!-- AI FLEET COPILOT PANEL -->
         <div class="panel copilot-panel">
           <div class="panel-header">
@@ -643,7 +679,7 @@
   <aside id="notes-drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
     <div class="drawer-header">
       <div>
-        <span class="tag">ARCHITECTURE BRIEF · v4 · SONIC T3L2</span>
+        <span class="tag">ARCHITECTURE BRIEF · v5 · SONIC T3L2</span>
         <h2 id="drawer-title">Why AMRs Lose Load State (And How to Fix It)</h2>
       </div>
       <button id="btn-close-notes" class="btn btn-ghost" type="button" aria-label="Close Engineering Notes">&times;</button>
@@ -713,11 +749,103 @@
     </div>
   </aside>
 
+
+  <!-- SONIC T3L2 HARDWARE & TOP-MODULE CUSTOMIZER MODAL -->
+  <div id="config-backdrop" class="modal-backdrop" hidden></div>
+  <section id="config-modal" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="config-modal-title" hidden>
+    <div class="modal-header">
+      <div>
+        <span class="tag tag-cyan">SONIC T3L2 HARDWARE</span>
+        <h2 id="config-modal-title">T3L2 Hardware &amp; Top-Module Customizer</h2>
+      </div>
+      <button id="btn-close-config" class="btn btn-ghost" type="button" aria-label="Close T3L2 Config">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p class="small-muted" style="margin:0 0 10px;">Live-tune Sonic T3L2 physics, top module, LiDAR safety arc, and fleet size. Updates SVG chassis, movement kinematics, and VDA 5050 Factsheet immediately.</p>
+      <div class="cfg-grid">
+        <label class="field">
+          <span>Top Module Attachment</span>
+          <select id="cfg-top-module">
+            <option value="lift_deck">Lift-Deck (Pallet/Rack)</option>
+            <option value="roller_conveyor">Powered Roller Conveyor</option>
+            <option value="tugger_hitch">Tugger / Cart Hitch</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Active Fleet Size</span>
+          <select id="cfg-fleet-size">
+            <option value="3">3 Units (T3L2-07, 12, 19)</option>
+            <option value="4">4 Units (+ T3L2-24)</option>
+            <option value="5">5 Units (+ T3L2-24, T3L2-31)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Max Speed: <strong id="cfg-max-speed-val" class="mono">1.8 m/s</strong></span>
+          <input id="cfg-max-speed" type="range" min="0.8" max="2.2" step="0.1" value="1.8" />
+        </label>
+        <label class="field">
+          <span>Max Payload: <strong id="cfg-max-payload-val" class="mono">1000 kg</strong></span>
+          <input id="cfg-max-payload" type="range" min="300" max="1500" step="50" value="1000" />
+        </label>
+        <label class="field">
+          <span>LiDAR Protective Field: <strong id="cfg-lidar-range-val" class="mono">1.6 m</strong></span>
+          <input id="cfg-lidar-range" type="range" min="0.8" max="2.5" step="0.1" value="1.6" />
+        </label>
+        <label class="field">
+          <span>Battery Drain Rate: <strong id="cfg-bat-drain-val" class="mono">1.0x</strong></span>
+          <input id="cfg-bat-drain" type="range" min="0.5" max="2.0" step="0.1" value="1.0" />
+        </label>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button id="btn-cfg-reset" class="btn btn-ghost" type="button">Reset Defaults</button>
+      <button id="btn-cfg-apply" class="btn btn-primary" type="button">Save &amp; Apply to Fleet</button>
+    </div>
+  </section>
+
+  <!-- AUTOMATED A/B BENCHMARK RUNNER & EXECUTIVE SCORECARD MODAL -->
+  <div id="benchmark-backdrop" class="modal-backdrop" hidden></div>
+  <section id="benchmark-modal" class="modal-card modal-wide" role="dialog" aria-modal="true" aria-labelledby="benchmark-modal-title" hidden>
+    <div class="modal-header">
+      <div>
+        <span class="tag tag-violet">A/B BENCHMARK ENGINE</span>
+        <h2 id="benchmark-modal-title">Mode A vs. Mode B Executive Scorecard (12-Mission Wave)</h2>
+      </div>
+      <button id="btn-close-benchmark" class="btn btn-ghost" type="button" aria-label="Close Benchmark Modal">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div id="benchmark-highlight" class="benchmark-highlight">Running deterministic 12-mission A/B comparison...</div>
+      <div class="bench-table-wrap">
+        <table class="bench-table">
+          <thead>
+            <tr>
+              <th>Shift Performance Metric</th>
+              <th>Mode A (Stateless + Photo-Eye)</th>
+              <th>Mode B (VDA 5050 + RFID)</th>
+              <th>Delta / Gain</th>
+            </tr>
+          </thead>
+          <tbody id="benchmark-table-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button id="btn-rerun-benchmark" class="btn btn-secondary" type="button">Re-Run Benchmark</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button id="btn-copy-bench-md" class="btn btn-primary" type="button">Copy Markdown Report</button>
+        <button id="btn-download-bench-json" class="btn btn-outline" type="button">Download Benchmark JSON</button>
+      </div>
+    </div>
+  </section>
+
   <script src="pathfinding.js"></script>
   <script src="charts.js"></script>
   <script src="ai-copilot.js"></script>
   <script src="timeline.js"></script>
   <script src="broker.js"></script>
+  <script src="heatmap.js"></script>
+  <script src="benchmark.js"></script>
+  <script src="andon.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
