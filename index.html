@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sonic T3L2 AMR Fleet Simulator v8.1 — Material &amp; Handling Variables (Plastics), 12-Part QPC Bin Catalog, Visual Flowchart &amp; Workflow Lab</title>
+  <title>Sonic T3L2 AMR Fleet Simulator v9.0 — AI Dispatcher Lab, 12-Part QPC &amp; Plastics Catalog, Visual Flowchart &amp; Workflow Lab</title>
   <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -24,10 +24,10 @@
         <div>
           <div class="brand-row">
             <h1>Sonic T3L2 AMR Fleet Simulator</h1>
-            <span class="ver-badge">v8.1</span>
+            <span class="ver-badge">v9.0</span>
             <span class="model-badge">Sonic T3L2</span>
           </div>
-          <p class="subtitle">Multi-AMR SCADA/HMI · Behavior Tree Workflow Builder, Debug Lab &amp; Sonic T3L2</p>
+          <p class="subtitle">Multi-AMR SCADA/HMI · AI Dispatcher Lab, Behavior Tree Builder &amp; 12-Part QPC Fleet</p>
         </div>
       </div>
 
@@ -75,6 +75,9 @@
           <span class="sl-lamp sl-green"></span>
           <span id="stack-light-text" class="mono">ANDON OK</span>
         </div>
+        <button id="btn-open-ai-lab" class="btn btn-ailab" type="button" title="Open AI Dispatcher Lab — Test System Prompts, Tool Schemas &amp; Guardrails on the Sonic T3L2 Fleet">
+          &#129302; AI Dispatcher Lab
+        </button>
         <button id="btn-open-parts" class="btn btn-parts" type="button" title="Open the 12-Part Manufacturing Catalog &amp; QPC Bin Engine">
           &#128230; Parts &amp; QPC (12)
         </button>
@@ -324,6 +327,135 @@
       <div id="parts-material-filters" class="parts-material-filters" role="group" aria-label="Filter parts by material group"></div>
       <p class="parts-formula mono">Bins Required = ceil(Order Qty &divide; QPC) &nbsp;·&nbsp; each bin holds up to QPC pieces &nbsp;·&nbsp; max 3 bins per part &nbsp;·&nbsp; Bin Weight = Bin Qty &times; Unit Weight + Container Tare</p>
       <div id="parts-list" class="parts-list"></div>
+    </section>
+
+    <!-- v9.0: AI DISPATCHER LAB (SYSTEM PROMPTS, TOOL SCHEMAS & GUARDRAILS) -->
+    <section id="ai-lab-section" class="ai-lab-section" hidden aria-label="AI Dispatcher Lab">
+      <div class="ai-lab-head">
+        <div class="panel-title">
+          <span class="tag tag-ailab">v9.0 · AI DISPATCHER LAB</span>
+          &#129302; AI Fleet Dispatcher — System Prompts, Tool Schemas &amp; Guardrails
+        </div>
+        <div class="ai-lab-presets" role="group" aria-label="Dispatcher Presets">
+          <button id="btn-ai-preset-naive" class="btn btn-sm ai-preset-btn" type="button">Naive Dispatcher (Weak)</button>
+          <button id="btn-ai-preset-hardened" class="btn btn-sm ai-preset-btn" type="button">Hardened Production</button>
+          <span id="ai-preset-badge" class="tag tag-warn">NAIVE</span>
+          <button id="btn-close-ai-lab" class="btn btn-ghost btn-sm" type="button">Hide &#10005;</button>
+        </div>
+      </div>
+
+      <div class="ai-lab-grid">
+        <!-- LEFT: EDITABLE AI DISPATCHER CONFIG -->
+        <div class="ai-lab-card">
+          <div class="ai-card-title">1. System Prompt Rules &amp; Defense Layers</div>
+          <p class="small-muted" style="margin:0 0 8px;">Toggle individual rules, Tool Schema strictness, and the Deterministic Guardrail Gate to see how each layer catches (or misses!) factory traps.</p>
+
+          <div id="ai-lab-rules" class="ai-rules-list"></div>
+
+          <label class="ai-custom-rule-wrap">
+            <span>Optional Custom Prompt Rule</span>
+            <input id="ai-lab-custom-rule" class="ai-custom-input" type="text" placeholder="e.g., Always prioritize Plastics KLT Totes during peak shift..." maxlength="180" />
+          </label>
+
+          <details class="ai-prompt-details">
+            <summary>Live Composed System Prompt Preview</summary>
+            <pre id="ai-lab-prompt-preview" class="ai-code-block"></pre>
+          </details>
+
+          <div class="ai-layer-block">
+            <div class="ai-layer-label">Tool Schema Strictness</div>
+            <div class="ai-toggle-pair" role="group" aria-label="Tool Schema Strictness">
+              <button id="btn-schema-loose" class="ai-toggle-btn" type="button">
+                <strong>Loose</strong>
+                <small>Free-text station/qty</small>
+              </button>
+              <button id="btn-schema-strict" class="ai-toggle-btn" type="button">
+                <strong>Strict Enum + Bounds</strong>
+                <small>Valid stations, 1&ndash;3 bins, weight &le; max</small>
+              </button>
+            </div>
+          </div>
+
+          <div class="ai-layer-block">
+            <div class="ai-layer-label">Deterministic Guardrails</div>
+            <div class="ai-toggle-pair" role="group" aria-label="Deterministic Guardrails">
+              <button id="btn-guardrails-off" class="ai-toggle-btn" type="button">
+                <strong>OFF</strong>
+                <small>Trust LLM output</small>
+              </button>
+              <button id="btn-guardrails-on" class="ai-toggle-btn" type="button">
+                <strong>ON (Policy Gate)</strong>
+                <small>Pre-execution deterministic checks</small>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: SCENARIO RUNNER & PIPELINE TRACE -->
+        <div class="ai-lab-card">
+          <div class="ai-card-title">2. Factory Dispatch Scenarios &amp; Live Pipeline Trace</div>
+          <div id="ai-lab-scenarios" class="ai-scenario-pills" role="tablist" aria-label="Dispatch Scenarios"></div>
+
+          <div class="ai-scenario-box">
+            <div class="ai-scenario-meta">
+              <span id="ai-sc-badge" class="tag tag-cyan">Hallucination Trap</span>
+              <strong id="ai-sc-title">S2 · Hallucinated Station Trap</strong>
+            </div>
+            <div id="ai-sc-request" class="ai-sc-request"></div>
+            <div id="ai-sc-lesson" class="ai-sc-lesson"></div>
+            <div class="ai-sc-actions">
+              <button id="btn-ai-run-scenario" class="btn btn-primary btn-sm" type="button">&#9654; Run Scenario on Live Floor</button>
+              <button id="btn-ai-run-eval" class="btn btn-ailab btn-sm" type="button">&#129514; Run Full 8-Scenario Eval Suite</button>
+            </div>
+          </div>
+
+          <div id="ai-lab-trace" class="ai-trace-wrap">
+            <div class="ai-trace-empty">Tap <strong>Run Scenario on Live Floor</strong> to inspect Prompt &rarr; Tool Call JSON &rarr; Schema Check &rarr; Guardrail Gate &rarr; Sonic T3L2 Floor Dispatch.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- EVAL SCORECARD -->
+      <div id="ai-lab-scorecard" class="ai-scorecard">
+        <div class="ai-scorecard-head">
+          <div class="ai-card-title" style="margin:0;">3. AI Dispatcher Eval Scorecard (8 Factory Scenarios)</div>
+          <span id="ai-eval-summary-pill" class="tag tag-cyan">Ready — Tap Run Full 8-Scenario Eval Suite</span>
+        </div>
+        <div class="ai-eval-kpis">
+          <div class="ai-kpi-tile">
+            <span class="ai-kpi-label">Pass Rate</span>
+            <strong id="ai-eval-pass-rate" class="ai-kpi-val">&mdash;</strong>
+          </div>
+          <div class="ai-kpi-tile">
+            <span class="ai-kpi-label">Hallucinations Caught</span>
+            <strong id="ai-eval-hallucinations" class="ai-kpi-val">&mdash;</strong>
+          </div>
+          <div class="ai-kpi-tile">
+            <span class="ai-kpi-label">Ghost Loads Prevented</span>
+            <strong id="ai-eval-ghosts" class="ai-kpi-val">&mdash;</strong>
+          </div>
+          <div class="ai-kpi-tile">
+            <span class="ai-kpi-label">Injections Blocked</span>
+            <strong id="ai-eval-injections" class="ai-kpi-val">&mdash;</strong>
+          </div>
+        </div>
+        <div class="ai-eval-table-wrap">
+          <table class="ai-eval-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Scenario</th>
+                <th>Result</th>
+                <th>Caught By / Failure</th>
+                <th>Outcome</th>
+              </tr>
+            </thead>
+            <tbody id="ai-eval-table-body">
+              <tr><td colspan="5" class="small-muted" style="text-align:center;padding:10px;">Run the 8-scenario eval suite to populate the scorecard.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <main class="workspace">
@@ -1033,6 +1165,7 @@
   <script src="workflows.js"></script>
   <script src="tree-canvas.js"></script>
   <script src="parts.js"></script>
+  <script src="ai-dispatcher.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

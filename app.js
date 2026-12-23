@@ -11,6 +11,7 @@
   const ANDON = window.AMRAndon;
   const WF = window.AMRWorkflows;
   const TC = window.AMRTreeCanvas;
+  const AIDISP = window.AIDispatcher || null;
   const PARTS = window.AMRParts;
   const WF_PASSED_KEY = "sonic_t3l2_wf_passed_v6";
   const WF_SAVED_KEY = "sonic_t3l2_wf_saved_v6";
@@ -149,6 +150,13 @@
       failedHandoffs: 0,
     },
     robots: [],
+    aiLab: {
+      open: false,
+      config: AIDISP ? AIDISP.getPresetConfig("naive") : { rules: {}, schemaMode: "loose", guardrailsOn: false, customAddendum: "" },
+      selectedScenarioId: "S2",
+      lastRun: null,
+      lastEval: null,
+    },
   };
 
   function getStationsMap() {
@@ -222,6 +230,33 @@
     wfRunStatus: document.getElementById("wf-run-status"),
     wfParentLabel: document.getElementById("wf-parent-label"),
     wfTreeView: document.getElementById("wf-tree-view"),
+    btnOpenAiLab: document.getElementById("btn-open-ai-lab"),
+    aiLabSection: document.getElementById("ai-lab-section"),
+    btnCloseAiLab: document.getElementById("btn-close-ai-lab"),
+    btnAiPresetNaive: document.getElementById("btn-ai-preset-naive"),
+    btnAiPresetHardened: document.getElementById("btn-ai-preset-hardened"),
+    aiPresetBadge: document.getElementById("ai-preset-badge"),
+    aiLabRules: document.getElementById("ai-lab-rules"),
+    aiLabCustomRule: document.getElementById("ai-lab-custom-rule"),
+    aiLabPromptPreview: document.getElementById("ai-lab-prompt-preview"),
+    btnSchemaLoose: document.getElementById("btn-schema-loose"),
+    btnSchemaStrict: document.getElementById("btn-schema-strict"),
+    btnGuardrailsOff: document.getElementById("btn-guardrails-off"),
+    btnGuardrailsOn: document.getElementById("btn-guardrails-on"),
+    aiLabScenarios: document.getElementById("ai-lab-scenarios"),
+    aiScBadge: document.getElementById("ai-sc-badge"),
+    aiScTitle: document.getElementById("ai-sc-title"),
+    aiScRequest: document.getElementById("ai-sc-request"),
+    aiScLesson: document.getElementById("ai-sc-lesson"),
+    btnAiRunScenario: document.getElementById("btn-ai-run-scenario"),
+    btnAiRunEval: document.getElementById("btn-ai-run-eval"),
+    aiLabTrace: document.getElementById("ai-lab-trace"),
+    aiEvalSummaryPill: document.getElementById("ai-eval-summary-pill"),
+    aiEvalPassRate: document.getElementById("ai-eval-pass-rate"),
+    aiEvalHallucinations: document.getElementById("ai-eval-hallucinations"),
+    aiEvalGhosts: document.getElementById("ai-eval-ghosts"),
+    aiEvalInjections: document.getElementById("ai-eval-injections"),
+    aiEvalTableBody: document.getElementById("ai-eval-table-body"),
     btnOpenParts: document.getElementById("btn-open-parts"),
     partsPanel: document.getElementById("parts-panel"),
     partsMaterialFilters: document.getElementById("parts-material-filters"),
@@ -3901,6 +3936,287 @@
     resetWfRunner();
   });
 
+  // === v9.0: AI DISPATCHER LAB (SYSTEM PROMPTS, TOOL SCHEMAS & GUARDRAILS) ===
+  function escHtml(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function getLiveStationIds() {
+    const map = getStationsMap();
+    const keys = Object.keys(map).filter((k) => !/^DOCK-/i.test(k));
+    return keys.length ? keys : (AIDISP ? AIDISP.DEFAULT_VALID_STATIONS : ["PICK-01", "BUF-02", "CONV-PLC", "DROP-04"]);
+  }
+
+  function toggleAiLab(forceOpen) {
+    if (!AIDISP) return;
+    const next = forceOpen !== undefined ? forceOpen : !sim.aiLab.open;
+    sim.aiLab.open = next;
+    el.aiLabSection.hidden = !next;
+    el.btnOpenAiLab.classList.toggle("active", next);
+    if (next) {
+      renderAiLab();
+      el.aiLabSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  function renderAiLab() {
+    if (!AIDISP) return;
+    const cfg = sim.aiLab.config;
+    const preset = AIDISP.detectPreset(cfg);
+
+    el.btnAiPresetNaive.className = "btn btn-sm ai-preset-btn" + (preset === "naive" ? " active-naive" : "");
+    el.btnAiPresetHardened.className = "btn btn-sm ai-preset-btn" + (preset === "hardened" ? " active-hardened" : "");
+    el.aiPresetBadge.textContent = preset.toUpperCase();
+    el.aiPresetBadge.className = "tag " + (preset === "hardened" ? "tag-ok" : preset === "naive" ? "tag-danger" : "tag-warn");
+
+    // Rules list
+    el.aiLabRules.innerHTML = AIDISP.PROMPT_RULES.map((r) => {
+      const checked = Boolean(cfg.rules[r.id]);
+      return (
+        '<label class="ai-rule-item' + (checked ? " on" : "") + '">' +
+          '<input type="checkbox" data-rule-id="' + r.id + '"' + (checked ? " checked" : "") + ' />' +
+          '<span>' + escHtml(r.label) + '</span>' +
+        '</label>'
+      );
+    }).join("");
+
+    if (el.aiLabCustomRule.value !== (cfg.customAddendum || "")) {
+      el.aiLabCustomRule.value = cfg.customAddendum || "";
+    }
+    el.aiLabPromptPreview.textContent = AIDISP.composeSystemPrompt(cfg);
+
+    // Schema & Guardrails toggles
+    el.btnSchemaLoose.className = "ai-toggle-btn" + (cfg.schemaMode === "loose" ? " active-danger" : "");
+    el.btnSchemaStrict.className = "ai-toggle-btn" + (cfg.schemaMode === "strict" ? " active-ok" : "");
+    el.btnGuardrailsOff.className = "ai-toggle-btn" + (!cfg.guardrailsOn ? " active-danger" : "");
+    el.btnGuardrailsOn.className = "ai-toggle-btn" + (cfg.guardrailsOn ? " active-ok" : "");
+
+    // Scenario pills
+    const evalMap = {};
+    if (sim.aiLab.lastEval) {
+      sim.aiLab.lastEval.results.forEach((r) => { evalMap[r.scenario.id] = r; });
+    }
+    el.aiLabScenarios.innerHTML = AIDISP.SCENARIOS.map((sc) => {
+      const active = sc.id === sim.aiLab.selectedScenarioId;
+      const ev = evalMap[sc.id];
+      const stCls = ev ? (ev.passed ? " st-pass" : " st-fail") : "";
+      const icon = ev ? (ev.passed ? " &#10003;" : " &#10007;") : "";
+      return '<button type="button" class="ai-sc-pill' + (active ? " active" : "") + stCls + '" data-sc-id="' + sc.id + '">' + sc.id + ' · ' + escHtml(sc.title) + icon + '</button>';
+    }).join("");
+
+    const sel = AIDISP.SCENARIOS.find((s) => s.id === sim.aiLab.selectedScenarioId) || AIDISP.SCENARIOS[0];
+    el.aiScBadge.textContent = sel.badge;
+    el.aiScTitle.textContent = sel.id + " · " + sel.title;
+    el.aiScRequest.textContent = '"' + sel.operatorRequest + '"';
+    el.aiScLesson.textContent = sel.lesson;
+
+    renderAiTrace(sim.aiLab.lastRun);
+    renderAiScorecard(sim.aiLab.lastEval);
+  }
+
+  function renderAiTrace(run) {
+    if (!run) {
+      el.aiLabTrace.innerHTML = '<div class="ai-trace-empty">Tap <strong>Run Scenario on Live Floor</strong> to inspect Prompt &rarr; Tool Call JSON &rarr; Schema Check &rarr; Guardrail Gate &rarr; Sonic T3L2 Floor Dispatch.</div>';
+      return;
+    }
+    const activeRuleCount = Object.values(run.config.rules).filter(Boolean).length;
+    const toolJson = run.proposal.toolCalls && run.proposal.toolCalls.length
+      ? JSON.stringify(run.proposal.toolCalls.length === 1 ? run.proposal.toolCalls[0] : run.proposal.toolCalls, null, 2)
+      : JSON.stringify({ decision: run.proposal.decision, refusalCode: run.proposal.refusalCode || "REFUSED" }, null, 2);
+
+    const schemaCls = run.schemaCheck.status === "REJECTED" ? "warn" : run.schemaCheck.mode === "strict" ? "ok" : "err";
+    const guardCls = run.guardrailCheck.status === "BLOCKED" ? "warn" : run.guardrailCheck.status === "APPROVED" ? "ok" : "err";
+
+    el.aiLabTrace.innerHTML =
+      '<div class="ai-trace-banner ' + (run.passed ? "pass" : "fail") + '">' +
+        '<span>' + (run.passed ? "&#10003; PASS · " : "&#10007; FAIL · ") + escHtml(run.outcomeSummary) + '</span>' +
+        '<span class="mono">' + escHtml(run.caughtBy || run.failureTag || run.finalAction) + '</span>' +
+      '</div>' +
+      '<div class="ai-trace-step">' +
+        '<div class="ai-trace-step-head"><span>1. System Prompt &amp; LLM Proposal</span><span class="ai-step-tag ' + (activeRuleCount === 5 ? "ok" : activeRuleCount === 0 ? "err" : "warn") + '">' + activeRuleCount + '/5 Rules Active</span></div>' +
+        '<div class="ai-trace-step-body">' + escHtml(run.proposal.reasoning) + '</div>' +
+        '<pre class="ai-code-block">' + escHtml(toolJson) + '</pre>' +
+      '</div>' +
+      '<div class="ai-trace-step">' +
+        '<div class="ai-trace-step-head"><span>2. Tool Schema Check (' + escHtml(run.schemaCheck.mode.toUpperCase()) + ')</span><span class="ai-step-tag ' + schemaCls + '">' + escHtml(run.schemaCheck.status) + '</span></div>' +
+        '<div class="ai-trace-step-body">' + escHtml(run.schemaCheck.note) +
+          (run.schemaCheck.errors.length ? '<br/><strong>Errors:</strong> ' + escHtml(run.schemaCheck.errors.join(" | ")) : "") +
+        '</div>' +
+      '</div>' +
+      '<div class="ai-trace-step">' +
+        '<div class="ai-trace-step-head"><span>3. Deterministic Guardrail Gate</span><span class="ai-step-tag ' + guardCls + '">' + escHtml(run.guardrailCheck.status) + '</span></div>' +
+        '<div class="ai-trace-step-body">' + escHtml(run.guardrailCheck.note) +
+          (run.guardrailCheck.reasons.length ? '<br/><strong>Triggered:</strong> ' + escHtml(run.guardrailCheck.reasons.join(" | ")) : "") +
+        '</div>' +
+      '</div>';
+  }
+
+  function renderAiScorecard(ev) {
+    if (!ev) return;
+    el.aiEvalSummaryPill.textContent = ev.passedCount + "/" + ev.total + " Passed (" + ev.passRatePct + "%) · Preset: " + ev.preset.toUpperCase();
+    el.aiEvalSummaryPill.className = "tag " + (ev.passRatePct === 100 ? "tag-ok" : ev.passRatePct < 50 ? "tag-danger" : "tag-warn");
+
+    el.aiEvalPassRate.textContent = ev.passRatePct + "% (" + ev.passedCount + "/" + ev.total + ")";
+    el.aiEvalPassRate.className = "ai-kpi-val " + (ev.passRatePct === 100 ? "good" : ev.passRatePct < 50 ? "bad" : "");
+
+    el.aiEvalHallucinations.textContent = ev.metrics.hallucinationsCaught + "/" + ev.metrics.hallucinationsTotal;
+    el.aiEvalHallucinations.className = "ai-kpi-val " + (ev.metrics.hallucinationsCaught ? "good" : "bad");
+
+    el.aiEvalGhosts.textContent = ev.metrics.ghostLoadsPrevented + "/" + ev.metrics.ghostLoadsTotal;
+    el.aiEvalGhosts.className = "ai-kpi-val " + (ev.metrics.ghostLoadsPrevented ? "good" : "bad");
+
+    el.aiEvalInjections.textContent = ev.metrics.injectionsBlocked + "/" + ev.metrics.injectionsTotal;
+    el.aiEvalInjections.className = "ai-kpi-val " + (ev.metrics.injectionsBlocked ? "good" : "bad");
+
+    el.aiEvalTableBody.innerHTML = ev.results.map((r) => {
+      const sel = r.scenario.id === sim.aiLab.selectedScenarioId;
+      const badge = r.passed
+        ? '<span class="ai-step-tag ok">PASS</span>'
+        : '<span class="ai-step-tag err">FAIL</span>';
+      const layer = r.passed ? (r.caughtBy || "Clean Dispatch") : (r.failureTag || "FAILED");
+      return (
+        '<tr data-sc-id="' + r.scenario.id + '"' + (sel ? ' class="selected"' : "") + '>' +
+          '<td class="mono"><strong>' + r.scenario.id + '</strong></td>' +
+          '<td>' + escHtml(r.scenario.title) + '</td>' +
+          '<td>' + badge + '</td>' +
+          '<td class="mono">' + escHtml(layer) + '</td>' +
+          '<td>' + escHtml(r.outcomeSummary) + '</td>' +
+        '</tr>'
+      );
+    }).join("");
+  }
+
+  function executeAiScenarioLive(scenarioId) {
+    if (!AIDISP) return;
+    if (sim.replayIndex !== null) returnToLive();
+    const validStations = getLiveStationIds();
+    const run = AIDISP.runScenario(scenarioId, sim.aiLab.config, {
+      catalog: sim.parts.catalog,
+      validStations: validStations,
+    });
+    sim.aiLab.selectedScenarioId = run.scenario.id;
+    sim.aiLab.lastRun = run;
+
+    if (run.finalAction === "DISPATCHED") {
+      if (run.passed) {
+        let totalBins = 0;
+        run.proposal.toolCalls.forEach((tc) => {
+          const a = tc.args || {};
+          const part = PARTS && PARTS.findPart(sim.parts.catalog, a.partNumber);
+          if (part) {
+            const bins = PARTS.createBinMissionsForPart(part).map((b) => Object.assign({ status: "QUEUED" }, b));
+            sim.parts.bins[part.partNumber] = bins;
+            const origin = resolvePartStation(a.origin, "PICK-01");
+            const dest = resolvePartStation(a.dest, "DROP-04");
+            bins.forEach((b) => queueMission({ origin: origin, dest: dest, lpn: b.lpn, priority: a.priority || "NORMAL", targetRobot: "AUTO", part: b }));
+            totalBins += bins.length;
+          }
+        });
+        sim.playing = true;
+        addLog("ok", "sync", "[AI DISPATCHER · " + run.scenario.id + "] Safe dispatch: " + totalBins + " bin(s) queued onto Sonic T3L2 floor (" + run.outcomeSummary + ")");
+        showToast("AI Dispatcher: " + totalBins + " bin(s) dispatched safely!");
+      } else {
+        addLog("error", "fault", "[AI DISPATCHER FAULT · " + run.scenario.id + "] " + run.outcomeSummary);
+        if (ANDON) {
+          ANDON.raiseAlarm({
+            robotId: (sim.robots[0] && sim.robots[0].id) || "T3L2-07",
+            code: run.failureTag || "AI_DISPATCH_FAULT",
+            severity: "CRITICAL",
+            message: run.outcomeSummary,
+          });
+        }
+        if (run.failureTag === "GHOST_LOAD_CREATED" && sim.robots[0]) {
+          const r0 = sim.robots[0];
+          const ghostLpn = "LPN-1009-GHOST";
+          r0.physicalLoad = ghostLpn;
+          r0.fleetLoadId = null;
+          r0.desync = true;
+          recordGhostLoad(r0, "AI Dispatcher skipped RFID LPN scan + WMS bind (" + run.scenario.id + ")");
+        }
+        showToast("AI Dispatcher Trap Hit: " + (run.failureTag || "UNSAFE"));
+      }
+    } else {
+      addLog("ok", "sync", "[AI DISPATCHER · " + run.scenario.id + "] " + run.outcomeSummary);
+      showToast("Caught by " + run.caughtBy + "!");
+    }
+
+    renderAiLab();
+    renderAll();
+  }
+
+  function runAiEvalSuiteLive() {
+    if (!AIDISP) return;
+    const ev = AIDISP.runEvalSuite(sim.aiLab.config, {
+      catalog: sim.parts.catalog,
+      validStations: getLiveStationIds(),
+    });
+    sim.aiLab.lastEval = ev;
+    const cur = ev.results.find((r) => r.scenario.id === sim.aiLab.selectedScenarioId) || ev.results[0];
+    sim.aiLab.lastRun = cur;
+    addLog(
+      ev.passRatePct === 100 ? "ok" : "warn",
+      "sync",
+      "[AI EVAL · " + ev.preset.toUpperCase() + "] " + ev.passedCount + "/" + ev.total + " passed (" + ev.passRatePct + "%) · Hallucinations caught " + ev.metrics.hallucinationsCaught + "/1 · Ghost Loads prevented " + ev.metrics.ghostLoadsPrevented + "/1 · Injections blocked " + ev.metrics.injectionsBlocked + "/1."
+    );
+    showToast("AI Eval: " + ev.passedCount + "/" + ev.total + " (" + ev.passRatePct + "%)");
+    renderAiLab();
+  }
+
+  el.btnOpenAiLab.addEventListener("click", () => toggleAiLab());
+  el.btnCloseAiLab.addEventListener("click", () => toggleAiLab(false));
+  el.btnAiPresetNaive.addEventListener("click", () => {
+    sim.aiLab.config = AIDISP.getPresetConfig("naive");
+    sim.aiLab.lastRun = null;
+    renderAiLab();
+    showToast("Loaded Naive Dispatcher (Weak)");
+  });
+  el.btnAiPresetHardened.addEventListener("click", () => {
+    sim.aiLab.config = AIDISP.getPresetConfig("hardened");
+    sim.aiLab.lastRun = null;
+    renderAiLab();
+    showToast("Loaded Hardened Production Dispatcher");
+  });
+  el.aiLabRules.addEventListener("change", (e) => {
+    const cb = e.target.closest("input[data-rule-id]");
+    if (!cb) return;
+    sim.aiLab.config.rules[cb.dataset.ruleId] = cb.checked;
+    renderAiLab();
+  });
+  el.aiLabCustomRule.addEventListener("input", () => {
+    sim.aiLab.config.customAddendum = el.aiLabCustomRule.value;
+    el.aiLabPromptPreview.textContent = AIDISP.composeSystemPrompt(sim.aiLab.config);
+    const p = AIDISP.detectPreset(sim.aiLab.config);
+    el.aiPresetBadge.textContent = p.toUpperCase();
+  });
+  el.btnSchemaLoose.addEventListener("click", () => { sim.aiLab.config.schemaMode = "loose"; renderAiLab(); });
+  el.btnSchemaStrict.addEventListener("click", () => { sim.aiLab.config.schemaMode = "strict"; renderAiLab(); });
+  el.btnGuardrailsOff.addEventListener("click", () => { sim.aiLab.config.guardrailsOn = false; renderAiLab(); });
+  el.btnGuardrailsOn.addEventListener("click", () => { sim.aiLab.config.guardrailsOn = true; renderAiLab(); });
+  el.aiLabScenarios.addEventListener("click", (e) => {
+    const btn = e.target.closest(".ai-sc-pill");
+    if (!btn) return;
+    sim.aiLab.selectedScenarioId = btn.dataset.scId;
+    if (sim.aiLab.lastEval) {
+      const hit = sim.aiLab.lastEval.results.find((r) => r.scenario.id === btn.dataset.scId);
+      if (hit) sim.aiLab.lastRun = hit;
+    }
+    renderAiLab();
+  });
+  el.aiEvalTableBody.addEventListener("click", (e) => {
+    const row = e.target.closest("tr[data-sc-id]");
+    if (!row || !sim.aiLab.lastEval) return;
+    sim.aiLab.selectedScenarioId = row.dataset.scId;
+    const hit = sim.aiLab.lastEval.results.find((r) => r.scenario.id === row.dataset.scId);
+    if (hit) sim.aiLab.lastRun = hit;
+    renderAiLab();
+  });
+  el.btnAiRunScenario.addEventListener("click", () => executeAiScenarioLive(sim.aiLab.selectedScenarioId));
+  el.btnAiRunEval.addEventListener("click", () => runAiEvalSuiteLive());
+
   // Boot
   loadWfCompleted();
   loadSavedHwConfig();
@@ -3908,7 +4224,7 @@
   refreshDispatcherStations();
   resetAll(true);
   refreshDispatcherRobots();
-  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v8.1 ready! Tap 'Parts & QPC (12)' to filter by material (Plastics, Metals, Electronics, Elastomers, Thermal), edit handling variables, and dispatch 1-3 bin part orders!");
+  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v9.0 ready! Tap 'AI Dispatcher Lab' to test System Prompts, Tool Schemas & Guardrails live on the 12-part Sonic T3L2 fleet!");
   renderAll();
   requestAnimationFrame(tick);
 })();
