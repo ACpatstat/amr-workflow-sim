@@ -300,6 +300,8 @@
             '<tr><td>boundLoadId</td><td>Load ID stored in the robot&apos;s Fleet Controller</td></tr>' +
             '<tr><td>wmsLedgerLoadId</td><td>Load ID recorded in the warehouse WMS database</td></tr>' +
             '<tr><td>plcReady / plcAck</td><td>24V/PROFINET handshake signals from CONV-PLC</td></tr>' +
+            '<tr><td>materialGroup</td><td>Part material category (Plastics, Metals, Electronics, etc.)</td></tr>' +
+            '<tr><td>esdSensitive</td><td>Static-safe handling flag for sensitive electronic assemblies</td></tr>' +
           '</table>' +
         '</div>' +
 
@@ -322,6 +324,9 @@
             '<li><strong>Level 3 (Fault Recovery):</strong> <em>Symptom:</em> Mid-transit Wi-Fi glitch erases local memory. <em>Goal:</em> Restore digital asset identity before dropping.</li>' +
             '<li><strong>Level 4 (PLC Handshake):</strong> <em>Symptom:</em> Conveyor rejects release with handshake error. <em>Goal:</em> Complete full electrical interlock handshake cleanly.</li>' +
             '<li><strong>Level 5 (Sandbox):</strong> <em>Symptom:</em> Blank canvas! <em>Goal:</em> Design a complete pick-to-drop or PLC workflow from scratch.</li>' +
+            '<li><strong>Level 6 (Material Routing):</strong> <em>Symptom:</em> Every part drops at DROP-04 regardless of material. <em>Goal:</em> Branch by material so Plastics route to BUF-02 and Metals route to DROP-04.</li>' +
+            '<li><strong>Level 7 (ESD Handling):</strong> <em>Symptom:</em> Static-sensitive part drops without ESD verification or digital binding. <em>Goal:</em> Verify ESD handling and complete a clean, tracked delivery.</li>' +
+            '<li><strong>Level 8 (Multi-Bin QPC):</strong> <em>Symptom:</em> 3-bin Plastics order fails at CONV-PLC without material verification or interlock steps. <em>Goal:</em> Confirm material and complete the full conveyor handoff cleanly.</li>' +
           '</ul>' +
         '</div>' +
       '</div>' +

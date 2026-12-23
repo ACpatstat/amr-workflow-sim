@@ -1542,3 +1542,30 @@ html, body {
   .ai-toggle-pair { grid-template-columns: 1fr; }
   .ai-sc-actions .btn { flex: 1; }
 }
+
+/* === v10.0 ADDITIONS (Custom Part Creator & 8-Level Workflow Lab) === */
+.custom-part-form { margin: 10px 14px 4px; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(56,189,248,0.45); background: #0c1626; display: flex; flex-direction: column; gap: 10px; }
+.custom-part-form[hidden] { display: none; }
+.cp-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; color: #f8fafc; font-size: 13px; }
+.cp-grid { display: grid; grid-template-columns: repeat(4, minmax(130px, 1fr)); gap: 8px; }
+.cp-field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: #94a3b8; }
+.cp-field-wide { grid-column: span 2; }
+.cp-field input, .cp-field select { min-height: 34px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border-hi); background: #070d16; color: #f8fafc; font-size: 12px; width: 100%; box-sizing: border-box; }
+.cp-flags { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12px; color: #cbd5e1; }
+.cp-flags-label { font-size: 11px; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.cp-check { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.cp-check input { width: 15px; height: 15px; accent-color: #38bdf8; }
+.cp-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--border); }
+.cp-preview { font-size: 12px; }
+.cp-preview-ok { color: #6ee7b7; }
+.cp-preview-warn { color: #fda4af; font-weight: 600; }
+.cp-actions { display: flex; gap: 6px; }
+.cp-error { padding: 7px 10px; border-radius: 7px; background: rgba(244,63,94,0.16); border: 1px solid rgba(244,63,94,0.55); color: #fecdd3; font-size: 12px; }
+.part-custom-badge { display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; background: rgba(56,189,248,0.18); border: 1px solid rgba(56,189,248,0.5); color: #7dd3fc; vertical-align: middle; }
+.part-bottom-btns { display: flex; align-items: center; gap: 6px; }
+.part-delete-btn { color: #fda4af; border-color: rgba(244,63,94,0.4); }
+.part-delete-btn:hover { background: rgba(244,63,94,0.18); color: #ffe4e6; }
+@media (max-width: 720px) {
+  .cp-grid { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
+  .cp-field-wide { grid-column: span 2; }
+}

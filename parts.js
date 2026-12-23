@@ -1,4 +1,4 @@
-// Sonic T3L2 AMR Fleet Simulator v8.1 — 12-Part Manufacturing Catalog + QPC -> 1..3 Bin Engine + Material & Handling Variables
+// Sonic T3L2 AMR Fleet Simulator v10.0 — 12-Part Manufacturing Catalog + Custom Part Creator + QPC -> 1..3 Bin Engine + Material & Handling Variables
 (function () {
   "use strict";
 
@@ -250,7 +250,98 @@
     };
   }
 
+
+  const CUSTOM_PARTS_STORAGE_KEY = "sonic_t3l2_custom_parts_v10";
+  const CONTAINER_TARE_DEFAULTS = {
+    "Plastic KLT Tote": 1.4,
+    "ESD Bin": 1.6,
+    "Steel Wire Basket": 4.0,
+    "Divider Tray": 0.9,
+    "Corrugated Carton": 0.7,
+  };
+
+  function suggestNextPartNumber(catalog) {
+    const nums = (catalog || [])
+      .map((p) => {
+        const m = String(p.partNumber || "").match(/^PN-(\d+)$/i);
+        return m ? Number(m[1]) : 0;
+      })
+      .filter((n) => n > 0);
+    const next = Math.max(1012, nums.length ? Math.max.apply(null, nums) : 1012) + 1;
+    return "PN-" + next;
+  }
+
+  function createCustomPart(input, existingCatalog) {
+    const raw = input || {};
+    const pn = String(raw.partNumber || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 20);
+    if (!pn) return { ok: false, error: "Part # is required (e.g. PN-1013)." };
+    if (existingCatalog && findPart(existingCatalog, pn)) {
+      return { ok: false, error: "Part # " + pn + " already exists in the catalog." };
+    }
+    const name = String(raw.name || "").trim().slice(0, 60);
+    if (!name) return { ok: false, error: "Part Name is required." };
+    const orderQty = toPosInt(raw.orderQty, 0);
+    const qpc = toPosInt(raw.qpc, 0);
+    if (orderQty < 1 || qpc < 1) return { ok: false, error: "Order Qty and QPC must be at least 1." };
+    const materialGroup = MATERIAL_GROUPS.indexOf(raw.materialGroup) >= 0 ? raw.materialGroup : "Plastics";
+    const containerType = CONTAINER_TYPES.indexOf(raw.containerType) >= 0 ? raw.containerType : "Plastic KLT Tote";
+    const materialSpec = String(raw.materialSpec || "").trim().slice(0, 40) || materialGroup;
+    const unitWeightKg = toPosNum(raw.unitWeightKg, 0.1);
+    const tareWeightKg = raw.tareWeightKg != null && raw.tareWeightKg !== ""
+      ? toPosNum(raw.tareWeightKg, CONTAINER_TARE_DEFAULTS[containerType] || 1.4)
+      : (CONTAINER_TARE_DEFAULTS[containerType] || 1.4);
+    const maxBinWeightKg = toPosNum(raw.maxBinWeightKg, 25) || 25;
+    const part = {
+      partNumber: pn,
+      name: name,
+      category: String(raw.category || "Custom").trim().slice(0, 24) || "Custom",
+      orderQty: orderQty,
+      qpc: qpc,
+      pickStation: String(raw.pickStation || "PICK-01"),
+      dropStation: String(raw.dropStation || "DROP-04"),
+      materialGroup: materialGroup,
+      materialSpec: materialSpec,
+      containerType: containerType,
+      unitWeightKg: unitWeightKg,
+      tareWeightKg: tareWeightKg,
+      maxBinWeightKg: maxBinWeightKg,
+      esdSensitive: Boolean(raw.esdSensitive),
+      fragile: Boolean(raw.fragile),
+      stackable: raw.stackable !== undefined ? Boolean(raw.stackable) : true,
+      recyclable: raw.recyclable !== undefined ? Boolean(raw.recyclable) : materialGroup === "Plastics" || materialGroup === "Metals",
+      isCustom: true,
+    };
+    const plan = computeBinPlan(part.orderQty, part.qpc, part);
+    if (plan.exceedsMaxBins) {
+      return {
+        ok: false,
+        error: "Order Qty " + orderQty + " / QPC " + qpc + " needs " + plan.binsRequired + " bins (max " + MAX_BINS + "). Lower Qty or raise QPC.",
+        plan: plan,
+      };
+    }
+    return { ok: true, part: part, plan: plan };
+  }
+
+  function mergeCustomParts(defaultCatalog, customParts) {
+    const out = (defaultCatalog || getDefaultCatalog()).map((p) => Object.assign({}, p));
+    const seen = new Set(out.map((p) => p.partNumber));
+    (Array.isArray(customParts) ? customParts : []).forEach((cp) => {
+      if (!cp || !cp.partNumber || seen.has(cp.partNumber)) return;
+      const res = createCustomPart(cp);
+      if (res.ok) {
+        seen.add(res.part.partNumber);
+        out.push(res.part);
+      }
+    });
+    return out;
+  }
+
   const api = {
+    CUSTOM_PARTS_STORAGE_KEY: CUSTOM_PARTS_STORAGE_KEY,
+    CONTAINER_TARE_DEFAULTS: CONTAINER_TARE_DEFAULTS,
+    suggestNextPartNumber: suggestNextPartNumber,
+    createCustomPart: createCustomPart,
+    mergeCustomParts: mergeCustomParts,
     MAX_BINS: MAX_BINS,
     MATERIAL_GROUPS: MATERIAL_GROUPS,
     CONTAINER_TYPES: CONTAINER_TYPES,

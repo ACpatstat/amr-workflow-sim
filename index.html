@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sonic T3L2 AMR Fleet Simulator v9.0 — AI Dispatcher Lab, 12-Part QPC &amp; Plastics Catalog, Visual Flowchart &amp; Workflow Lab</title>
+  <title>Sonic T3L2 AMR Fleet Simulator v10.0 — 8-Level Workflow Lab, Custom Part Creator, AI Dispatcher Lab &amp; 12-Part QPC Fleet</title>
   <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -24,10 +24,10 @@
         <div>
           <div class="brand-row">
             <h1>Sonic T3L2 AMR Fleet Simulator</h1>
-            <span class="ver-badge">v9.0</span>
+            <span class="ver-badge">v10.0</span>
             <span class="model-badge">Sonic T3L2</span>
           </div>
-          <p class="subtitle">Multi-AMR SCADA/HMI · AI Dispatcher Lab, Behavior Tree Builder &amp; 12-Part QPC Fleet</p>
+          <p class="subtitle">Multi-AMR SCADA/HMI · 8-Level Behavior Tree Lab, Custom Part Creator &amp; AI Dispatcher Lab</p>
         </div>
       </div>
 
@@ -162,10 +162,11 @@
       <div class="panel wf-lab-panel">
         <div class="panel-header wf-lab-head">
           <div class="panel-title">
-            <span class="tag tag-wflab">WORKFLOW LAB · v8.1</span>
+            <span class="tag tag-wflab">WORKFLOW LAB · v10.0 · 8 LABS</span>
             Sonic T3L2 Behavior Tree Builder &amp; Beginner Debug Lab
           </div>
           <div class="wf-head-actions">
+            <span id="wf-lab-progress" class="sync-chip chip-neutral">0 / 8 Labs</span>
             <button id="btn-wf-tutorial" class="btn btn-tut btn-sm" type="button">&#128214; Tutorial Guide</button>
             <button id="btn-wf-blank-tree" class="btn btn-ghost btn-sm" type="button">Blank Tree</button>
             <button id="btn-wf-save-tree" class="btn btn-secondary btn-sm" type="button">Save Custom Tree</button>
@@ -176,7 +177,7 @@
           </div>
         </div>
 
-        <!-- 5 PROGRESSIVE LAB PICKER -->
+        <!-- 8 PROGRESSIVE LAB PICKER (v10.0) -->
         <div id="wf-lab-tabs" class="wf-lab-tabs" role="tablist" aria-label="Debug Labs"></div>
 
         <!-- SPOILER-FREE BEGINNER TUTORIAL GUIDE (v7) -->
@@ -313,11 +314,12 @@
     <section id="parts-panel" class="parts-panel" hidden aria-label="Parts and Bin Catalog">
       <div class="parts-head">
         <div class="panel-title">
-          <span class="tag tag-parts">PARTS &amp; QPC · v8.1 · MATERIALS</span>
+          <span class="tag tag-parts">PARTS &amp; QPC · v10.0 · CUSTOM PARTS</span>
           &#128230; Parts &amp; Bin Catalog — 12 Manufacturing Parts (1&ndash;3 Bins by Quantity Per Container)
         </div>
         <div class="parts-head-actions">
-          <button id="btn-dispatch-parts-wave" class="btn btn-primary btn-sm" type="button">&#9654; Dispatch 12-Part Wave</button>
+          <button id="btn-toggle-custom-part" class="btn btn-secondary btn-sm" type="button">+ Add Custom Part</button>
+          <button id="btn-dispatch-parts-wave" class="btn btn-primary btn-sm" type="button">&#9654; Dispatch All Parts Wave</button>
           <button id="btn-parts-reset" class="btn btn-ghost btn-sm" type="button">&#8634; Reset Defaults</button>
           <button id="btn-close-parts" class="btn btn-ghost btn-sm" type="button">Hide &#10005;</button>
         </div>
@@ -326,6 +328,74 @@
       <!-- v8.1: Material filter pills -->
       <div id="parts-material-filters" class="parts-material-filters" role="group" aria-label="Filter parts by material group"></div>
       <p class="parts-formula mono">Bins Required = ceil(Order Qty &divide; QPC) &nbsp;·&nbsp; each bin holds up to QPC pieces &nbsp;·&nbsp; max 3 bins per part &nbsp;·&nbsp; Bin Weight = Bin Qty &times; Unit Weight + Container Tare</p>
+            <!-- v10.0: Custom Part Creator Form -->
+      <form id="custom-part-form" class="custom-part-form" hidden novalidate>
+        <div class="cp-head">
+          <strong>+ Create Custom Manufacturing Part</strong>
+          <span class="small-muted">Persists in localStorage &middot; immediately available in Mission Dispatcher, Workflow Lab &amp; AI Dispatcher Lab</span>
+        </div>
+        <div class="cp-grid">
+          <label class="cp-field">
+            <span>Part #</span>
+            <input id="cp-part-number" type="text" maxlength="20" placeholder="PN-1013" required />
+          </label>
+          <label class="cp-field cp-field-wide">
+            <span>Part Name</span>
+            <input id="cp-name" type="text" maxlength="60" placeholder="e.g. HDPE Bumper Brackets" required />
+          </label>
+          <label class="cp-field">
+            <span>Order Qty</span>
+            <input id="cp-order-qty" type="number" min="1" max="99999" step="1" value="60" required />
+          </label>
+          <label class="cp-field">
+            <span>QPC (Qty / Container)</span>
+            <input id="cp-qpc" type="number" min="1" max="99999" step="1" value="30" required />
+          </label>
+          <label class="cp-field">
+            <span>Material Group</span>
+            <select id="cp-material-group">
+              <option value="Plastics" selected>Plastics</option>
+              <option value="Metals">Metals</option>
+              <option value="Electronics">Electronics</option>
+              <option value="Elastomers">Elastomers</option>
+              <option value="Thermal">Thermal</option>
+            </select>
+          </label>
+          <label class="cp-field">
+            <span>Material Spec / Grade</span>
+            <input id="cp-material-spec" type="text" maxlength="40" value="HDPE" placeholder="e.g. ABS, PA66, 6061 Al" />
+          </label>
+          <label class="cp-field">
+            <span>Container Type</span>
+            <select id="cp-container-type">
+              <option value="Plastic KLT Tote" selected>Plastic KLT Tote</option>
+              <option value="ESD Bin">ESD Bin</option>
+              <option value="Steel Wire Basket">Steel Wire Basket</option>
+              <option value="Divider Tray">Divider Tray</option>
+              <option value="Corrugated Carton">Corrugated Carton</option>
+            </select>
+          </label>
+          <label class="cp-field">
+            <span>Unit Weight (kg)</span>
+            <input id="cp-unit-weight" type="number" min="0" max="500" step="0.01" value="0.12" />
+          </label>
+        </div>
+        <div class="cp-flags">
+          <span class="cp-flags-label">Handling Flags:</span>
+          <label class="cp-check"><input id="cp-esd" type="checkbox" /> ESD Sensitive</label>
+          <label class="cp-check"><input id="cp-fragile" type="checkbox" /> Fragile</label>
+          <label class="cp-check"><input id="cp-stackable" type="checkbox" checked /> Stackable</label>
+          <label class="cp-check"><input id="cp-recyclable" type="checkbox" checked /> Recyclable</label>
+        </div>
+        <div class="cp-footer">
+          <div id="cp-preview" class="cp-preview mono"></div>
+          <div class="cp-actions">
+            <button id="btn-cp-cancel" type="button" class="btn btn-ghost btn-sm">Cancel</button>
+            <button id="btn-cp-submit" type="submit" class="btn btn-primary btn-sm">+ Save Custom Part</button>
+          </div>
+        </div>
+        <div id="cp-error" class="cp-error" hidden></div>
+      </form>
       <div id="parts-list" class="parts-list"></div>
     </section>
 
@@ -995,7 +1065,7 @@
   <aside id="notes-drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
     <div class="drawer-header">
       <div>
-        <span class="tag">ARCHITECTURE BRIEF · v8.1 · SONIC T3L2</span>
+        <span class="tag">ARCHITECTURE BRIEF · v10.0 · SONIC T3L2</span>
         <h2 id="drawer-title">Why AMRs Lose Load State (And How to Fix It)</h2>
       </div>
       <button id="btn-close-notes" class="btn btn-ghost" type="button" aria-label="Close Engineering Notes">&times;</button>

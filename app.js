@@ -107,7 +107,7 @@
     // v8.0: 12-Part Manufacturing Catalog + QPC bin tracking
     parts: {
       open: false,
-      catalog: PARTS ? PARTS.getDefaultCatalog() : [],
+      catalog: PARTS ? (function () { try { const saved = JSON.parse(localStorage.getItem(PARTS.CUSTOM_PARTS_STORAGE_KEY) || "[]"); return PARTS.mergeCustomParts(PARTS.getDefaultCatalog(), saved); } catch (_) { return PARTS.getDefaultCatalog(); } })() : [],
       materialFilter: "All",
       bins: {},
     },
@@ -215,6 +215,7 @@
     btnWfImportTree: document.getElementById("btn-wf-import-tree"),
     wfImportFile: document.getElementById("wf-import-file"),
     wfLabTabs: document.getElementById("wf-lab-tabs"),
+    wfLabProgress: document.getElementById("wf-lab-progress"),
     wfLabLevel: document.getElementById("wf-lab-level"),
     wfLabTitle: document.getElementById("wf-lab-title"),
     wfLabBrief: document.getElementById("wf-lab-brief"),
@@ -265,6 +266,24 @@
     btnPartsReset: document.getElementById("btn-parts-reset"),
     partsKpis: document.getElementById("parts-kpis"),
     partsList: document.getElementById("parts-list"),
+    btnToggleCustomPart: document.getElementById("btn-toggle-custom-part"),
+    customPartForm: document.getElementById("custom-part-form"),
+    cpPartNumber: document.getElementById("cp-part-number"),
+    cpName: document.getElementById("cp-name"),
+    cpOrderQty: document.getElementById("cp-order-qty"),
+    cpQpc: document.getElementById("cp-qpc"),
+    cpMaterialGroup: document.getElementById("cp-material-group"),
+    cpMaterialSpec: document.getElementById("cp-material-spec"),
+    cpContainerType: document.getElementById("cp-container-type"),
+    cpUnitWeight: document.getElementById("cp-unit-weight"),
+    cpEsd: document.getElementById("cp-esd"),
+    cpFragile: document.getElementById("cp-fragile"),
+    cpStackable: document.getElementById("cp-stackable"),
+    cpRecyclable: document.getElementById("cp-recyclable"),
+    cpPreview: document.getElementById("cp-preview"),
+    cpError: document.getElementById("cp-error"),
+    btnCpSubmit: document.getElementById("btn-cp-submit"),
+    btnCpCancel: document.getElementById("btn-cp-cancel"),
     dispPart: document.getElementById("disp-part"),
     wfPartSelect: document.getElementById("wf-part-select"),
     btnWfTutorial: document.getElementById("btn-wf-tutorial"),
@@ -3036,6 +3055,10 @@
     el.wfLabLevel.textContent = lab.level;
     el.wfLabTitle.textContent = lab.title;
     el.wfLabBrief.textContent = lab.brief;
+    if (lab.defaultPartNumber && PARTS && PARTS.findPart(sim.parts.catalog, lab.defaultPartNumber)) {
+      sim.wfLab.partNumber = lab.defaultPartNumber;
+      if (el.wfPartSelect) el.wfPartSelect.value = lab.defaultPartNumber;
+    }
 
     resetWfRunner();
   }
@@ -3182,7 +3205,13 @@
   function renderWfLab() {
     if (!WF || !sim.wfLab.tree || !sim.wfLab.runner) return;
 
-    // 1. Lab Tabs
+    // 1. Lab Tabs & Progress Indicator (v10.0: 8 Labs)
+    if (el.wfLabProgress) {
+      const totalLabs = WF.LABS.length;
+      const doneLabs = WF.LABS.filter((l) => Boolean(sim.wfLab.completedLabs[l.id])).length;
+      el.wfLabProgress.textContent = doneLabs + " / " + totalLabs + " Labs";
+      el.wfLabProgress.className = "sync-chip " + (doneLabs === totalLabs ? "chip-ok" : doneLabs > 0 ? "chip-warn" : "chip-neutral");
+    }
     el.wfLabTabs.innerHTML = WF.LABS
       .map((l) => {
         const active = l.id === sim.wfLab.labId;
@@ -3756,7 +3785,7 @@
           '<div class="part-card ' + (plan.exceedsMaxBins ? "over-max" : "") + '" data-pn="' + p.partNumber + '">' +
             '<div class="part-top">' +
               '<div>' +
-                '<div class="part-pn">' + p.partNumber + ' · ' + p.category + '</div>' +
+                '<div class="part-pn">' + p.partNumber + ' · ' + p.category + (p.isCustom ? ' <span class="part-custom-badge">CUSTOM</span>' : '') + '</div>' +
                 '<div class="part-name">' + p.name + '</div>' +
                 '<div class="part-route">' + p.pickStation + ' &rarr; ' + p.dropStation + ' · <span class="mat-tag mat-' + String(p.materialGroup || "").toLowerCase() + '">' + (p.materialGroup || "—") + ' / ' + (p.materialSpec || "") + '</span></div>' +
               '</div>' +
@@ -3772,7 +3801,7 @@
             '<div class="part-progress"><div class="part-progress-fill" style="width:' + pct + '%"></div></div>' +
             '<div class="part-bottom">' +
               '<span class="part-prog-text">' + progText + '</span>' +
-              '<button type="button" class="btn btn-secondary btn-sm part-dispatch-btn" data-pn="' + p.partNumber + '"' + (plan.exceedsMaxBins ? " disabled" : "") + '>Dispatch Part</button>' +
+              '<div class="part-bottom-btns">' + (p.isCustom ? '<button type="button" class="btn btn-ghost btn-sm part-delete-btn" data-pn="' + p.partNumber + '" title="Delete custom part">Delete</button>' : '') + '<button type="button" class="btn btn-secondary btn-sm part-dispatch-btn" data-pn="' + p.partNumber + '"' + (plan.exceedsMaxBins ? " disabled" : "") + '>Dispatch Part</button></div>' +
             '</div>' +
           '</div>'
         );
@@ -3842,18 +3871,131 @@
   }
 
 
+  function saveCustomPartsToStorage() {
+    if (!PARTS) return;
+    try {
+      const customOnly = sim.parts.catalog.filter((p) => p.isCustom);
+      localStorage.setItem(PARTS.CUSTOM_PARTS_STORAGE_KEY, JSON.stringify(customOnly));
+    } catch (_) {}
+  }
+
+  function updatePartsCountBadge() {
+    if (el.btnOpenParts) {
+      el.btnOpenParts.innerHTML = "&#128230; Parts &amp; QPC (" + sim.parts.catalog.length + ")";
+    }
+  }
+
+  function updateCustomPartPreview() {
+    if (!PARTS || !el.cpPreview) return;
+    const orderQty = Number(el.cpOrderQty.value) || 0;
+    const qpc = Number(el.cpQpc.value) || 0;
+    const containerType = el.cpContainerType.value || "Plastic KLT Tote";
+    const unitWeightKg = Math.max(0, Number(el.cpUnitWeight.value) || 0);
+    const tareWeightKg = (PARTS.CONTAINER_TARE_DEFAULTS && PARTS.CONTAINER_TARE_DEFAULTS[containerType]) || 1.4;
+    if (orderQty < 1 || qpc < 1) {
+      el.cpPreview.innerHTML = '<span class="cp-preview-warn">Enter Order Qty &ge; 1 and QPC &ge; 1</span>';
+      if (el.btnCpSubmit) el.btnCpSubmit.disabled = true;
+      return;
+    }
+    const plan = PARTS.computeBinPlan(orderQty, qpc, { unitWeightKg: unitWeightKg, tareWeightKg: tareWeightKg, maxBinWeightKg: 25 });
+    const binText = plan.binsRequired + " / " + PARTS.MAX_BINS + " bin" + (plan.binsRequired === 1 ? "" : "s") + " [" + plan.binQuantities.join(", ") + " pcs]";
+    const weightText = plan.binWeightKg + " kg / bin (tare " + tareWeightKg + " kg)";
+    if (plan.exceedsMaxBins) {
+      el.cpPreview.innerHTML = '<span class="cp-preview-warn">&#9888; Needs ' + plan.binsRequired + ' bins (max 3) &middot; ' + weightText + '</span>';
+      if (el.btnCpSubmit) el.btnCpSubmit.disabled = true;
+    } else {
+      el.cpPreview.innerHTML = '<span class="cp-preview-ok">&#10003; Bins Required: <strong>' + binText + '</strong> &middot; Bin Weight: <strong>' + weightText + '</strong></span>';
+      if (el.btnCpSubmit) el.btnCpSubmit.disabled = false;
+    }
+  }
+
+  function openCustomPartForm(open) {
+    if (!el.customPartForm) return;
+    const next = open !== undefined ? open : el.customPartForm.hidden;
+    el.customPartForm.hidden = !next;
+    if (el.cpError) { el.cpError.hidden = true; el.cpError.textContent = ""; }
+    if (next && PARTS) {
+      if (el.cpPartNumber) el.cpPartNumber.value = PARTS.suggestNextPartNumber(sim.parts.catalog);
+      updateCustomPartPreview();
+      if (el.cpName) el.cpName.focus();
+    }
+  }
+
+  function deleteCustomPart(pn) {
+    const idx = sim.parts.catalog.findIndex((p) => p.partNumber === pn && p.isCustom);
+    if (idx < 0) return;
+    sim.parts.catalog.splice(idx, 1);
+    delete sim.parts.bins[pn];
+    saveCustomPartsToStorage();
+    updatePartsCountBadge();
+  refreshPartDropdowns();
+    refreshPartDropdowns();
+    renderPartsPanel();
+    if (sim.aiLab && sim.aiLab.open) renderAiLab();
+    showToast("Removed custom part " + pn);
+  }
+
+  if (el.btnToggleCustomPart) {
+    el.btnToggleCustomPart.addEventListener("click", () => openCustomPartForm());
+  }
+  if (el.btnCpCancel) {
+    el.btnCpCancel.addEventListener("click", () => openCustomPartForm(false));
+  }
+  if (el.customPartForm) {
+    el.customPartForm.addEventListener("input", updateCustomPartPreview);
+    el.customPartForm.addEventListener("change", updateCustomPartPreview);
+    el.customPartForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!PARTS) return;
+      const res = PARTS.createCustomPart({
+        partNumber: el.cpPartNumber.value,
+        name: el.cpName.value,
+        orderQty: el.cpOrderQty.value,
+        qpc: el.cpQpc.value,
+        materialGroup: el.cpMaterialGroup.value,
+        materialSpec: el.cpMaterialSpec.value,
+        containerType: el.cpContainerType.value,
+        unitWeightKg: el.cpUnitWeight.value,
+        esdSensitive: el.cpEsd.checked,
+        fragile: el.cpFragile.checked,
+        stackable: el.cpStackable.checked,
+        recyclable: el.cpRecyclable.checked,
+      }, sim.parts.catalog);
+      if (!res.ok) {
+        if (el.cpError) { el.cpError.textContent = res.error; el.cpError.hidden = false; }
+        return;
+      }
+      sim.parts.catalog.push(res.part);
+      saveCustomPartsToStorage();
+      updatePartsCountBadge();
+      refreshPartDropdowns();
+      renderPartsPanel();
+      if (sim.aiLab && sim.aiLab.open) renderAiLab();
+      el.cpName.value = "";
+      openCustomPartForm(false);
+      showToast("Added custom part " + res.part.partNumber + " (" + res.plan.binsRequired + " bin" + (res.plan.binsRequired === 1 ? "" : "s") + ")");
+      addLog("ok", "sync", "[PARTS] Added custom part " + res.part.partNumber + " " + res.part.name + " (" + res.part.materialGroup + ", " + res.part.orderQty + " pcs / QPC " + res.part.qpc + " -> " + res.plan.binsRequired + " bin(s)).");
+    });
+  }
+
+  updatePartsCountBadge();
+  refreshPartDropdowns();
+
   // v8.0: Parts & QPC panel
   el.btnOpenParts.addEventListener("click", () => togglePartsPanel());
   el.btnCloseParts.addEventListener("click", () => togglePartsPanel(false));
   el.btnDispatchPartsWave.addEventListener("click", dispatchPartsWave);
   el.btnPartsReset.addEventListener("click", () => {
     if (!PARTS) return;
+    try { localStorage.removeItem(PARTS.CUSTOM_PARTS_STORAGE_KEY); } catch (_) {}
     sim.parts.catalog = PARTS.getDefaultCatalog();
     sim.parts.bins = {};
     sim.parts.materialFilter = "All";
+    updatePartsCountBadge();
     refreshPartDropdowns();
     renderPartsPanel();
-    showToast("Reset 12-part catalog to defaults");
+    if (sim.aiLab && sim.aiLab.open) renderAiLab();
+    showToast("Reset catalog to 12 default parts");
   });
   el.partsMaterialFilters.addEventListener("click", (e) => {
     const pill = e.target.closest(".mat-pill");
@@ -3902,6 +4044,11 @@
     if (stepBtn) {
       const p = PARTS.findPart(sim.parts.catalog, stepBtn.dataset.pn);
       if (p) setPartValue(p.partNumber, stepBtn.dataset.key, Number(p[stepBtn.dataset.key]) + Number(stepBtn.dataset.delta));
+      return;
+    }
+    const delBtn = e.target.closest(".part-delete-btn");
+    if (delBtn) {
+      deleteCustomPart(delBtn.dataset.pn);
       return;
     }
     const dBtn = e.target.closest(".part-dispatch-btn");
@@ -4224,7 +4371,7 @@
   refreshDispatcherStations();
   resetAll(true);
   refreshDispatcherRobots();
-  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v9.0 ready! Tap 'AI Dispatcher Lab' to test System Prompts, Tool Schemas & Guardrails live on the 12-part Sonic T3L2 fleet!");
+  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v10.0 ready! Try Levels 6-8 in Workflow Lab (Material Routing, ESD, Multi-Bin PLC) or add custom parts in Parts & QPC!");
   renderAll();
   requestAnimationFrame(tick);
 })();

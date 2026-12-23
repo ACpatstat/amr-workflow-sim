@@ -279,6 +279,61 @@
         "Think in 3 phases: (1) Drive to PICK-01 and physically lift the pallet, (2) Read the pallet's tag and lock its identity into the Fleet & WMS Ledger, and (3) Drive to an outbound station and complete a clean drop or full PLC handshake.",
       buildStarterTree: () => createBlankTree(),
     },
+    {
+      id: "lab6",
+      level: "Level 6 · Material Routing",
+      title: "Plastics vs. Metals Routing",
+      defaultPartNumber: "PN-1001",
+      brief:
+        "Right now every part drops at DROP-04 regardless of material. Inspect PN-1001 on the Blackboard, then add material branching so Plastics parts route to BUF-02 while Metals parts continue to DROP-04 — both materials are verified automatically!",
+      hint:
+        "Check the Condition / Variable Check group in the palette and the Backup-branch control block in the Tutorial Guide. If branch 1 checks whether the active part is Plastics (and fails when given a Metals part), which control block automatically runs branch 2?",
+      buildStarterTree: () =>
+        makeNode("SEQUENCE", {}, [
+          makeNode("MOVE_TO", { station: "PICK-01" }),
+          makeNode("LIFT_UP"),
+          makeNode("SCAN_LPN_RFID"),
+          makeNode("BIND_LOAD_TO_LEDGER"),
+          makeNode("MOVE_TO", { station: "DROP-04" }),
+          makeNode("LIFT_DOWN"),
+        ]),
+    },
+    {
+      id: "lab7",
+      level: "Level 7 · ESD Handling",
+      title: "ESD-Safe Handling Branch",
+      defaultPartNumber: "PN-1004",
+      brief:
+        "PN-1004 (Servo Drive Harnesses) is ESD-sensitive, yet this starter workflow drops it without verifying the ESD handling flag or binding its digital identity to WMS. Inspect the Blackboard and build a verified ESD-safe workflow.",
+      hint:
+        "Look at two areas on the Blackboard right after picking: the ESD handling flag and the digital load identity fields. Use the Condition / Variable Check palette to verify ESD sensitivity, and make sure the pallet tag is read and locked into the Fleet & WMS ledger before lowering the deck.",
+      buildStarterTree: () =>
+        makeNode("SEQUENCE", {}, [
+          makeNode("MOVE_TO", { station: "PICK-01" }),
+          makeNode("LIFT_UP"),
+          makeNode("MOVE_TO", { station: "DROP-04" }),
+          makeNode("LIFT_DOWN"),
+        ]),
+    },
+    {
+      id: "lab8",
+      level: "Level 8 · Multi-Bin QPC",
+      title: "Multi-Bin Plastics + PLC Handoff",
+      defaultPartNumber: "PN-1011",
+      brief:
+        "PN-1011 (PC Trim Bezels) is a 3-bin Plastics order headed for CONV-PLC, but the conveyor rejects the release and the workflow never confirms the part's material first. Fix the full end-to-end Plastics + conveyor interlock workflow.",
+      hint:
+        "Check two things on the Blackboard: PN-1011's material group and the conveyor interlock signals right before release. Verify the part's material using the Condition / Variable Check group, then complete all three conveyor readiness, request, and acknowledgment steps before releasing ownership.",
+      buildStarterTree: () =>
+        makeNode("SEQUENCE", {}, [
+          makeNode("MOVE_TO", { station: "PICK-01" }),
+          makeNode("LIFT_UP"),
+          makeNode("SCAN_LPN_RFID"),
+          makeNode("BIND_LOAD_TO_LEDGER"),
+          makeNode("MOVE_TO", { station: "CONV-PLC" }),
+          makeNode("RELEASE_LOAD_ON_ACK"),
+        ]),
+    },
   ];
 
   // === TREE EDITING HELPERS ===
@@ -368,8 +423,10 @@
       pickedAtPick01: false,
       everBoundToWms: false,
       deliveredCleanly: false,
+      deliveredStation: null,
       plcTransferCommitted: false,
       glitchInjected: false,
+      checkedPartVars: [],
     };
   }
 
@@ -408,9 +465,9 @@
           return { status: "FAILURE", msg: "Failed: No pallet to pick at " + bb.robotPos + ". Move to PICK-01 or BUF-02 first.", level: "error" };
         }
         bb.deckOccupied = true;
-        bb.physicalLpn = "LPN-401";
+        bb.physicalLpn = bb.partBinLpn || "LPN-401";
         if (bb.robotPos === "PICK-01") bb.pickedAtPick01 = true;
-        return { status: "SUCCESS", msg: "Raised lift deck at " + bb.robotPos + ": physically carrying LPN-401 (photo-eye TRUE).", level: "ok" };
+        return { status: "SUCCESS", msg: "Raised lift deck at " + bb.robotPos + ": physically carrying " + bb.physicalLpn + " (photo-eye TRUE).", level: "ok" };
       }
 
       case "CHECK_DECK_SENSOR": {
@@ -469,6 +526,7 @@
         bb.boundLoadId = null;
         bb.scannedLpn = null;
         bb.deliveredCleanly = true;
+        bb.deliveredStation = bb.robotPos;
         return { status: "SUCCESS", msg: "Drop confirmed at " + bb.robotPos + "! " + delivered + " reconciled cleanly in WMS.", level: "ok" };
       }
 
@@ -530,7 +588,11 @@
       }
 
       case "CHECK_PART_VAR": {
-        return evaluatePartVarCheck(p.check, bb);
+        const res = evaluatePartVarCheck(p.check, bb);
+        if (Array.isArray(bb.checkedPartVars)) {
+          bb.checkedPartVars.push({ check: p.check || PART_VAR_CHECKS[0], ok: res.status === "SUCCESS", materialGroup: bb.materialGroup || null, esdSensitive: Boolean(bb.esdSensitive) });
+        }
+        return res;
       }
 
       case "CHARGE_IF_LOW": {
@@ -547,7 +609,64 @@
     }
   }
 
-  function evaluateLabGoals(labId, bb, runStatus) {
+  function runSilentProbe(tree, labId, probePart) {
+    if (!tree) return null;
+    const probeRunner = createRunner(cloneTree(tree), labId, {
+      part: probePart,
+      bin: { binQty: probePart.orderQty, totalBins: 1, lpn: "LPN-" + probePart.partNumber.replace(/[^0-9]/g, "") + "-B1OF1", binWeightKg: 5.0 },
+    }, { skipDualCheck: true });
+    probeRunner.runToCompletion(80);
+    return { status: probeRunner.getStatus(), bb: probeRunner.getBlackboard() };
+  }
+
+  function evaluateLabGoals(labId, bb, runStatus, tree, opts) {
+    if (labId === "lab6") {
+      const ran = runStatus === "SUCCESS" || runStatus === "FAILURE";
+      const checkedPlasticsOnRun = Array.isArray(bb.checkedPartVars) && bb.checkedPartVars.some((c) => c.check === "material == Plastics");
+      let plasticsOk = false;
+      let metalsOk = false;
+      if (ran && tree && !(opts && opts.skipDualCheck)) {
+        const pProbe = runSilentProbe(tree, "lab6", {
+          partNumber: "PN-1001", name: "ABS Sensor Housings", orderQty: 40, qpc: 50,
+          materialGroup: "Plastics", materialSpec: "ABS", containerType: "Plastic KLT Tote",
+          unitWeightKg: 0.085, tareWeightKg: 1.4, maxBinWeightKg: 15, esdSensitive: false, fragile: false, stackable: true, recyclable: true,
+        });
+        const mProbe = runSilentProbe(tree, "lab6", {
+          partNumber: "PN-1002", name: "Lidar Mounting Brackets", orderQty: 100, qpc: 100,
+          materialGroup: "Metals", materialSpec: "6061 Aluminum", containerType: "Steel Wire Basket",
+          unitWeightKg: 0.18, tareWeightKg: 4.0, maxBinWeightKg: 30, esdSensitive: false, fragile: false, stackable: true, recyclable: true,
+        });
+        plasticsOk = Boolean(pProbe && pProbe.status === "SUCCESS" && !pProbe.bb.ghostLoad && pProbe.bb.deliveredCleanly && pProbe.bb.deliveredStation === "BUF-02" && pProbe.bb.pickedAtPick01 && pProbe.bb.everBoundToWms && pProbe.bb.checkedPartVars.some((c) => c.check === "material == Plastics"));
+        metalsOk = Boolean(mProbe && mProbe.status === "SUCCESS" && !mProbe.bb.ghostLoad && mProbe.bb.deliveredCleanly && mProbe.bb.deliveredStation === "DROP-04" && mProbe.bb.pickedAtPick01 && mProbe.bb.everBoundToWms);
+      }
+      const items = [
+        { text: "Pick pallet at PICK-01 & bind LPN to WMS", done: bb.pickedAtPick01 && bb.everBoundToWms },
+        { text: "Check material variable on the Blackboard", done: checkedPlasticsOnRun || plasticsOk },
+        { text: "Plastics check (PN-1001): routes cleanly to BUF-02", done: plasticsOk },
+        { text: "Metals check (PN-1002): routes cleanly to DROP-04", done: metalsOk },
+      ];
+      return { passed: runStatus === "SUCCESS" && !bb.ghostLoad && items.every((i) => i.done), items: items };
+    }
+    if (labId === "lab7") {
+      const esdChecked = Array.isArray(bb.checkedPartVars) && bb.checkedPartVars.some((c) => c.check === "esdSensitive == true" && c.ok);
+      const items = [
+        { text: "Pick ESD-sensitive part (PN-1004) at PICK-01", done: bb.pickedAtPick01 },
+        { text: "Verify ESD handling flag on the Blackboard", done: esdChecked },
+        { text: "Scan RFID & bind LPN into WMS Ledger", done: bb.everBoundToWms },
+        { text: "Deliver cleanly with zero Ghost Loads", done: bb.deliveredCleanly && !bb.ghostLoad && runStatus === "SUCCESS" },
+      ];
+      return { passed: runStatus === "SUCCESS" && items.every((i) => i.done), items: items };
+    }
+    if (labId === "lab8") {
+      const plasticsChecked = Array.isArray(bb.checkedPartVars) && bb.checkedPartVars.some((c) => c.check === "material == Plastics" && c.ok);
+      const items = [
+        { text: "Pick 3-bin Plastics order (PN-1011) & bind LPN to WMS", done: bb.pickedAtPick01 && bb.everBoundToWms },
+        { text: "Verify Plastics material variable before conveyor handoff", done: plasticsChecked },
+        { text: "Complete full CONV-PLC handshake (READY → REQ → ACK) & release", done: bb.plcReady && bb.plcTransferReq && bb.plcAck && bb.plcTransferCommitted },
+        { text: "Zero Ghost Loads", done: !bb.ghostLoad && runStatus === "SUCCESS" },
+      ];
+      return { passed: runStatus === "SUCCESS" && items.every((i) => i.done), items: items };
+    }
     if (labId === "lab4") {
       const items = [
         { text: "Pick pallet at PICK-01 & bind LPN to WMS", done: bb.pickedAtPick01 && bb.everBoundToWms },
@@ -603,7 +722,7 @@
   }
 
   // v8.1: optional 3rd arg partContext = { part, bin } puts the selected part's material & handling variables on the Blackboard.
-  function createRunner(tree, labId, partContext) {
+  function createRunner(tree, labId, partContext, opts) {
     const bb = createInitialBlackboard(labId);
     if (partContext && partContext.part) {
       const part = partContext.part;
@@ -799,7 +918,7 @@
       getStatus: () => status,
       getActiveNodeId: () => activeNodeId,
       getLastError: () => lastError,
-      getGoals: () => evaluateLabGoals(labId, bb, status),
+      getGoals: () => evaluateLabGoals(labId, bb, status, tree, opts),
       step: step,
       runToCompletion: runToCompletion,
     };
