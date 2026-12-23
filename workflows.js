@@ -10,6 +10,7 @@
       label: "SEQUENCE",
       icon: "→",
       desc: "Runs children in order from top to bottom. Stops immediately on the first FAILURE.",
+      reads: "Child statuses", writes: "Control flow",
     },
     FALLBACK: {
       type: "FALLBACK",
@@ -18,6 +19,7 @@
       label: "FALLBACK",
       icon: "?",
       desc: "Tries children in order as backups. Succeeds as soon as ONE child returns SUCCESS.",
+      reads: "Child statuses", writes: "Recovery flow",
     },
     RETRY: {
       type: "RETRY",
@@ -27,6 +29,7 @@
       icon: "↻",
       defaultParams: { attempts: 2 },
       desc: "Retries its child up to N times if it fails.",
+      reads: "Child status", writes: "Retry loop",
     },
 
     // Navigation
@@ -38,6 +41,7 @@
       icon: "🧭",
       defaultParams: { station: "PICK-01" },
       desc: "Drives Sonic T3L2-07 along A* aisles to the chosen station.",
+      reads: "station param", writes: "robotPos, battery",
     },
     CHARGE_IF_LOW: {
       type: "CHARGE_IF_LOW",
@@ -46,6 +50,7 @@
       label: "CHARGE_IF_LOW",
       icon: "⚡",
       desc: "Checks battery. If below 25%, routes to Charge Bay and recharges to 90%.",
+      reads: "battery", writes: "robotPos, battery",
     },
 
     // Load & Sensors
@@ -56,6 +61,7 @@
       label: "LIFT_UP",
       icon: "⬆",
       desc: "Raises the Sonic T3L2 lift deck to physically pick up a pallet at PICK-01 or BUF-02.",
+      reads: "robotPos, deckOccupied", writes: "deckOccupied, physicalLpn",
     },
     LIFT_DOWN: {
       type: "LIFT_DOWN",
@@ -64,6 +70,7 @@
       label: "LIFT_DOWN",
       icon: "⬇",
       desc: "Lowers the lift deck to drop the pallet at DROP-04 or BUF-02. Checks WMS binding!",
+      reads: "robotPos, deckOccupied, boundLoadId, wmsLedgerLoadId", writes: "deckOccupied, deliveredCleanly (or ghostLoad)",
     },
     CHECK_DECK_SENSOR: {
       type: "CHECK_DECK_SENSOR",
@@ -72,6 +79,7 @@
       label: "CHECK_DECK_SENSOR",
       icon: "👁",
       desc: "Reads physical deck photo-eye. Returns SUCCESS if deckOccupied === true.",
+      reads: "deckOccupied", writes: "None (condition check)",
     },
     SCAN_LPN_RFID: {
       type: "SCAN_LPN_RFID",
@@ -80,6 +88,7 @@
       label: "SCAN_LPN_RFID",
       icon: "📡",
       desc: "Scans the physical pallet barcode/RFID tag to read its LPN ID (e.g., LPN-401).",
+      reads: "deckOccupied, physicalLpn", writes: "scannedLpn",
     },
     BIND_LOAD_TO_LEDGER: {
       type: "BIND_LOAD_TO_LEDGER",
@@ -88,6 +97,7 @@
       label: "BIND_LOAD_TO_LEDGER",
       icon: "🔒",
       desc: "Locks the scanned LPN into both the Fleet Controller and WMS Inventory Ledger.",
+      reads: "scannedLpn", writes: "boundLoadId, wmsLedgerLoadId",
     },
     CLEAR_LOAD_LOCAL: {
       type: "CLEAR_LOAD_LOCAL",
@@ -96,6 +106,7 @@
       label: "CLEAR_LOAD_LOCAL",
       icon: "⚠",
       desc: "Classic bug node: wipes local boundLoadId without syncing WMS (causes Ghost Loads!).",
+      reads: "None", writes: "boundLoadId = null (danger!)",
     },
 
     // PLC Handshake
@@ -106,6 +117,7 @@
       label: "WAIT_PLC_READY",
       icon: "🟢",
       desc: "At CONV-PLC, waits for CONV_READY_TO_RCV signal from the conveyor PLC.",
+      reads: "robotPos", writes: "plcReady = true",
     },
     SEND_TRANSFER_REQ: {
       type: "SEND_TRANSFER_REQ",
@@ -114,6 +126,7 @@
       label: "SEND_TRANSFER_REQ",
       icon: "📤",
       desc: "Asserts TRANSFER_REQ to start the powered roller transfer into CONV-PLC.",
+      reads: "robotPos, plcReady, deckOccupied", writes: "plcTransferReq = true",
     },
     WAIT_TRANSFER_ACK: {
       type: "WAIT_TRANSFER_ACK",
@@ -122,6 +135,7 @@
       label: "WAIT_TRANSFER_ACK",
       icon: "✅",
       desc: "Waits for PLC TRANSFER_ACK and SAFETY_INTERLOCK_OK before releasing ownership.",
+      reads: "plcTransferReq", writes: "plcAck = true",
     },
     RELEASE_LOAD_ON_ACK: {
       type: "RELEASE_LOAD_ON_ACK",
@@ -130,6 +144,7 @@
       label: "RELEASE_LOAD_ON_ACK",
       icon: "🤝",
       desc: "Atomically commits the CONV-PLC handoff and clears the deck only after PLC ACK.",
+      reads: "plcReady, plcTransferReq, plcAck, boundLoadId, wmsLedgerLoadId", writes: "deckOccupied = false, plcTransferCommitted",
     },
   };
 
@@ -178,7 +193,7 @@
       brief:
         "T3L2-07 picks up a pallet at PICK-01 and drives it to DROP-04, but when it lowers its deck, WMS rejects the drop as a GHOST LOAD! Run or Step through the tree to see why the Blackboard's boundLoadId stays null, then add the missing sensor + ledger steps.",
       hint:
-        "Select the root SEQUENCE, add SCAN_LPN_RFID and BIND_LOAD_TO_LEDGER from the 'Load & Sensors' palette, and use the ↑ buttons to place them right after LIFT_UP (before LIFT_DOWN).",
+        "Look at the Blackboard right after the pallet is lifted onto the deck: deckOccupied turns true, but what are scannedLpn, boundLoadId, and wmsLedgerLoadId still set to before the drop?",
       buildStarterTree: () =>
         makeNode("SEQUENCE", {}, [
           makeNode("MOVE_TO", { station: "PICK-01" }),
@@ -192,9 +207,9 @@
       level: "Level 2 · Fix Order",
       title: "Wrong Order (Backwards Lift & Early Wipe)",
       brief:
-        "Someone wired this workflow with TWO classic beginner mistakes: a bug node (CLEAR_LOAD_LOCAL) is wiping the robot's loadId right after binding it, AND the robot tries to LIFT_DOWN before driving to DROP-04! Clean up the tree and fix the order.",
+        "Someone wired this workflow with TWO classic beginner bugs: one block unexpectedly erases the robot's digital memory, and another happens at the wrong station. Step through node-by-node and watch robotPos and boundLoadId on the Blackboard!",
       hint:
-        "Tap ✕ to delete CLEAR_LOAD_LOCAL, then tap ↑ on MOVE_TO (DROP-04) so it runs BEFORE LIFT_DOWN.",
+        "Watch two things on the Blackboard as you tap Step Next: (1) Which block turns boundLoadId back into null? (2) What is robotPos set to right when the robot tries to lower its deck?",
       buildStarterTree: () =>
         makeNode("SEQUENCE", {}, [
           makeNode("MOVE_TO", { station: "PICK-01" }),
@@ -211,9 +226,9 @@
       level: "Level 3 · Recovery",
       title: "Fault Recovery with a Fallback Branch",
       brief:
-        "Halfway to DROP-04, a simulated Wi-Fi glitch wipes T3L2-07's local boundLoadId! Even though it scanned the pallet at PICK-01, it arrives at DROP-04 with boundLoadId = null. Add a recovery branch before LIFT_DOWN so T3L2-07 checks its deck sensor, re-scans RFID, and re-binds the load!",
+        "Halfway to DROP-04, a simulated Wi-Fi glitch wipes T3L2-07's local memory! Step through the run to see what changes on the Blackboard during transit, then add a recovery branch so the robot restores its digital identity before dropping.",
       hint:
-        "After MOVE_TO (DROP-04) and before LIFT_DOWN, add CHECK_DECK_SENSOR, SCAN_LPN_RFID, and BIND_LOAD_TO_LEDGER (either directly or inside a FALLBACK/SEQUENCE recovery branch).",
+        "After the mid-transit glitch, check the Blackboard: the physical pallet is STILL on the deck (deckOccupied is true), even though local memory was cleared. How can the robot re-verify and re-lock what is physically sitting on its deck before dropping?",
       buildStarterTree: () =>
         makeNode("SEQUENCE", {}, [
           makeNode("MOVE_TO", { station: "PICK-01" }),
@@ -229,9 +244,9 @@
       level: "Level 4 · PLC I/O",
       title: "Conveyor PLC Handshake Bug",
       brief:
-        "T3L2-07 drives a bound pallet to CONV-PLC and immediately calls RELEASE_LOAD_ON_ACK — which fails with PLC_HANDSHAKE_MISSING! Real factory conveyors require a 3-step electrical handshake before you release a pallet.",
+        "T3L2-07 brings a bound pallet to CONV-PLC and tries to hand it off, but the conveyor rejects it (PLC_HANDSHAKE_MISSING). Watch the PLC fields on the Blackboard to see which electrical interlock signals are still false!",
       hint:
-        "Insert WAIT_PLC_READY, SEND_TRANSFER_REQ, and WAIT_TRANSFER_ACK (in that exact order) right after MOVE_TO (CONV-PLC) and before RELEASE_LOAD_ON_ACK.",
+        "Open the Tutorial Guide's Node Reference (PLC Handshake group) and check plcReady and plcAck on the Blackboard right before the crash. A conveyor must confirm readiness, receive a transfer request, and send back an ACK before ownership is released.",
       buildStarterTree: () =>
         makeNode("SEQUENCE", {}, [
           makeNode("MOVE_TO", { station: "PICK-01" }),
@@ -249,7 +264,7 @@
       brief:
         "You have a blank SEQUENCE root! Build a complete Sonic T3L2 workflow yourself from the node palette: pick a pallet at PICK-01, scan & bind its LPN to WMS, and safely deliver it to DROP-04 OR commit a full CONV-PLC handshake with zero Ghost Loads.",
       hint:
-        "Try: MOVE_TO(PICK-01) → LIFT_UP → SCAN_LPN_RFID → BIND_LOAD_TO_LEDGER → MOVE_TO(DROP-04) → LIFT_DOWN (or route to CONV-PLC with the 3 PLC handshake nodes + RELEASE_LOAD_ON_ACK).",
+        "Think in 3 phases: (1) Drive to PICK-01 and physically lift the pallet, (2) Read the pallet's tag and lock its identity into the Fleet & WMS Ledger, and (3) Drive to an outbound station and complete a clean drop or full PLC handshake.",
       buildStarterTree: () => createBlankTree(),
     },
   ];

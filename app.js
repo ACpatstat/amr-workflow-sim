@@ -10,6 +10,7 @@
   const BENCH = window.AMRBenchmark;
   const ANDON = window.AMRAndon;
   const WF = window.AMRWorkflows;
+  const TC = window.AMRTreeCanvas;
   const WF_PASSED_KEY = "sonic_t3l2_wf_passed_v6";
   const WF_SAVED_KEY = "sonic_t3l2_wf_saved_v6";
 
@@ -92,6 +93,10 @@
       labId: "lab1",
       tree: null,
       selectedParentId: null,
+      selectedNodeId: null,
+      viewMode: "visual",
+      zoom: 1,
+      tutorialOpen: false,
       runner: null,
       runTimer: null,
       completedLabs: {},
@@ -208,6 +213,28 @@
     wfRunStatus: document.getElementById("wf-run-status"),
     wfParentLabel: document.getElementById("wf-parent-label"),
     wfTreeView: document.getElementById("wf-tree-view"),
+    btnWfTutorial: document.getElementById("btn-wf-tutorial"),
+    btnCloseWfTutorial: document.getElementById("btn-close-wf-tutorial"),
+    wfTutorialPanel: document.getElementById("wf-tutorial-panel"),
+    wfTutorialBody: document.getElementById("wf-tutorial-body"),
+    btnWfViewVisual: document.getElementById("btn-wf-view-visual"),
+    btnWfViewList: document.getElementById("btn-wf-view-list"),
+    wfZoomControls: document.getElementById("wf-zoom-controls"),
+    btnVcZoomOut: document.getElementById("btn-vc-zoom-out"),
+    btnVcZoomIn: document.getElementById("btn-vc-zoom-in"),
+    btnVcFit: document.getElementById("btn-vc-fit"),
+    vcZoomLabel: document.getElementById("vc-zoom-label"),
+    wfVisualWrap: document.getElementById("wf-visual-wrap"),
+    wfVisualSvg: document.getElementById("wf-visual-svg"),
+    wfVisualFailBanner: document.getElementById("wf-visual-fail-banner"),
+    wfSelectedBar: document.getElementById("wf-selected-bar"),
+    wfSelTitle: document.getElementById("wf-sel-title"),
+    wfSelRw: document.getElementById("wf-sel-rw"),
+    wfSelParam: document.getElementById("wf-sel-param"),
+    btnSelLeft: document.getElementById("btn-sel-left"),
+    btnSelRight: document.getElementById("btn-sel-right"),
+    btnSelBp: document.getElementById("btn-sel-bp"),
+    btnSelDel: document.getElementById("btn-sel-del"),
     wfPalette: document.getElementById("wf-palette"),
     wfBlackboard: document.getElementById("wf-blackboard"),
     wfTraceLog: document.getElementById("wf-trace-log"),
@@ -2927,6 +2954,7 @@
 
     sim.wfLab.tree = tree;
     sim.wfLab.selectedParentId = tree.id;
+    sim.wfLab.selectedNodeId = tree.id;
     el.wfHintBox.hidden = true;
     el.wfHintBox.textContent = "💡 Hint: " + lab.hint;
     el.wfLabLevel.textContent = lab.level;
@@ -2997,6 +3025,7 @@
       btn.addEventListener("click", () => {
         const added = WF.addChildNode(sim.wfLab.tree, sim.wfLab.selectedParentId, btn.dataset.ntype);
         if (added) {
+          sim.wfLab.selectedNodeId = added.id;
           if (WF.NODE_CATALOG[added.type].isControl) {
             sim.wfLab.selectedParentId = added.id;
           }
@@ -3105,8 +3134,87 @@
     sim.wfLab.selectedParentId = parentNode.id;
     el.wfParentLabel.textContent = "Adding into: " + parentNode.type + (parentNode.id === sim.wfLab.tree.id ? " (Root)" : "");
 
-    // 4. Tree View
-    el.wfTreeView.innerHTML = renderBtNodeHtml(sim.wfLab.tree, 0, runner.getNodeStatus(), runner.getNodeMessages(), true);
+    // 4. Visual Tree vs List View (100% synced to sim.wfLab.tree)
+    const isVisual = sim.wfLab.viewMode === "visual";
+    el.btnWfViewVisual.classList.toggle("active", isVisual);
+    el.btnWfViewList.classList.toggle("active", !isVisual);
+    el.wfVisualWrap.hidden = !isVisual;
+    el.wfZoomControls.hidden = !isVisual;
+    el.wfSelectedBar.hidden = !isVisual;
+    el.wfTreeView.hidden = isVisual;
+
+    const statuses = runner.getNodeStatus();
+    const messages = runner.getNodeMessages();
+
+    if (isVisual && TC && el.wfVisualSvg) {
+      const selNode = WF.findNode(sim.wfLab.tree, sim.wfLab.selectedNodeId) || sim.wfLab.tree;
+      sim.wfLab.selectedNodeId = selNode.id;
+
+      const layout = TC.computeLayout(sim.wfLab.tree);
+      TC.renderSvg(el.wfVisualSvg, layout, {
+        statuses: statuses,
+        messages: messages,
+        activeNodeId: runner.getActiveNodeId(),
+        selectedNodeId: sim.wfLab.selectedNodeId,
+        selectedParentId: sim.wfLab.selectedParentId,
+        catalog: WF.NODE_CATALOG,
+        zoom: sim.wfLab.zoom,
+      });
+      el.vcZoomLabel.textContent = Math.round(sim.wfLab.zoom * 100) + "%";
+
+      // Bind tap-to-select on SVG node boxes
+      el.wfVisualSvg.querySelectorAll(".vc-node").forEach((g) => {
+        g.addEventListener("click", () => {
+          const nid = g.getAttribute("data-nid");
+          const node = WF.findNode(sim.wfLab.tree, nid);
+          if (!node) return;
+          sim.wfLab.selectedNodeId = node.id;
+          if (WF.NODE_CATALOG[node.type] && WF.NODE_CATALOG[node.type].isControl) {
+            sim.wfLab.selectedParentId = node.id;
+          }
+          renderWfLab();
+        });
+      });
+
+      // Failure callout banner under visual canvas
+      const failedEntry = Object.keys(statuses).find((id) => statuses[id] === "FAILURE" && messages[id]);
+      if (failedEntry) {
+        el.wfVisualFailBanner.hidden = false;
+        el.wfVisualFailBanner.textContent = messages[failedEntry];
+      } else {
+        el.wfVisualFailBanner.hidden = true;
+      }
+
+      // Selected Node Inspector Bar
+      const def = WF.NODE_CATALOG[selNode.type] || { icon: "•", label: selNode.type, isControl: false, reads: "—", writes: "—" };
+      const isRoot = selNode.id === sim.wfLab.tree.id;
+      el.wfSelTitle.textContent = def.icon + " " + def.label + (isRoot ? " (Root)" : "");
+      el.wfSelRw.textContent = "Reads: " + (def.reads || "—") + " · Writes: " + (def.writes || "—");
+
+      if (selNode.type === "MOVE_TO") {
+        el.wfSelParam.hidden = false;
+        el.wfSelParam.dataset.pkey = "station";
+        el.wfSelParam.innerHTML = WF.STATIONS.map((s) => '<option value="' + s + '"' + (selNode.params.station === s ? " selected" : "") + '>' + s + '</option>').join("");
+      } else if (selNode.type === "RETRY") {
+        el.wfSelParam.hidden = false;
+        el.wfSelParam.dataset.pkey = "attempts";
+        el.wfSelParam.innerHTML = [1, 2, 3, 4].map((n) => '<option value="' + n + '"' + (Number(selNode.params.attempts) === n ? " selected" : "") + '>' + n + 'x</option>').join("");
+      } else {
+        el.wfSelParam.hidden = true;
+        el.wfSelParam.innerHTML = "";
+      }
+
+      el.btnSelLeft.disabled = isRoot;
+      el.btnSelRight.disabled = isRoot;
+      el.btnSelDel.disabled = isRoot;
+      el.btnSelBp.disabled = Boolean(def.isControl);
+      el.btnSelBp.classList.toggle("active", Boolean(selNode.breakpoint));
+    } else {
+      el.wfVisualFailBanner.hidden = true;
+    }
+
+    // List View (always synced when open)
+    el.wfTreeView.innerHTML = renderBtNodeHtml(sim.wfLab.tree, 0, statuses, messages, true);
 
     el.wfTreeView.querySelectorAll(".bt-row[data-isctrl='1']").forEach((row) => {
       row.addEventListener("click", (e) => {
@@ -3198,9 +3306,81 @@
     if (!WF) return;
     sim.wfLab.tree = WF.createBlankTree();
     sim.wfLab.selectedParentId = sim.wfLab.tree.id;
+    sim.wfLab.selectedNodeId = sim.wfLab.tree.id;
     resetWfRunner();
     showToast("Started blank SEQUENCE tree — build from scratch!");
   });
+
+  // v7: Visual Tree | List View switcher
+  el.btnWfViewVisual.addEventListener("click", () => {
+    sim.wfLab.viewMode = "visual";
+    renderWfLab();
+  });
+  el.btnWfViewList.addEventListener("click", () => {
+    sim.wfLab.viewMode = "list";
+    renderWfLab();
+  });
+
+  // v7: Visual Canvas Zoom & Fit View
+  el.btnVcZoomOut.addEventListener("click", () => {
+    sim.wfLab.zoom = Math.max(0.55, Number((sim.wfLab.zoom - 0.15).toFixed(2)));
+    renderWfLab();
+  });
+  el.btnVcZoomIn.addEventListener("click", () => {
+    sim.wfLab.zoom = Math.min(1.5, Number((sim.wfLab.zoom + 0.15).toFixed(2)));
+    renderWfLab();
+  });
+  el.btnVcFit.addEventListener("click", () => {
+    if (!TC || !sim.wfLab.tree || !el.wfVisualWrap) return;
+    const layout = TC.computeLayout(sim.wfLab.tree);
+    const availW = Math.max(260, el.wfVisualWrap.clientWidth - 16);
+    sim.wfLab.zoom = Math.max(0.55, Math.min(1.15, Number((availW / Math.max(1, layout.width)).toFixed(2))));
+    renderWfLab();
+  });
+
+  // v7: Selected Node Inspector Bar actions
+  el.wfSelParam.addEventListener("change", () => {
+    if (!WF || !sim.wfLab.tree || !sim.wfLab.selectedNodeId) return;
+    const pkey = el.wfSelParam.dataset.pkey;
+    const val = pkey === "attempts" ? Number(el.wfSelParam.value) : el.wfSelParam.value;
+    WF.updateNodeParam(sim.wfLab.tree, sim.wfLab.selectedNodeId, pkey, val);
+    resetWfRunner();
+  });
+  el.btnSelLeft.addEventListener("click", () => {
+    if (!WF || !sim.wfLab.tree || !sim.wfLab.selectedNodeId) return;
+    WF.moveNode(sim.wfLab.tree, sim.wfLab.selectedNodeId, "up");
+    resetWfRunner();
+  });
+  el.btnSelRight.addEventListener("click", () => {
+    if (!WF || !sim.wfLab.tree || !sim.wfLab.selectedNodeId) return;
+    WF.moveNode(sim.wfLab.tree, sim.wfLab.selectedNodeId, "down");
+    resetWfRunner();
+  });
+  el.btnSelBp.addEventListener("click", () => {
+    if (!WF || !sim.wfLab.tree || !sim.wfLab.selectedNodeId) return;
+    WF.toggleBreakpoint(sim.wfLab.tree, sim.wfLab.selectedNodeId);
+    renderWfLab();
+  });
+  el.btnSelDel.addEventListener("click", () => {
+    if (!WF || !sim.wfLab.tree || !sim.wfLab.selectedNodeId) return;
+    if (sim.wfLab.selectedNodeId === sim.wfLab.tree.id) return;
+    WF.deleteNode(sim.wfLab.tree, sim.wfLab.selectedNodeId);
+    sim.wfLab.selectedNodeId = sim.wfLab.tree.id;
+    sim.wfLab.selectedParentId = sim.wfLab.tree.id;
+    resetWfRunner();
+  });
+
+  // v7: Spoiler-Free Beginner Tutorial Guide toggle
+  function setTutorialOpen(open) {
+    sim.wfLab.tutorialOpen = open;
+    el.wfTutorialPanel.hidden = !open;
+    el.btnWfTutorial.classList.toggle("active", open);
+    if (open && TC && WF && !el.wfTutorialBody.innerHTML) {
+      el.wfTutorialBody.innerHTML = TC.buildTutorialHtml(WF.NODE_CATALOG);
+    }
+  }
+  el.btnWfTutorial.addEventListener("click", () => setTutorialOpen(!sim.wfLab.tutorialOpen));
+  el.btnCloseWfTutorial.addEventListener("click", () => setTutorialOpen(false));
   el.btnWfSaveTree.addEventListener("click", () => {
     try {
       const savedAll = JSON.parse(localStorage.getItem(WF_SAVED_KEY) || "{}");
@@ -3278,7 +3458,7 @@
   refreshDispatcherStations();
   resetAll(true);
   refreshDispatcherRobots();
-  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v6 ready! Tap 'Workflow Lab' to build & debug Behavior Trees step-by-step on T3L2-07!");
+  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v7 ready! Tap 'Workflow Lab' for the Visual Node-and-Wire Flowchart & Spoiler-Free Tutorial Guide!");
   renderAll();
   requestAnimationFrame(tick);
 })();

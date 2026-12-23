@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sonic T3L2 AMR Fleet Simulator v6 — Workflow Tree Builder &amp; Beginner Debug Lab</title>
+  <title>Sonic T3L2 AMR Fleet Simulator v7 — Visual Node-and-Wire Flowchart &amp; Beginner Tutorial</title>
   <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -24,7 +24,7 @@
         <div>
           <div class="brand-row">
             <h1>Sonic T3L2 AMR Fleet Simulator</h1>
-            <span class="ver-badge">v6.0</span>
+            <span class="ver-badge">v7.0</span>
             <span class="model-badge">Sonic T3L2</span>
           </div>
           <p class="subtitle">Multi-AMR SCADA/HMI · Behavior Tree Workflow Builder, Debug Lab &amp; Sonic T3L2</p>
@@ -156,10 +156,11 @@
       <div class="panel wf-lab-panel">
         <div class="panel-header wf-lab-head">
           <div class="panel-title">
-            <span class="tag tag-wflab">WORKFLOW LAB · v6</span>
+            <span class="tag tag-wflab">WORKFLOW LAB · v7</span>
             Sonic T3L2 Behavior Tree Builder &amp; Beginner Debug Lab
           </div>
           <div class="wf-head-actions">
+            <button id="btn-wf-tutorial" class="btn btn-tut btn-sm" type="button">&#128214; Tutorial Guide</button>
             <button id="btn-wf-blank-tree" class="btn btn-ghost btn-sm" type="button">Blank Tree</button>
             <button id="btn-wf-save-tree" class="btn btn-secondary btn-sm" type="button">Save Custom Tree</button>
             <button id="btn-wf-export-tree" class="btn btn-ghost btn-sm" type="button">Export JSON</button>
@@ -171,6 +172,18 @@
 
         <!-- 5 PROGRESSIVE LAB PICKER -->
         <div id="wf-lab-tabs" class="wf-lab-tabs" role="tablist" aria-label="Debug Labs"></div>
+
+        <!-- SPOILER-FREE BEGINNER TUTORIAL GUIDE (v7) -->
+        <div id="wf-tutorial-panel" class="wf-tutorial-panel" hidden>
+          <div class="wf-tutorial-head">
+            <div>
+              <span class="tag tag-cyan">NO SPOILERS · BEGINNER GUIDE</span>
+              <strong style="margin-left:8px;color:#f8fafc;">How Behavior Trees, the Blackboard &amp; AMR Debugging Work</strong>
+            </div>
+            <button id="btn-close-wf-tutorial" class="btn btn-ghost btn-sm" type="button">Hide Guide &times;</button>
+          </div>
+          <div id="wf-tutorial-body" class="wf-tutorial-body"></div>
+        </div>
 
         <!-- MISSION BRIEF & GOAL CHECKLIST -->
         <div class="wf-brief-grid">
@@ -216,11 +229,43 @@
         <div class="wf-workspace-grid">
           <!-- LEFT: TREE EDITOR + ADD NODE PALETTE -->
           <div class="wf-editor-col">
-            <div class="wf-subhead">
-              <span>BEHAVIOR TREE EDITOR</span>
+            <div class="wf-subhead wf-editor-toolbar">
+              <div class="wf-view-switch" role="group" aria-label="Tree View Mode">
+                <button id="btn-wf-view-visual" class="wf-view-btn active" type="button">Visual Tree</button>
+                <button id="btn-wf-view-list" class="wf-view-btn" type="button">List View</button>
+              </div>
+              <div class="wf-zoom-controls" id="wf-zoom-controls">
+                <button id="btn-vc-zoom-out" class="bt-act-btn" type="button" title="Zoom Out">&minus;</button>
+                <span id="vc-zoom-label" class="mono small-muted">100%</span>
+                <button id="btn-vc-zoom-in" class="bt-act-btn" type="button" title="Zoom In">+</button>
+                <button id="btn-vc-fit" class="btn btn-ghost btn-sm" type="button" style="padding:3px 7px;font-size:10.5px;">Fit View</button>
+              </div>
               <span id="wf-parent-label" class="mono small-muted">Target parent: SEQUENCE (Root)</span>
             </div>
-            <div id="wf-tree-view" class="wf-tree-view"></div>
+
+            <!-- VISUAL NODE-AND-WIRE FLOWCHART CANVAS (DEFAULT) -->
+            <div id="wf-visual-wrap" class="wf-visual-wrap">
+              <svg id="wf-visual-svg" class="wf-visual-svg" role="img" aria-label="Visual Behavior Tree Node and Wire Flowchart"></svg>
+            </div>
+            <div id="wf-visual-fail-banner" class="bt-fail-callout" hidden style="margin:6px 0 0;"></div>
+
+            <!-- SELECTED NODE INSPECTOR BAR (TAP-FRIENDLY EDITING) -->
+            <div id="wf-selected-bar" class="wf-selected-bar">
+              <div class="wf-sel-info">
+                <strong id="wf-sel-title" class="mono">SEQUENCE (Root)</strong>
+                <span id="wf-sel-rw" class="small-muted">Reads: Child statuses · Writes: Control flow</span>
+              </div>
+              <div class="wf-sel-actions">
+                <select id="wf-sel-param" class="bt-param-select" hidden aria-label="Node Parameter"></select>
+                <button id="btn-sel-left" class="bt-act-btn" type="button" title="Move Left / Earlier">&larr;</button>
+                <button id="btn-sel-right" class="bt-act-btn" type="button" title="Move Right / Later">&rarr;</button>
+                <button id="btn-sel-bp" class="bt-act-btn" type="button" title="Toggle Breakpoint">&#9679;</button>
+                <button id="btn-sel-del" class="bt-act-btn del" type="button" title="Delete Node">&times;</button>
+              </div>
+            </div>
+
+            <!-- LIST VIEW (ALTERNATE) -->
+            <div id="wf-tree-view" class="wf-tree-view" hidden></div>
 
             <div class="wf-palette-wrap">
               <div class="wf-subhead">
@@ -783,7 +828,7 @@
   <aside id="notes-drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
     <div class="drawer-header">
       <div>
-        <span class="tag">ARCHITECTURE BRIEF · v6 · SONIC T3L2</span>
+        <span class="tag">ARCHITECTURE BRIEF · v7 · SONIC T3L2</span>
         <h2 id="drawer-title">Why AMRs Lose Load State (And How to Fix It)</h2>
       </div>
       <button id="btn-close-notes" class="btn btn-ghost" type="button" aria-label="Close Engineering Notes">&times;</button>
@@ -951,6 +996,7 @@
   <script src="benchmark.js"></script>
   <script src="andon.js"></script>
   <script src="workflows.js"></script>
+  <script src="tree-canvas.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

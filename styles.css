@@ -1243,3 +1243,148 @@ html, body {
   .wf-lab-section { padding: 10px 12px 0; }
   .wf-blackboard { grid-template-columns: 1fr; }
 }
+
+/* === v7.0 ADDITIONS (Visual Node-and-Wire Flowchart Canvas & Spoiler-Free Tutorial Guide) === */
+.btn-tut {
+  background: rgba(34,211,238,0.16);
+  border-color: rgba(34,211,238,0.55);
+  color: #a5f3fc;
+  font-weight: 700;
+}
+.btn-tut:hover, .btn-tut.active { background: rgba(34,211,238,0.28); color: #ecfeff; }
+
+.wf-editor-toolbar { flex-wrap: wrap; gap: 8px; }
+.wf-view-switch {
+  display: inline-flex;
+  background: #0a1019;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+.wf-view-btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.wf-view-btn.active { background: rgba(34,211,238,0.2); color: #ecfeff; }
+.wf-zoom-controls { display: inline-flex; align-items: center; gap: 5px; }
+
+/* VISUAL FLOWCHART CANVAS */
+.wf-visual-wrap {
+  background: #080e17;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: auto;
+  max-height: 360px;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px;
+}
+.wf-visual-wrap[hidden] { display: none; }
+.wf-visual-svg { display: block; margin: 0 auto; }
+.vc-wire-active {
+  stroke-dasharray: 8 5;
+  animation: vcWireFlow 0.7s linear infinite;
+}
+@keyframes vcWireFlow {
+  from { stroke-dashoffset: 26; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* SELECTED NODE INSPECTOR BAR */
+.wf-selected-bar {
+  margin-top: 7px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #0d1626;
+  border: 1px solid rgba(34,211,238,0.4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wf-selected-bar[hidden] { display: none; }
+.wf-sel-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.wf-sel-info strong { font-size: 11.5px; color: #67e8f9; }
+.wf-sel-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+#btn-sel-bp.active { background: #f43f5e; border-color: #fda4af; color: #fff; }
+
+/* SPOILER-FREE TUTORIAL GUIDE */
+.wf-tutorial-panel {
+  border-bottom: 1px solid rgba(34,211,238,0.4);
+  background: #0a1220;
+}
+.wf-tutorial-panel[hidden] { display: none; }
+.wf-tutorial-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: #0f1b2e;
+  border-bottom: 1px solid var(--border);
+}
+.wf-tutorial-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 460px;
+  overflow-y: auto;
+}
+.tut-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.tut-card {
+  background: #0d1524;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 11px 13px;
+}
+.tut-card h4 { margin: 0 0 7px; font-size: 13px; color: #67e8f9; }
+.tut-card p { margin: 0 0 8px; font-size: 12px; color: #cbd5e1; }
+.tut-card ul, .tut-card ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: #cbd5e1; }
+.tut-card code { font-family: var(--mono); font-size: 10.5px; background: #172338; color: #bae6fd; padding: 1px 4px; border-radius: 4px; }
+.tut-mini-example {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #080e17;
+  border: 1px solid var(--border-hi);
+  font-size: 10.5px;
+  color: #a7f3d0;
+}
+.tut-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.tut-table th, .tut-table td { padding: 5px 6px; border-bottom: 1px solid var(--border); text-align: left; }
+.tut-table th { color: var(--muted); font-size: 10px; }
+.tut-table td:first-child { color: #67e8f9; font-weight: 700; }
+
+.tut-ref-group { margin-top: 8px; }
+.tut-ref-group h5 { margin: 0 0 6px; font-family: var(--mono); font-size: 10.5px; color: var(--muted); text-transform: uppercase; }
+.tut-ref-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 7px; }
+.tut-ref-card {
+  background: #09101b;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tut-ref-name { font-size: 11px; font-weight: 700; color: #f8fafc; }
+.tut-ref-desc { font-size: 11px; color: #cbd5e1; line-height: 1.35; }
+.tut-ref-rw { display: flex; flex-direction: column; gap: 2px; font-size: 9.5px; color: #94a3b8; }
+
+@media (max-width: 860px) {
+  .tut-grid { grid-template-columns: 1fr; }
+}

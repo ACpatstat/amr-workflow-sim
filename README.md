@@ -1,3 +1,7 @@
+## What's New in v7.0
+- **Visual Node-and-Wire Flowchart Canvas (tree-canvas.js):** Default view inside the Workflow Lab (with an instant **Visual Tree | List View** switcher synced to the same tree model). Auto-lays out non-overlapping (x, y) node boxes and smooth Bezier SVG wires with arrowheads, animated traveling signal pulses during **Step Next** / **Run Tree**, tap-to-select parent/node editing, a **Selected Node Inspector Bar** (station/retry param dropdown, move left/right, Breakpoint toggle, Delete, Blackboard Reads/Writes), and **Fit View / Zoom - / Zoom +** with touch scrolling for iPhone and desktop.
+- **Spoiler-Free Beginner Tutorial Guide (Tutorial Guide):** 5-section collapsible guide covering Behavior Tree Basics (with an unrelated Coffee Bot example), Blackboard Memory table, Node Reference Cards (Reads/Writes), 5-Step AMR Debugging Method, and No-Spoilers Lab Briefings — plus Socratic **Need a Hint?** nudges with zero leaked answer sequences.
+
 # Sonic T3L2 AMR Fleet & Load-Handoff Workflow Simulator (v6)
 
 **Live Demo:** https://acpatstat.github.io/amr-workflow-sim/
