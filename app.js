@@ -2,107 +2,111 @@
   "use strict";
 
   const STATIONS = {
-    DOCK:     { x: 140, y: 365, id: "STN-CHG-05" },
-    PICK:     { x: 140, y: 165, id: "STN-PICK-01" },
-    BUFFER:   { x: 365, y: 165, id: "STN-BUF-02" },
-    CONVEYOR: { x: 535, y: 165, id: "STN-CONV-03" },
-    DROP:     { x: 760, y: 165, id: "STN-DROP-04" },
-    RETURN_SE:{ x: 760, y: 365, id: "WP-RET-01" },
+    "PICK-01":  { x: 125, y: 170, label: "Pick Station" },
+    "BUF-02":   { x: 375, y: 170, label: "Buffer Rack" },
+    "CONV-PLC": { x: 545, y: 170, label: "Conveyor PLC" },
+    "DROP-04":  { x: 795, y: 170, label: "Drop Station" },
+    "BAY-1":    { x: 100, y: 370, label: "Charge Bay 1" },
+    "BAY-2":    { x: 185, y: 370, label: "Charge Bay 2" },
+    "BAY-3":    { x: 270, y: 370, label: "Charge Bay 3" },
   };
 
-  const STEPS = [
-    "IDLE",
-    "DISPATCH_M1",
-    "PICK_CONFIRM",
-    "TRANSIT_BUFFER",
-    "HANDOFF_M2",
-    "CONVEYOR_XFER",
-    "DROP_CONFIRM",
-    "RETURN_DOCK",
+  const ZONES = {
+    "ZONE-A": { x: 262, y: 170, halfW: 44, halfH: 34, owner: null, contender: null },
+    "ZONE-B": { x: 658, y: 170, halfW: 44, halfH: 34, owner: null, contender: null },
+  };
+
+  const AMR_CONFIGS = [
+    { id: "AMR-07", color: "#22d3ee", dock: "BAY-1", battery: 92 },
+    { id: "AMR-12", color: "#a78bfa", dock: "BAY-2", battery: 78 },
+    { id: "AMR-19", color: "#fb923c", dock: "BAY-3", battery: 64 },
   ];
 
-  const SCENARIO_HINTS = {
-    chained: "Chains Mission 1 (Pick → Buffer) into Mission 2 (Buffer → Conveyor → Drop). Watch what happens to loadId at the Buffer handoff!",
-    fault_recovery: "Automatically injects a Mid-Transit E-Stop while carrying PALLET-4821 so you can compare Manual Recovery in Mode A vs Mode B.",
-    presence_only: "Simulates a conveyor photo-eye detecting OCCUPIED without RFID/barcode binding. Watch Fleet & WMS desync in Mode A vs Mode B.",
-  };
-
-  const state = {
-    mode: "stateless", // "stateless" | "persistent"
-    scenario: "chained",
+  const sim = {
+    mode: "stateless",
+    sensor: "photo_eye",
     playing: false,
     speed: 1.0,
-    stepIndex: 0,
-    palletId: "PALLET-4821",
-    palletCounter: 4821,
-    battery: 88,
+    selectedAmrId: "AMR-07",
     seq: 1,
-    orderId: "NONE",
-    orderUpdateId: 0,
-    operatingMode: "AUTOMATIC",
-
-    // Robot kinematics
-    x: STATIONS.DOCK.x,
-    y: STATIONS.DOCK.y,
-    angle: -90,
-    pathQueue: [],
-    moving: false,
-    onArrival: null,
-
-    // Three-way truth
-    physicalLoad: null,       // actual pallet sitting on the AMR deck
-    fleetLoadId: null,        // what Fleet Manager thinks is on the AMR
-    persistentLedgerId: null, // durable vehicle-bound ledger (used in Mode B)
-    wmsLocation: "STN-PICK-01",
-    wmsSynced: true,
-    photoEyeOccupied: false,
-    acks: { pick: false, transit: false, drop: false },
-    desyncDetected: false,
-
-    // Faults
-    activeFault: null, // null | "ESTOP" | "OBSTACLE" | "WIFI_DROP" | "ABORT"
-    autoFaultTriggered: false,
-    stepTimer: null,
+    lpnCounter: 4822,
+    missionCounter: 101,
+    excCounter: 1,
     logFilter: "all",
     logs: [],
+    missions: [],
+    exceptions: [],
+    packetHistory: [],
+    kpis: {
+      completed: 0,
+      ghosts: 0,
+      reconciled: 0,
+      handoffSamplesMs: [],
+      totalHandoffs: 0,
+      failedHandoffs: 0,
+    },
+    robots: [],
   };
 
-  // DOM refs
+  function createRobot(cfg) {
+    const dockPos = STATIONS[cfg.dock];
+    return {
+      id: cfg.id,
+      color: cfg.color,
+      dock: cfg.dock,
+      x: dockPos.x,
+      y: dockPos.y,
+      angle: -90,
+      battery: cfg.battery,
+      charging: true,
+      state: "IDLE",
+      mission: null,
+      waypoints: [],
+      physicalLoad: null,
+      fleetLoadId: null,
+      persistentLedgerId: null,
+      wmsLocation: "DOCK",
+      desync: false,
+      fault: null,
+      acks: { pick: false, transit: false, drop: false },
+      heldZones: new Set(),
+      yieldingZone: null,
+      handoffStartTs: null,
+    };
+  }
+
   const el = {
     btnModeA: document.getElementById("btn-mode-a"),
     btnModeB: document.getElementById("btn-mode-b"),
+    btnSensorEye: document.getElementById("btn-sensor-eye"),
+    btnSensorRfid: document.getElementById("btn-sensor-rfid"),
     statusPill: document.getElementById("global-status-pill"),
     statusText: document.getElementById("global-status-text"),
-    scenarioHint: document.getElementById("scenario-hint"),
+
+    kpiCompleted: document.getElementById("kpi-completed"),
+    kpiGhosts: document.getElementById("kpi-ghosts"),
+    kpiReconciled: document.getElementById("kpi-reconciled"),
+    kpiIntegrity: document.getElementById("kpi-integrity"),
+    kpiHandoff: document.getElementById("kpi-handoff"),
+    kpiUtil: document.getElementById("kpi-util"),
+
+    fleetCards: document.getElementById("fleet-cards"),
+    zoneAPill: document.getElementById("zone-a-pill"),
+    zoneBPill: document.getElementById("zone-b-pill"),
+    zoneABox: document.getElementById("zone-a-box"),
+    zoneASub: document.getElementById("zone-a-sub"),
+    zoneBBox: document.getElementById("zone-b-box"),
+    zoneBSub: document.getElementById("zone-b-sub"),
+
+    hudSelected: document.getElementById("hud-selected"),
     hudBattery: document.getElementById("hud-battery"),
     hudPos: document.getElementById("hud-pos"),
     hudMission: document.getElementById("hud-mission"),
-
-    amrUnit: document.getElementById("amr-unit"),
-    amrChassis: document.getElementById("amr-chassis"),
-    amrLidar: document.getElementById("amr-lidar"),
-    amrChevron: document.getElementById("amr-chevron"),
-    amrPayload: document.getElementById("amr-payload"),
-    amrPayloadBox: document.getElementById("amr-payload-box"),
-    amrBadgeGroup: document.getElementById("amr-badge-group"),
-    amrBadgeBg: document.getElementById("amr-badge-bg"),
-    amrBadgeText: document.getElementById("amr-badge-text"),
-    trackActive: document.getElementById("track-active"),
-    obstacleMarker: document.getElementById("obstacle-marker"),
-
-    stnDock: document.getElementById("stn-dock"),
-    stnPick: document.getElementById("stn-pick"),
-    stnBuffer: document.getElementById("stn-buffer"),
-    stnConveyor: document.getElementById("stn-conveyor"),
-    stnDrop: document.getElementById("stn-drop"),
-    pickPalletBadge: document.getElementById("pick-pallet-badge"),
-    pickPalletText: document.getElementById("pick-pallet-text"),
-    stnBufferStatus: document.getElementById("stn-buffer-status"),
-    stnConveyorStatus: document.getElementById("stn-conveyor-status"),
-    stnDropStatus: document.getElementById("stn-drop-status"),
-    floorBannerTitle: document.getElementById("floor-banner-title"),
     floorBannerSub: document.getElementById("floor-banner-sub"),
+    selectedRoutePath: document.getElementById("selected-route-path"),
+    amrLayer: document.getElementById("amr-layer"),
 
+    lblPhysAmr: document.getElementById("lbl-phys-amr"),
     cardPhysical: document.getElementById("card-physical"),
     chipPhysical: document.getElementById("chip-physical"),
     valPhysical: document.getElementById("val-physical"),
@@ -119,21 +123,37 @@
     metaWms: document.getElementById("meta-wms"),
 
     btnPlay: document.getElementById("btn-play"),
-    btnStep: document.getElementById("btn-step"),
+    btnDemoWave: document.getElementById("btn-demo-wave"),
     btnReset: document.getElementById("btn-reset"),
     speedSlider: document.getElementById("speed-slider"),
     speedLabel: document.getElementById("speed-label"),
+    faultTargetLabel: document.getElementById("fault-target-label"),
     btnFaultEstop: document.getElementById("btn-fault-estop"),
-    btnFaultObstacle: document.getElementById("btn-fault-obstacle"),
     btnFaultWifi: document.getElementById("btn-fault-wifi"),
     btnFaultAbort: document.getElementById("btn-fault-abort"),
+    btnDrainBat: document.getElementById("btn-drain-bat"),
     btnRecover: document.getElementById("btn-recover"),
 
-    pipelineSteps: document.getElementById("pipeline-steps"),
-    ackSummary: document.getElementById("ack-summary"),
-    vdaJson: document.getElementById("vda-json"),
+    dispatchForm: document.getElementById("dispatch-form"),
+    dispOrigin: document.getElementById("disp-origin"),
+    dispDest: document.getElementById("disp-dest"),
+    dispLpn: document.getElementById("disp-lpn"),
+    btnGenLpn: document.getElementById("btn-gen-lpn"),
+    dispPriority: document.getElementById("disp-priority"),
+    dispRobot: document.getElementById("disp-robot"),
+    queueCountLabel: document.getElementById("queue-count-label"),
+    missionQueueList: document.getElementById("mission-queue-list"),
+
+    reconCount: document.getElementById("recon-count"),
+    reconList: document.getElementById("recon-list"),
+    jsonAmrLabel: document.getElementById("json-amr-label"),
     packetSeq: document.getElementById("packet-seq"),
+    vdaJson: document.getElementById("vda-json"),
     eventLog: document.getElementById("event-log"),
+
+    btnExportJson: document.getElementById("btn-export-json"),
+    btnCopySummary: document.getElementById("btn-copy-summary"),
+    toast: document.getElementById("toast"),
 
     btnOpenNotes: document.getElementById("btn-open-notes"),
     btnCloseNotes: document.getElementById("btn-close-notes"),
@@ -142,31 +162,35 @@
   };
 
   function nowStamp() {
-    const d = new Date();
-    return d.toTimeString().slice(0, 8);
+    return new Date().toTimeString().slice(0, 8);
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    el.toast.textContent = msg;
+    el.toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.toast.hidden = true; }, 2800);
+  }
+
+  function getSelectedRobot() {
+    return sim.robots.find((r) => r.id === sim.selectedAmrId) || sim.robots[0];
   }
 
   function addLog(level, category, msg) {
-    state.logs.unshift({ time: nowStamp(), level, category, msg });
-    if (state.logs.length > 80) state.logs.pop();
+    sim.logs.unshift({ time: nowStamp(), level: level, category: category, msg: msg });
+    if (sim.logs.length > 100) sim.logs.pop();
     renderLogs();
   }
 
   function renderLogs() {
-    const filtered = state.logs.filter((item) => {
-      if (state.logFilter === "all") return true;
-      return item.category === state.logFilter;
-    });
+    const filtered = sim.logs.filter((l) => sim.logFilter === "all" || l.category === sim.logFilter);
     el.eventLog.innerHTML = filtered
-      .map(
-        (item) => `
-        <div class="log-entry ${item.level}">
-          <div class="log-meta">
-            <span>${item.time}</span>
-            <span>${item.category.toUpperCase()}</span>
-          </div>
-          <div class="log-msg">${item.msg}</div>
-        </div>`
+      .map((item) =>
+        '<div class="log-entry ' + item.level + '">' +
+          '<div class="log-meta"><span>' + item.time + '</span><span>' + item.category.toUpperCase() + '</span></div>' +
+          '<div class="log-msg">' + item.msg + '</div>' +
+        '</div>'
       )
       .join("");
   }
@@ -184,228 +208,626 @@
         } else if (/null/.test(match)) {
           cls = "json-null";
         }
-        return `<span class="${cls}">${match}</span>`;
+        return '<span class="' + cls + '">' + match + '</span>';
       }
     );
   }
 
-  function updateVdaPacket() {
-    state.seq += 1;
-    const loads = state.fleetLoadId
-      ? [
-          {
-            loadId: state.fleetLoadId,
-            loadType: "EUR_PALLET_1200x800",
-            boundingBoxReference: { x: 0.0, y: 0.0, z: 0.35 },
-            weightKg: 340,
-            ledgerBound: state.mode === "persistent",
-          },
-        ]
+  function buildVdaPacket(robot) {
+    sim.seq += 1;
+    const loads = robot.fleetLoadId
+      ? [{
+          loadId: robot.fleetLoadId,
+          loadType: "EUR_PALLET_1200x800",
+          weightKg: 340,
+          ledgerBound: sim.mode === "persistent",
+          sensorVerified: sim.sensor === "rfid_barcode",
+        }]
       : [];
 
     const errors = [];
-    if (state.activeFault) {
-      errors.push({
-        errorType: state.activeFault,
-        errorLevel: state.activeFault === "OBSTACLE" ? "WARNING" : "FATAL",
-        errorDescription:
-          state.activeFault === "ESTOP"
-            ? "Hardware E-Stop circuit opened"
-            : state.activeFault === "OBSTACLE"
-            ? "Lidar safety field obstructed"
-            : state.activeFault === "WIFI_DROP"
-            ? "MQTT broker heartbeat timeout"
-            : "Mission aborted by operator",
-      });
+    if (robot.fault) {
+      errors.push({ errorType: robot.fault, errorLevel: "FATAL", errorDescription: "Active fault: " + robot.fault });
     }
-    if (state.desyncDetected) {
+    if (robot.desync) {
       errors.push({
-        errorType: "ASSET_STATE_DESYNC",
+        errorType: "GHOST_LOAD_DESYNC",
         errorLevel: "FATAL",
-        errorDescription: "Physical deck occupied while Fleet loadId is null",
+        errorDescription: "Deck photo-eye OCCUPIED while Fleet loadId is null",
       });
     }
 
-    const packet = {
-      headerId: state.seq,
+    const pkt = {
+      headerId: sim.seq,
       timestamp: new Date().toISOString(),
       version: "2.0.0",
-      serialNumber: "AMR-07",
-      orderId: state.orderId,
-      orderUpdateId: state.orderUpdateId,
-      operatingMode: state.activeFault ? "MANUAL" : state.operatingMode,
+      serialNumber: robot.id,
+      orderId: robot.mission ? robot.mission.id : "NONE",
+      priority: robot.mission ? robot.mission.priority : "NORMAL",
+      operatingMode: robot.fault ? "MANUAL" : "AUTOMATIC",
       agvPosition: {
-        x: Number((state.x / 12).toFixed(1)),
-        y: Number(((460 - state.y) / 12).toFixed(1)),
-        theta: Number(((state.angle * Math.PI) / 180).toFixed(2)),
+        x: Number((robot.x / 12).toFixed(1)),
+        y: Number(((460 - robot.y) / 12).toFixed(1)),
+        theta: Number(((robot.angle * Math.PI) / 180).toFixed(2)),
       },
-      batteryState: { batteryCharge: Math.round(state.battery), charging: state.stepIndex === 0 },
-      sensors: { deckPhotoEye: Boolean(state.physicalLoad) },
-      loads,
-      handoffAck: {
-        pick_confirmed: state.acks.pick,
-        in_transit: state.acks.transit,
-        drop_confirmed: state.acks.drop,
+      batteryState: { batteryCharge: Math.round(robot.battery), charging: robot.charging },
+      hardwareSensors: {
+        stack: sim.sensor,
+        deckPhotoEye: Boolean(robot.physicalLoad),
+        rfidReadLpn: sim.sensor === "rfid_barcode" ? robot.physicalLoad : null,
       },
-      errors,
+      reservedZones: Array.from(robot.heldZones),
+      loads: loads,
+      handoffAck: { pick: robot.acks.pick, transit: robot.acks.transit, drop: robot.acks.drop },
+      errors: errors,
     };
 
-    el.packetSeq.textContent = `seq #${state.seq}`;
-    el.vdaJson.innerHTML = highlightJson(packet);
+    sim.packetHistory.push(pkt);
+    if (sim.packetHistory.length > 25) sim.packetHistory.shift();
+    return pkt;
   }
 
-  function updateUI() {
-    // Mode buttons
-    el.btnModeA.className = "mode-btn" + (state.mode === "stateless" ? " active-danger" : "");
-    el.btnModeB.className = "mode-btn" + (state.mode === "persistent" ? " active-safe" : "");
+  function buildPath(fromX, fromY, destKey) {
+    const dest = STATIONS[destKey];
+    const pts = [];
+    const onTopAisle = Math.abs(fromY - 170) < 12;
+    const destTop = Math.abs(dest.y - 170) < 12;
 
-    // Global status pill
-    if (state.activeFault) {
-      el.statusPill.className = "status-pill status-fault";
-      el.statusText.textContent = `FAULT · ${state.activeFault}`;
-    } else if (state.desyncDetected) {
-      el.statusPill.className = "status-pill status-fault";
-      el.statusText.textContent = "DESYNC · GHOST LOAD";
-    } else if (state.playing || state.moving) {
-      el.statusPill.className = "status-pill status-running";
-      el.statusText.textContent = `ACTIVE · ${STEPS[state.stepIndex]}`;
-    } else if (state.stepIndex === STEPS.length - 1) {
-      el.statusPill.className = "status-pill status-ok";
-      el.statusText.textContent = "CYCLE COMPLETE";
+    if (onTopAisle && destTop) {
+      pts.push({ x: dest.x, y: 170 });
+    } else if (!onTopAisle && destTop) {
+      const exitX = fromX > 320 ? 460 : 125;
+      pts.push({ x: exitX, y: 370 });
+      pts.push({ x: exitX, y: 170 });
+      pts.push({ x: dest.x, y: 170 });
+    } else if (onTopAisle && !destTop) {
+      const dropX = fromX > 620 ? 795 : fromX > 300 ? 460 : 125;
+      pts.push({ x: dropX, y: 170 });
+      pts.push({ x: dropX, y: 370 });
+      pts.push({ x: dest.x, y: 370 });
     } else {
-      el.statusPill.className = "status-pill status-idle";
-      el.statusText.textContent = "IDLE · READY";
+      pts.push({ x: dest.x, y: 370 });
     }
+    return pts;
+  }
 
-    // HUD
-    el.hudBattery.textContent = `${Math.round(state.battery)}%`;
-    el.hudPos.textContent = `(${(state.x / 12).toFixed(1)}, ${((460 - state.y) / 12).toFixed(1)})`;
-    el.hudMission.textContent = state.orderId;
+  function createException(robot, reason) {
+    const existing = sim.exceptions.find((e) => e.robotId === robot.id && !e.resolved);
+    if (existing) return;
+    const exc = {
+      id: "EXC-" + String(sim.excCounter++).padStart(3, "0"),
+      time: nowStamp(),
+      robotId: robot.id,
+      physicalLpn: robot.physicalLoad || "UNKNOWN",
+      fleetLpn: robot.fleetLoadId,
+      reason: reason,
+      resolved: false,
+    };
+    sim.exceptions.unshift(exc);
+    sim.kpis.ghosts += 1;
+    renderExceptions();
+  }
 
-    // Robot SVG transform
-    el.amrUnit.setAttribute("transform", `translate(${state.x.toFixed(1)}, ${state.y.toFixed(1)}) rotate(${state.angle.toFixed(1)})`);
-    el.amrBadgeGroup.setAttribute("transform", `rotate(${(-state.angle).toFixed(1)}) translate(0, -34)`);
-
-    // Robot colors & payload visual
-    const hasPhysical = Boolean(state.physicalLoad);
-    const isGhost = hasPhysical && !state.fleetLoadId;
-
-    el.amrPayload.style.display = hasPhysical ? "block" : "none";
-    if (isGhost) {
-      el.amrPayloadBox.setAttribute("fill", "#f43f5e");
-      el.amrPayloadBox.setAttribute("stroke", "#fecdd3");
-      el.amrBadgeBg.setAttribute("stroke", "#f43f5e");
-      el.amrBadgeBg.setAttribute("x", "-78");
-      el.amrBadgeBg.setAttribute("width", "156");
-      el.amrBadgeText.textContent = "GHOST LOAD (ID: NULL)";
-      el.amrBadgeText.setAttribute("fill", "#fda4af");
-    } else if (hasPhysical) {
-      el.amrPayloadBox.setAttribute("fill", "#10b981");
-      el.amrPayloadBox.setAttribute("stroke", "#d1fae5");
-      el.amrBadgeBg.setAttribute("stroke", "#10b981");
-      el.amrBadgeBg.setAttribute("x", "-68");
-      el.amrBadgeBg.setAttribute("width", "136");
-      el.amrBadgeText.textContent = `AMR-07 · ${state.fleetLoadId}`;
-      el.amrBadgeText.setAttribute("fill", "#6ee7b7");
-    } else {
-      el.amrBadgeBg.setAttribute("stroke", "#22d3ee");
-      el.amrBadgeBg.setAttribute("x", "-56");
-      el.amrBadgeBg.setAttribute("width", "112");
-      el.amrBadgeText.textContent = "AMR-07 · EMPTY";
-      el.amrBadgeText.setAttribute("fill", "#e6edf7");
+  function resolveException(excId) {
+    const exc = sim.exceptions.find((e) => e.id === excId);
+    if (!exc || exc.resolved) return;
+    exc.resolved = true;
+    const robot = sim.robots.find((r) => r.id === exc.robotId);
+    if (robot) {
+      if (robot.physicalLoad) {
+        robot.fleetLoadId = robot.physicalLoad;
+        robot.persistentLedgerId = robot.physicalLoad;
+        robot.wmsLocation = "IN_TRANSIT (" + robot.id + ")";
+      }
+      robot.desync = false;
+      if (robot.fault) {
+        robot.fault = null;
+        if (robot.state === "FAULTED") {
+          robot.state = robot.mission ? "TO_DEST" : "IDLE";
+        }
+      }
     }
+    sim.kpis.reconciled += 1;
+    addLog("ok", "sync", "[HANDHELD SCAN] Reconciled " + exc.id + " on " + exc.robotId + ": re-bound " + exc.physicalLpn + " into Fleet & WMS ledger.");
+    showToast("Reconciled " + exc.physicalLpn + " on " + exc.robotId);
+    renderAll();
+  }
 
-    if (state.activeFault) {
-      el.amrChassis.setAttribute("stroke", "#f43f5e");
-      el.amrChassis.setAttribute("filter", "url(#glow-red)");
-      el.amrLidar.setAttribute("fill", "#f43f5e");
-      el.amrLidar.setAttribute("stroke", "#f43f5e");
-      el.amrChevron.setAttribute("fill", "#f43f5e");
-    } else {
-      el.amrChassis.setAttribute("stroke", "#22d3ee");
-      el.amrChassis.setAttribute("filter", "url(#glow-cyan)");
-      el.amrLidar.setAttribute("fill", "#22d3ee");
-      el.amrLidar.setAttribute("stroke", "#22d3ee");
-      el.amrChevron.setAttribute("fill", "#22d3ee");
+  function renderExceptions() {
+    const openCount = sim.exceptions.filter((e) => !e.resolved).length;
+    el.reconCount.textContent = openCount + " open";
+    if (sim.exceptions.length === 0) {
+      el.reconList.innerHTML = '<div class="empty-state">No open WMS exceptions. Switch to Mode A + Photo-Eye Only and run a wave or inject a fault to trigger a Ghost Load!</div>';
+      return;
     }
+    el.reconList.innerHTML = sim.exceptions
+      .slice(0, 12)
+      .map((e) =>
+        '<div class="recon-card ' + (e.resolved ? "resolved" : "") + '">' +
+          '<div class="recon-top">' +
+            '<span>' + e.id + ' · ' + e.robotId + '</span>' +
+            '<span class="sync-chip ' + (e.resolved ? "chip-ok" : "chip-error") + '">' + (e.resolved ? "RESOLVED" : "OPEN") + '</span>' +
+          '</div>' +
+          '<div class="recon-desc">' + e.reason + ' (Physical: <strong>' + e.physicalLpn + '</strong> vs Fleet: <strong>' + (e.fleetLpn || "NULL") + '</strong>)</div>' +
+          (e.resolved ? "" : '<button class="btn btn-success btn-sm recon-btn" data-exc="' + e.id + '" type="button">Handheld Scan &amp; Reconcile</button>') +
+        '</div>'
+      )
+      .join("");
 
-    // Station highlights
-    [el.stnDock, el.stnPick, el.stnBuffer, el.stnConveyor, el.stnDrop].forEach((s) => {
-      s.classList.remove("active", "alert", "synced");
+    el.reconList.querySelectorAll(".recon-btn").forEach((btn) => {
+      btn.addEventListener("click", () => resolveException(btn.dataset.exc));
     });
-    const curStep = STEPS[state.stepIndex];
-    if (curStep === "IDLE" || curStep === "RETURN_DOCK") el.stnDock.classList.add("active");
-    if (curStep === "DISPATCH_M1" || curStep === "PICK_CONFIRM") el.stnPick.classList.add("active");
-    if (curStep === "TRANSIT_BUFFER" || curStep === "HANDOFF_M2") {
-      el.stnBuffer.classList.add(state.desyncDetected ? "alert" : "active");
+  }
+
+  function queueMission(opts) {
+    if (opts.origin === opts.dest) {
+      showToast("Origin and Destination must be different!");
+      return;
     }
-    if (curStep === "CONVEYOR_XFER") {
-      el.stnConveyor.classList.add(state.desyncDetected ? "alert" : "active");
+    const m = {
+      id: "MSN-" + (sim.missionCounter++),
+      origin: opts.origin,
+      dest: opts.dest,
+      lpn: (opts.lpn || "").trim().toUpperCase() || ("LPN-" + (sim.lpnCounter++)),
+      priority: opts.priority || "NORMAL",
+      targetRobot: opts.targetRobot || "AUTO",
+      assignedRobot: null,
+      status: "PENDING",
+      chainedViaBuffer: opts.origin !== "BUF-02" && opts.dest !== "BUF-02",
+      createdAt: Date.now(),
+    };
+    sim.missions.unshift(m);
+    if (sim.missions.length > 25) sim.missions.pop();
+    addLog("info", "sync", "Queued " + m.id + " [" + m.priority + "]: " + m.origin + " -> " + m.dest + " (" + m.lpn + ") target=" + m.targetRobot + ".");
+    assignPendingMissions();
+    renderAll();
+  }
+
+  function assignPendingMissions() {
+    const pending = sim.missions
+      .filter((m) => m.status === "PENDING")
+      .sort((a, b) => (b.priority === "RUSH" ? 1 : 0) - (a.priority === "RUSH" ? 1 : 0) || a.createdAt - b.createdAt);
+
+    for (const m of pending) {
+      const candidates = sim.robots.filter((r) =>
+        (r.state === "IDLE" || r.state === "CHARGING") &&
+        !r.fault &&
+        !r.desync &&
+        r.battery > 26 &&
+        (m.targetRobot === "AUTO" || r.id === m.targetRobot)
+      );
+      if (candidates.length === 0) continue;
+
+      const origPos = STATIONS[m.origin];
+      candidates.sort((a, b) =>
+        Math.hypot(a.x - origPos.x, a.y - origPos.y) - Math.hypot(b.x - origPos.x, b.y - origPos.y)
+      );
+      const chosen = candidates[0];
+      m.assignedRobot = chosen.id;
+      m.status = "ACTIVE";
+      chosen.mission = m;
+      chosen.charging = false;
+      chosen.state = "TO_ORIGIN";
+      chosen.acks = { pick: false, transit: false, drop: false };
+      chosen.waypoints = buildPath(chosen.x, chosen.y, m.origin);
+      chosen.handoffStartTs = performance.now();
+      addLog("info", "sync", "Assigned " + m.id + " (" + m.lpn + ") to " + chosen.id + " (" + m.origin + " -> " + m.dest + ").");
     }
-    if (curStep === "DROP_CONFIRM") {
-      el.stnDrop.classList.add(state.desyncDetected ? "alert" : "synced");
+  }
+
+  function checkZoneAccess(robot, nextX, nextY) {
+    for (const entry of Object.entries(ZONES)) {
+      const zName = entry[0];
+      const z = entry[1];
+      const insideNow = Math.abs(robot.x - z.x) <= z.halfW && Math.abs(robot.y - z.y) <= z.halfH;
+      const insideNext = Math.abs(nextX - z.x) <= z.halfW && Math.abs(nextY - z.y) <= z.halfH;
+
+      if (!insideNow && !insideNext && robot.heldZones.has(zName)) {
+        robot.heldZones.delete(zName);
+        if (z.owner === robot.id) z.owner = null;
+        if (z.contender === robot.id) z.contender = null;
+      }
+
+      if (insideNext) {
+        if (!z.owner || z.owner === robot.id) {
+          z.owner = robot.id;
+          robot.heldZones.add(zName);
+          if (robot.yieldingZone === zName) {
+            robot.yieldingZone = null;
+          }
+        } else {
+          if (sim.mode === "persistent") {
+            z.contender = null;
+            if (robot.yieldingZone !== zName) {
+              robot.yieldingZone = zName;
+              addLog("info", "zone", "[VDA 5050 ZONE] " + robot.id + " cleanly yielding at " + zName + " (reserved by " + z.owner + ").");
+            }
+            return false;
+          } else {
+            if (z.contender !== robot.id) {
+              z.contender = robot.id;
+              addLog("warn", "zone", "[MODE A CONTENTION] " + robot.id + " collided into " + zName + " while occupied by " + z.owner + "! Forced yield.");
+            }
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  function releaseAllZones(robot) {
+    for (const entry of Object.entries(ZONES)) {
+      const zName = entry[0];
+      const z = entry[1];
+      if (z.owner === robot.id) z.owner = null;
+      if (z.contender === robot.id) z.contender = null;
+      robot.heldZones.delete(zName);
+    }
+    robot.yieldingZone = null;
+  }
+
+  function handleArrival(robot) {
+    if (robot.state === "TO_ORIGIN" && robot.mission) {
+      const m = robot.mission;
+      robot.physicalLoad = m.lpn;
+      robot.acks.pick = true;
+      robot.acks.transit = true;
+      sim.kpis.totalHandoffs += 1;
+
+      if (sim.mode === "persistent" || sim.sensor === "rfid_barcode") {
+        robot.fleetLoadId = m.lpn;
+        robot.persistentLedgerId = m.lpn;
+        robot.wmsLocation = "IN_TRANSIT (" + robot.id + ")";
+        addLog("ok", "sync", "[" + robot.id + " PICK] " + m.lpn + " picked at " + m.origin + ". " + (sim.sensor === "rfid_barcode" ? "RFID scan verified LPN" : "VDA 5050 ledger bound") + " + pick_confirmed ACK.");
+      } else {
+        robot.fleetLoadId = m.lpn;
+        robot.wmsLocation = "IN_TRANSIT (" + robot.id + ")";
+        addLog("info", "sync", "[" + robot.id + " PICK] " + m.lpn + " picked at " + m.origin + " (Mode A ephemeral mission context).");
+      }
+
+      if (m.chainedViaBuffer) {
+        robot.state = "HANDOFF_MID";
+        robot.waypoints = buildPath(robot.x, robot.y, "BUF-02");
+      } else {
+        robot.state = "TO_DEST";
+        robot.waypoints = buildPath(robot.x, robot.y, m.dest);
+      }
+    } else if (robot.state === "HANDOFF_MID" && robot.mission) {
+      const m = robot.mission;
+      sim.kpis.totalHandoffs += 1;
+      if (sim.mode === "stateless") {
+        if (sim.sensor === "rfid_barcode") {
+          robot.fleetLoadId = robot.physicalLoad;
+          sim.kpis.reconciled += 1;
+          addLog("ok", "sync", "[" + robot.id + " RFID AUTO-VERIFY] Mode A dropped mission context at BUF-02, but RFID re-scanned " + robot.physicalLoad + " and auto-reconciled!");
+        } else {
+          robot.fleetLoadId = null;
+          robot.desync = true;
+          sim.kpis.failedHandoffs += 1;
+          createException(robot, "Mission boundary at BUF-02 wiped ephemeral loadId");
+          addLog("error", "fault", "[" + robot.id + " GHOST LOAD] Mission-scoped state wiped loadId -> NULL at BUF-02! Physical " + robot.physicalLoad + " still on deck (Photo-Eye only).");
+        }
+      } else {
+        robot.fleetLoadId = robot.persistentLedgerId || robot.physicalLoad;
+        addLog("ok", "sync", "[" + robot.id + " VDA 5050 HANDOFF] Persistent ledger carried " + robot.fleetLoadId + " cleanly through BUF-02.");
+      }
+      robot.state = "TO_DEST";
+      robot.waypoints = buildPath(robot.x, robot.y, m.dest);
+    } else if (robot.state === "TO_DEST" && robot.mission) {
+      const m = robot.mission;
+      const elapsedMs = Math.round(Math.max(120, Math.min(2400, (performance.now() - (robot.handoffStartTs || performance.now())) / 8)));
+      sim.kpis.handoffSamplesMs.push(elapsedMs);
+      if (sim.kpis.handoffSamplesMs.length > 30) sim.kpis.handoffSamplesMs.shift();
+
+      if (robot.desync) {
+        m.status = "FAULTED";
+        sim.kpis.failedHandoffs += 1;
+        robot.physicalLoad = null;
+        addLog("error", "fault", "[" + robot.id + " DROP REJECTED] Physical pallet offloaded at " + m.dest + " with loadId=NULL! Open WMS Exception requires Handheld Scan.");
+      } else {
+        m.status = "COMPLETED";
+        sim.kpis.completed += 1;
+        robot.acks.drop = true;
+        robot.physicalLoad = null;
+        robot.fleetLoadId = null;
+        robot.persistentLedgerId = null;
+        robot.wmsLocation = m.dest;
+        addLog("ok", "sync", "[" + robot.id + " DROP CONFIRMED] " + m.lpn + " delivered to " + m.dest + " (" + elapsedMs + " ms handoff). WMS synced.");
+      }
+
+      robot.mission = null;
+      if (robot.battery <= 28) {
+        robot.state = "TO_CHARGE";
+        robot.waypoints = buildPath(robot.x, robot.y, robot.dock);
+        addLog("warn", "sync", "[" + robot.id + " LOW BATTERY] Battery at " + Math.round(robot.battery) + "%. Auto-routing to " + robot.dock + ".");
+      } else {
+        robot.state = "IDLE";
+        assignPendingMissions();
+        if (robot.state === "IDLE") {
+          robot.state = "TO_CHARGE";
+          robot.waypoints = buildPath(robot.x, robot.y, robot.dock);
+        }
+      }
+    } else if (robot.state === "TO_CHARGE") {
+      robot.state = "CHARGING";
+      robot.charging = true;
+      releaseAllZones(robot);
+      assignPendingMissions();
+    }
+    renderAll();
+  }
+
+  function injectFaultOnSelected(type) {
+    const r = getSelectedRobot();
+    if (!r) return;
+    if (type === "LOW_BAT") {
+      r.battery = 18;
+      addLog("warn", "fault", "[" + r.id + "] Battery dropped to 18%. Auto-routing to " + r.dock + ".");
+      if (r.state === "IDLE") {
+        r.state = "TO_CHARGE";
+        r.waypoints = buildPath(r.x, r.y, r.dock);
+      }
+      renderAll();
+      return;
     }
 
-    // Pick station badge
-    const palletAtPick = state.wmsLocation === "STN-PICK-01" && !state.physicalLoad;
-    el.pickPalletBadge.style.opacity = palletAtPick ? "1" : "0.2";
-    el.pickPalletText.textContent = palletAtPick ? state.palletId : "EMPTY";
+    r.fault = type;
+    r.state = "FAULTED";
+    if (r.mission && type === "ABORT") r.mission.status = "FAULTED";
 
-    // Conveyor & Drop station text
-    el.stnConveyorStatus.textContent =
-      curStep === "CONVEYOR_XFER"
-        ? state.desyncDetected
-          ? "PHOTO-EYE: OCCUPIED (ID?)"
-          : "PLC INTERLOCK: VERIFIED"
-        : "PHOTO-EYE: CLEAR";
-
-    el.stnDropStatus.textContent =
-      state.wmsLocation === "STN-DROP-04"
-        ? `RECEIVED ${state.palletId}`
-        : state.desyncDetected && curStep === "DROP_CONFIRM"
-        ? "REJECTED: UNKNOWN LOAD"
-        : "WMS WAITING";
-
-    // Wi-Fi banner
-    if (state.activeFault === "WIFI_DROP") {
-      el.floorBannerTitle.textContent = "VDA 5050 MQTT BROKER · OFFLINE";
-      el.floorBannerSub.textContent = "PACKET LOSS 100% · RECONNECTING...";
-      el.floorBannerSub.setAttribute("fill", "#fda4af");
+    if (sim.mode === "stateless" && r.physicalLoad) {
+      if (sim.sensor === "rfid_barcode") {
+        addLog("warn", "fault", "[" + r.id + " " + type + "] Fault triggered. RFID sensor still reads " + r.physicalLoad + " on deck for recovery.");
+      } else {
+        r.fleetLoadId = null;
+        r.desync = true;
+        sim.kpis.failedHandoffs += 1;
+        createException(r, type + " purged stateless loadId while deck occupied");
+        addLog("error", "fault", "[" + r.id + " " + type + "] Stateless controller wiped loadId -> NULL while " + r.physicalLoad + " is still on deck!");
+      }
     } else {
-      el.floorBannerTitle.textContent = "VDA 5050 MQTT BROKER";
-      el.floorBannerSub.textContent =
-        state.mode === "persistent"
-          ? "CONNECTED · PERSISTENT LEDGER ON"
-          : "CONNECTED · MISSION-SCOPED ONLY";
-      el.floorBannerSub.setAttribute("fill", state.mode === "persistent" ? "#6ee7b7" : "#94a3b8");
+      addLog("warn", "fault", "[" + r.id + " " + type + "] Robot halted. " + (sim.mode === "persistent" ? "Persistent ledger preserved " + (r.persistentLedgerId || "empty deck") + "." : "Press Recover AMR to resume."));
+    }
+    renderAll();
+  }
+
+  function recoverSelectedAmr() {
+    const r = getSelectedRobot();
+    if (!r) return;
+    const prevFault = r.fault;
+    r.fault = null;
+
+    if (r.physicalLoad) {
+      if (sim.mode === "persistent" || sim.sensor === "rfid_barcode") {
+        r.fleetLoadId = r.persistentLedgerId || r.physicalLoad;
+        r.persistentLedgerId = r.fleetLoadId;
+        r.desync = false;
+        sim.kpis.reconciled += 1;
+        sim.exceptions.forEach((e) => { if (e.robotId === r.id && !e.resolved) e.resolved = true; });
+        addLog("ok", "sync", "[" + r.id + " RECONCILED] Recovery gate verified " + r.fleetLoadId + " via " + (sim.sensor === "rfid_barcode" ? "RFID/Barcode" : "VDA 5050 Persistent Ledger") + ".");
+      } else {
+        r.fleetLoadId = null;
+        r.desync = true;
+        createException(r, "Manual recovery after " + (prevFault || "fault") + " with Photo-Eye only");
+        addLog("error", "fault", "[" + r.id + " RECOVERY WIPE] Mode A + Photo-Eye Only cannot verify LPN on recovery — use Handheld Scan in WMS Queue!");
+      }
+    } else {
+      r.desync = false;
+      addLog("ok", "sync", "[" + r.id + " RECOVERED] Deck verified clear. Resuming.");
     }
 
-    el.obstacleMarker.style.display = state.activeFault === "OBSTACLE" ? "block" : "none";
+    if (r.mission && r.mission.status === "ACTIVE") {
+      r.state = r.physicalLoad ? "TO_DEST" : "TO_ORIGIN";
+    } else {
+      r.mission = null;
+      r.state = "TO_CHARGE";
+      r.waypoints = buildPath(r.x, r.y, r.dock);
+    }
+    renderAll();
+  }
 
-    // 3-Way Truth Cards
-    // 1. Physical
-    el.valPhysical.textContent = state.physicalLoad
-      ? `${state.physicalLoad} on deck`
-      : "No physical load";
-    el.metaPhysical.textContent = state.physicalLoad
-      ? "Photo-eye: OCCUPIED · Deck weight: 340 kg"
-      : "Photo-eye: CLEAR · Deck weight: 0 kg";
-    el.chipPhysical.textContent = state.physicalLoad ? "OCCUPIED" : "CLEAR";
-    el.chipPhysical.className = "sync-chip " + (state.physicalLoad ? "chip-ok" : "chip-neutral");
-    el.cardPhysical.className = "sync-card" + (state.physicalLoad ? " state-ok" : "");
+  function launchDemoWave() {
+    const jobs = [
+      { origin: "PICK-01", dest: "DROP-04", lpn: "LPN-" + (sim.lpnCounter++), priority: "RUSH", targetRobot: "AMR-07" },
+      { origin: "PICK-01", dest: "CONV-PLC", lpn: "LPN-" + (sim.lpnCounter++), priority: "NORMAL", targetRobot: "AMR-12" },
+      { origin: "BUF-02", dest: "DROP-04", lpn: "LPN-" + (sim.lpnCounter++), priority: "NORMAL", targetRobot: "AMR-19" },
+    ];
+    jobs.forEach((j) => queueMission(j));
+    sim.playing = true;
+    renderAll();
+  }
 
-    // 2. Fleet Manager
-    el.valFleet.textContent = state.fleetLoadId ? `loadId: "${state.fleetLoadId}"` : "loadId: null";
-    el.metaFleet.textContent =
-      state.mode === "persistent"
-        ? `Scope: Vehicle Ledger (${state.persistentLedgerId || "empty"})`
-        : "Scope: Mission-scoped (ephemeral)";
+  function resetAll(silent) {
+    sim.playing = false;
+    sim.missions = [];
+    sim.exceptions = [];
+    sim.packetHistory = [];
+    sim.kpis = { completed: 0, ghosts: 0, reconciled: 0, handoffSamplesMs: [], totalHandoffs: 0, failedHandoffs: 0 };
+    Object.values(ZONES).forEach((z) => { z.owner = null; z.contender = null; });
+    sim.robots = AMR_CONFIGS.map(createRobot);
+    if (!silent) {
+      addLog("info", "sync", "Fleet reset (3 AMRs at Charge Bays). Mode=" + sim.mode + ", Sensor=" + sim.sensor + ".");
+    }
+    renderAll();
+  }
+
+  function renderRobotsSvg() {
+    const sel = getSelectedRobot();
+    if (sel && sel.waypoints.length > 0) {
+      const pts = [{ x: sel.x, y: sel.y }].concat(sel.waypoints);
+      el.selectedRoutePath.setAttribute("d", pts.map((p, i) => (i === 0 ? "M " : "L ") + p.x.toFixed(1) + " " + p.y.toFixed(1)).join(" "));
+      el.selectedRoutePath.setAttribute("stroke", sel.color);
+    } else {
+      el.selectedRoutePath.setAttribute("d", "");
+    }
+
+    el.amrLayer.innerHTML = sim.robots
+      .map((r) => {
+        const isSel = r.id === sim.selectedAmrId;
+        const isGhost = Boolean(r.physicalLoad) && !r.fleetLoadId;
+        const strokeCol = r.fault ? "#f43f5e" : r.color;
+        const badgeText = isGhost
+          ? r.id + " · GHOST!"
+          : r.physicalLoad
+          ? r.id + " · " + r.fleetLoadId
+          : r.id + " · " + Math.round(r.battery) + "%";
+        const badgeW = isGhost ? 116 : r.physicalLoad ? 124 : 96;
+        const badgeStroke = isGhost ? "#f43f5e" : r.physicalLoad ? "#10b981" : strokeCol;
+        const badgeFill = isGhost ? "#fda4af" : r.physicalLoad ? "#6ee7b7" : "#e6edf7";
+
+        return '<g class="amr-svg-unit" data-amr="' + r.id + '" transform="translate(' + r.x.toFixed(1) + ', ' + r.y.toFixed(1) + ') rotate(' + r.angle.toFixed(1) + ')">' +
+          (isSel ? '<circle cx="0" cy="0" r="30" fill="none" stroke="' + r.color + '" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.75" />' : '') +
+          '<path d="M 0 0 L 38 -18 A 42 42 0 0 1 38 18 Z" fill="' + strokeCol + '" fill-opacity="0.13" stroke="' + strokeCol + '" stroke-opacity="0.3" />' +
+          '<rect x="-22" y="-16" width="44" height="32" rx="6" fill="#152236" stroke="' + strokeCol + '" stroke-width="' + (isSel ? 2.6 : 1.8) + '"' + (isSel ? ' filter="url(#glow-sel)"' : '') + ' />' +
+          '<polygon points="14,-5 20,0 14,5" fill="' + strokeCol + '" />' +
+          (r.physicalLoad ? '<rect x="-12" y="-10" width="20" height="20" rx="3" fill="' + (isGhost ? "#f43f5e" : "#10b981") + '" stroke="#f8fafc" stroke-width="1.2" />' : '') +
+          '<g transform="rotate(' + (-r.angle).toFixed(1) + ') translate(0, -31)">' +
+            '<rect x="' + (-badgeW / 2) + '" y="-11" width="' + badgeW + '" height="19" rx="4" fill="#0b111b" stroke="' + badgeStroke + '" stroke-width="1.2" />' +
+            '<text x="0" y="2" text-anchor="middle" fill="' + badgeFill + '" class="amr-badge-txt">' + badgeText + '</text>' +
+          '</g>' +
+        '</g>';
+      })
+      .join("");
+
+    el.amrLayer.querySelectorAll(".amr-svg-unit").forEach((node) => {
+      node.addEventListener("click", () => {
+        sim.selectedAmrId = node.dataset.amr;
+        renderAll();
+      });
+    });
+  }
+
+  function renderZones() {
+    const updateZoneUi = (name, pillEl, boxEl, subEl) => {
+      const z = ZONES[name];
+      if (z.contender) {
+        pillEl.className = "zone-pill zone-contention";
+        pillEl.textContent = name + ": CONTENTION (" + z.owner + "/" + z.contender + ")";
+        boxEl.setAttribute("stroke", "#f43f5e");
+        boxEl.setAttribute("fill", "#f43f5e");
+        subEl.textContent = "CONTENTION!";
+        subEl.setAttribute("fill", "#fda4af");
+      } else if (z.owner) {
+        pillEl.className = "zone-pill zone-reserved";
+        pillEl.textContent = name + ": RESERVED (" + z.owner + ")";
+        boxEl.setAttribute("stroke", "#f59e0b");
+        boxEl.setAttribute("fill", "#f59e0b");
+        subEl.textContent = z.owner;
+        subEl.setAttribute("fill", "#fcd34d");
+      } else {
+        pillEl.className = "zone-pill zone-free";
+        pillEl.textContent = name + ": FREE";
+        boxEl.setAttribute("stroke", "#10b981");
+        boxEl.setAttribute("fill", "#10b981");
+        subEl.textContent = "FREE";
+        subEl.setAttribute("fill", "#6ee7b7");
+      }
+    };
+    updateZoneUi("ZONE-A", el.zoneAPill, el.zoneABox, el.zoneASub);
+    updateZoneUi("ZONE-B", el.zoneBPill, el.zoneBBox, el.zoneBSub);
+  }
+
+  function renderKpis() {
+    const activeCount = sim.robots.filter((r) => r.state !== "IDLE" && r.state !== "CHARGING").length;
+    const util = Math.round((activeCount / sim.robots.length) * 100);
+    const totalH = Math.max(1, sim.kpis.totalHandoffs);
+    const integrity = sim.kpis.totalHandoffs === 0
+      ? 100
+      : Math.max(0, Math.round(((totalH - sim.kpis.failedHandoffs) / totalH) * 100));
+    const avgMs = sim.kpis.handoffSamplesMs.length
+      ? Math.round(sim.kpis.handoffSamplesMs.reduce((a, b) => a + b, 0) / sim.kpis.handoffSamplesMs.length)
+      : 0;
+
+    el.kpiCompleted.textContent = String(sim.kpis.completed);
+    el.kpiGhosts.textContent = String(sim.kpis.ghosts);
+    el.kpiReconciled.textContent = String(sim.kpis.reconciled);
+    el.kpiIntegrity.textContent = integrity + "%";
+    el.kpiHandoff.textContent = avgMs + " ms";
+    el.kpiUtil.textContent = util + "%";
+  }
+
+  function renderFleetCards() {
+    el.fleetCards.innerHTML = sim.robots
+      .map((r) => {
+        const isSel = r.id === sim.selectedAmrId;
+        const isGhost = Boolean(r.physicalLoad) && !r.fleetLoadId;
+        const loadCls = isGhost ? "ghost" : r.fleetLoadId ? "ok" : "";
+        const loadTxt = isGhost ? "GHOST (" + r.physicalLoad + ")" : (r.fleetLoadId || "EMPTY DECK");
+        return '<button class="fleet-card ' + (isSel ? "selected " : "") + (r.fault || isGhost ? "has-fault" : "") + '" data-amr="' + r.id + '" type="button">' +
+          '<div class="fc-top">' +
+            '<span class="fc-id"><span class="fc-dot" style="background:' + r.color + '"></span>' + r.id + '</span>' +
+            '<span class="fc-bat ' + (r.battery <= 28 ? "low" : "") + '">' + Math.round(r.battery) + '%' + (r.charging ? " ⚡" : "") + '</span>' +
+          '</div>' +
+          '<div class="fc-meta">' +
+            '<span>' + (r.fault ? "FAULT: " + r.fault : r.state) + '</span>' +
+            '<span class="mono">' + (r.mission ? r.mission.id : "—") + '</span>' +
+          '</div>' +
+          '<span class="fc-load ' + loadCls + '">' + loadTxt + '</span>' +
+        '</button>';
+      })
+      .join("");
+
+    el.fleetCards.querySelectorAll(".fleet-card").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sim.selectedAmrId = btn.dataset.amr;
+        renderAll();
+      });
+    });
+  }
+
+  function renderMissionQueue() {
+    const activeOrPending = sim.missions.filter((m) => m.status === "PENDING" || m.status === "ACTIVE").length;
+    el.queueCountLabel.textContent = activeOrPending + " active/pending";
+    if (sim.missions.length === 0) {
+      el.missionQueueList.innerHTML = '<div class="empty-state">No missions queued. Click "+ Demo Wave (3 Jobs)" or dispatch a custom mission above!</div>';
+      return;
+    }
+    el.missionQueueList.innerHTML = sim.missions
+      .slice(0, 12)
+      .map((m) => {
+        const cls = m.status === "ACTIVE" ? "q-active" : m.status === "COMPLETED" ? "q-completed" : m.status === "FAULTED" ? "q-faulted" : "q-pending";
+        return '<div class="q-item">' +
+          '<div class="q-left">' +
+            '<span class="q-pill ' + cls + '">' + m.status + '</span>' +
+            (m.priority === "RUSH" ? '<span class="q-pill q-rush">RUSH</span>' : '') +
+            '<strong class="mono">' + m.id + '</strong>' +
+            '<span>' + m.origin + ' &rarr; ' + m.dest + '</span>' +
+            '<span class="mono small-muted">' + m.lpn + '</span>' +
+          '</div>' +
+          '<span class="mono small-muted">' + (m.assignedRobot || m.targetRobot) + '</span>' +
+        '</div>';
+      })
+      .join("");
+  }
+
+  function renderSelectedInspector() {
+    const r = getSelectedRobot();
+    if (!r) return;
+    const isGhost = Boolean(r.physicalLoad) && !r.fleetLoadId;
+
+    el.hudSelected.textContent = r.id;
+    el.hudBattery.textContent = Math.round(r.battery) + "%";
+    el.hudPos.textContent = "(" + (r.x / 12).toFixed(1) + ", " + ((460 - r.y) / 12).toFixed(1) + ")";
+    el.hudMission.textContent = r.mission ? r.mission.id : "IDLE";
+    el.lblPhysAmr.textContent = r.id;
+    el.faultTargetLabel.textContent = r.id;
+    el.jsonAmrLabel.textContent = r.id;
+
+    el.valPhysical.textContent = r.physicalLoad ? (r.physicalLoad + " on deck") : "No physical load";
+    el.metaPhysical.textContent = "Photo-eye: " + (r.physicalLoad ? "OCCUPIED" : "CLEAR") + " · Stack: " + (sim.sensor === "rfid_barcode" ? "Photo-Eye + RFID" : "Photo-Eye Only");
+    el.chipPhysical.textContent = r.physicalLoad ? "OCCUPIED" : "CLEAR";
+    el.chipPhysical.className = "sync-chip " + (r.physicalLoad ? "chip-ok" : "chip-neutral");
+    el.cardPhysical.className = "sync-card" + (r.physicalLoad ? " state-ok" : "");
+
+    el.valFleet.textContent = r.fleetLoadId ? ('loadId: "' + r.fleetLoadId + '"') : "loadId: null";
+    el.metaFleet.textContent = sim.mode === "persistent" ? ("Persistent Ledger (" + (r.persistentLedgerId || "empty") + ")") : "Scope: Mission-scoped (ephemeral)";
     if (isGhost) {
       el.chipFleet.textContent = "DROPPED!";
       el.chipFleet.className = "sync-chip chip-error";
       el.cardFleet.className = "sync-card state-error";
-    } else if (state.fleetLoadId) {
-      el.chipFleet.textContent = state.mode === "persistent" ? "LOCKED" : "TRACKING";
+    } else if (r.fleetLoadId) {
+      el.chipFleet.textContent = sim.mode === "persistent" ? "LOCKED" : "TRACKING";
       el.chipFleet.className = "sync-chip chip-ok";
       el.cardFleet.className = "sync-card state-ok";
     } else {
@@ -414,474 +836,249 @@
       el.cardFleet.className = "sync-card";
     }
 
-    // 3. WMS
-    if (state.desyncDetected) {
+    if (isGhost || r.desync) {
       el.chipWms.textContent = "DESYNC";
       el.chipWms.className = "sync-chip chip-error";
       el.cardWms.className = "sync-card state-error";
-      el.valWms.textContent = `ORPHANED: ${state.palletId}`;
-      el.metaWms.textContent = "Fleet reports null while physical deck is occupied!";
+      el.valWms.textContent = "GHOST: " + (r.physicalLoad || "UNKNOWN");
+      el.metaWms.textContent = "Use Handheld Scan in WMS Queue to reconcile";
     } else {
       el.chipWms.textContent = "SYNCED";
       el.chipWms.className = "sync-chip chip-ok";
       el.cardWms.className = "sync-card state-ok";
-      el.valWms.textContent = `${state.palletId} @ ${state.wmsLocation}`;
-      const ackList = [];
-      if (state.acks.pick) ackList.push("pick_confirmed");
-      if (state.acks.transit) ackList.push("in_transit");
-      if (state.acks.drop) ackList.push("drop_confirmed");
-      el.metaWms.textContent = ackList.length ? `ACKs: ${ackList.join(" → ")}` : "Last ACK: awaiting pick";
+      el.valWms.textContent = r.fleetLoadId ? (r.fleetLoadId + " @ " + r.wmsLocation) : ("Last loc: " + r.wmsLocation);
+      const acks = [r.acks.pick && "pick", r.acks.transit && "transit", r.acks.drop && "drop"].filter(Boolean);
+      el.metaWms.textContent = acks.length ? ("ACKs: " + acks.join(" -> ")) : "ACKs: awaiting mission";
     }
 
-    // Pipeline steps
-    const items = el.pipelineSteps.querySelectorAll("li");
-    items.forEach((li, idx) => {
-      li.classList.remove("active", "done", "failed");
-      if (idx < state.stepIndex) {
-        li.classList.add(state.desyncDetected && idx >= 4 ? "failed" : "done");
-      } else if (idx === state.stepIndex) {
-        li.classList.add(state.activeFault || state.desyncDetected ? "failed" : "active");
-      }
-    });
+    el.btnRecover.disabled = !r.fault && !r.desync;
 
-    const ackCount = [state.acks.pick, state.acks.transit, state.acks.drop].filter(Boolean).length;
-    el.ackSummary.textContent = `ACKs: ${ackCount}/3`;
-
-    // Buttons
-    el.btnPlay.innerHTML = state.playing ? "&#10074;&#10074; Pause" : "&#9654; Play";
-    el.btnRecover.disabled = !state.activeFault && !state.desyncDetected;
-
-    updateVdaPacket();
+    const pkt = buildVdaPacket(r);
+    el.packetSeq.textContent = "seq #" + pkt.headerId;
+    el.vdaJson.innerHTML = highlightJson(pkt);
   }
 
-  function moveAlong(waypoints, onDone) {
-    state.pathQueue = waypoints.map((wp) => ({ ...wp }));
-    state.moving = true;
-    state.onArrival = onDone;
+  function renderAll() {
+    el.btnModeA.className = "mode-btn" + (sim.mode === "stateless" ? " active-danger" : "");
+    el.btnModeB.className = "mode-btn" + (sim.mode === "persistent" ? " active-safe" : "");
+    el.btnSensorEye.className = "mode-btn" + (sim.sensor === "photo_eye" ? " active-warn" : "");
+    el.btnSensorRfid.className = "mode-btn" + (sim.sensor === "rfid_barcode" ? " active-safe" : "");
 
-    // Draw active path preview
-    const pts = [{ x: state.x, y: state.y }, ...state.pathQueue];
-    const d = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
-    el.trackActive.setAttribute("d", d);
-  }
-
-  function executeStep(idx) {
-    state.stepIndex = idx;
-    const step = STEPS[idx];
-
-    if (step === "DISPATCH_M1") {
-      state.orderId = "ORD-M1-PICK";
-      state.orderUpdateId = 1;
-      addLog("info", "sync", `Dispatched Mission 1 (${state.orderId}): Dock → Pick Station (${state.palletId}).`);
-      moveAlong([STATIONS.PICK], () => {
-        if (state.playing) scheduleNextStep();
-      });
-    } else if (step === "PICK_CONFIRM") {
-      state.physicalLoad = state.palletId;
-      state.photoEyeOccupied = true;
-
-      if (state.scenario === "presence_only" && state.mode === "stateless") {
-        state.fleetLoadId = null;
-        state.desyncDetected = true;
-        state.wmsLocation = "UNKNOWN (PICK-01?)";
-        addLog(
-          "error",
-          "fault",
-          `[MODE A · PRESENCE-ONLY] Photo-eye triggered OCCUPIED, but no RFID/barcode Asset ID was bound! Fleet has loadId: null while ${state.palletId} is physically on deck.`
-        );
-      } else {
-        state.fleetLoadId = state.palletId;
-        state.acks.pick = true;
-        state.wmsLocation = "IN_TRANSIT (AMR-07)";
-        if (state.mode === "persistent") {
-          state.persistentLedgerId = state.palletId;
-          addLog(
-            "ok",
-            "sync",
-            `[MODE B · ATOMIC PICK] Barcode verified ${state.palletId}. Bound to Vehicle Persistent Ledger + emitted pick_confirmed ACK to WMS.`
-          );
-        } else {
-          addLog(
-            "info",
-            "sync",
-            `[MODE A] Picked ${state.palletId}. Stored loadId inside Mission 1 ephemeral context only.`
-          );
-        }
-      }
-      updateUI();
-      if (state.playing) scheduleNextStep();
-    } else if (step === "TRANSIT_BUFFER") {
-      state.acks.transit = !state.desyncDetected;
-      addLog("info", "sync", "AMR-07 moving from Pick Station → Buffer Rack (STN-BUF-02).");
-      moveAlong([STATIONS.BUFFER], () => {
-        if (state.scenario === "fault_recovery" && !state.autoFaultTriggered) {
-          state.autoFaultTriggered = true;
-          injectFault("ESTOP");
-          return;
-        }
-        if (state.playing) scheduleNextStep();
-      });
-    } else if (step === "HANDOFF_M2") {
-      // THE KILLER DEMO MOMENT: Mission 1 completes -> Mission 2 begins
-      state.orderId = "ORD-M2-DROP";
-      state.orderUpdateId = 1;
-      if (state.mode === "stateless") {
-        if (state.physicalLoad) {
-          state.fleetLoadId = null; // Mission 1 closed -> mission-scoped loadId wiped!
-          state.desyncDetected = true;
-          state.wmsSynced = false;
-          addLog(
-            "error",
-            "fault",
-            `[MODE A · ROOT CAUSE #1] Mission 1 completed at Buffer Rack and Mission 2 (${state.orderId}) started WITHOUT a handoff payload! Fleet Manager wiped loadId → null even though ${state.physicalLoad} is still on deck!`
-          );
-        }
-      } else {
-        state.fleetLoadId = state.persistentLedgerId;
-        state.desyncDetected = false;
-        addLog(
-          "ok",
-          "sync",
-          `[MODE B · LEDGER CARRYOVER] Mission 1 → Mission 2 boundary crossed. Persistent Vehicle Ledger automatically carried ${state.persistentLedgerId} into ${state.orderId} with VDA 5050 loads[] intact!`
-        );
-      }
-      updateUI();
-      if (state.playing) scheduleNextStep();
-    } else if (step === "CONVEYOR_XFER") {
-      addLog("info", "sync", "AMR-07 advancing to Conveyor PLC Handoff (STN-CONV-03).");
-      moveAlong([STATIONS.CONVEYOR], () => {
-        if (state.desyncDetected) {
-          addLog(
-            "warn",
-            "fault",
-            `[PLC INTERLOCK WARNING] Conveyor photo-eye sees OCCUPIED, but Fleet Manager reports loads: []. Transfer proceeds blind — WMS cannot track ${state.palletId}!`
-          );
-        } else {
-          addLog(
-            "ok",
-            "sync",
-            `[PLC INTERLOCK OK] Conveyor photo-eye + VDA 5050 loads[0].loadId ("${state.fleetLoadId}") match. Interlock cleared.`
-          );
-        }
-        updateUI();
-        if (state.playing) scheduleNextStep();
-      });
-    } else if (step === "DROP_CONFIRM") {
-      addLog("info", "sync", "AMR-07 advancing to Outbound Drop Station (STN-DROP-04).");
-      moveAlong([STATIONS.DROP], () => {
-        if (state.desyncDetected) {
-          state.physicalLoad = null;
-          state.photoEyeOccupied = false;
-          addLog(
-            "error",
-            "fault",
-            `[WMS RECEIPT FAILURE] Pallet physically offloaded at Drop Station, but AMR had loadId: null. WMS never received drop_confirmed — ${state.palletId} is now stuck as ghost inventory requiring manual cycle count!`
-          );
-        } else {
-          state.physicalLoad = null;
-          state.fleetLoadId = null;
-          state.persistentLedgerId = null;
-          state.photoEyeOccupied = false;
-          state.acks.drop = true;
-          state.wmsLocation = "STN-DROP-04";
-          addLog(
-            "ok",
-            "sync",
-            `[ATOMIC DROP CONFIRMED] ${state.palletId} offloaded at STN-DROP-04. Emitted drop_confirmed ACK, cleared Vehicle Ledger, and updated WMS inventory atomically.`
-          );
-        }
-        updateUI();
-        if (state.playing) scheduleNextStep();
-      });
-    } else if (step === "RETURN_DOCK") {
-      state.orderId = "ORD-RETURN-CHG";
-      addLog("info", "sync", "AMR-07 returning to Charging Dock (STN-CHG-05).");
-      moveAlong([STATIONS.RETURN_SE, STATIONS.DOCK], () => {
-        state.playing = false;
-        state.orderId = "NONE";
-        el.trackActive.setAttribute("d", "");
-        addLog("info", "sync", "Cycle finished at Charging Dock. Click Reset or Play to run another cycle.");
-        updateUI();
-      });
-    }
-
-    updateUI();
-  }
-
-  function scheduleNextStep() {
-    clearTimeout(state.stepTimer);
-    if (!state.playing || state.activeFault) return;
-    const delay = Math.max(350, Math.round(1150 / state.speed));
-    state.stepTimer = setTimeout(() => {
-      if (!state.playing || state.activeFault || state.moving) return;
-      if (state.stepIndex < STEPS.length - 1) {
-        executeStep(state.stepIndex + 1);
-      }
-    }, delay);
-  }
-
-  function injectFault(faultType) {
-    if (state.stepIndex === 0 && !state.moving) {
-      addLog("warn", "fault", "Start the mission first (Play or Step) before injecting a mid-workflow fault.");
-      return;
-    }
-    clearTimeout(state.stepTimer);
-    state.playing = false;
-    state.activeFault = faultType;
-
-    if (faultType === "ABORT" && state.mode === "stateless" && state.physicalLoad) {
-      state.fleetLoadId = null;
-      state.desyncDetected = true;
-      addLog(
-        "error",
-        "fault",
-        `[MODE A · MISSION ABORT] Aborting ${state.orderId} purged mission-scoped loadId → null while ${state.physicalLoad} is still sitting on the AMR!`
-      );
-    } else if (faultType === "WIFI_DROP") {
-      addLog(
-        "warn",
-        "fault",
-        state.mode === "persistent"
-          ? "[WIFI DROP] MQTT link lost. AMR-07 caches persistent ledger locally with sequence numbers for idempotent reconciliation on reconnect."
-          : "[WIFI DROP] MQTT link lost! Stateless broker timed out session and dropped ephemeral mission context."
-      );
-      if (state.mode === "stateless" && state.physicalLoad) {
-        state.fleetLoadId = null;
-        state.desyncDetected = true;
-      }
-    } else if (faultType === "ESTOP") {
-      addLog(
-        "error",
-        "fault",
-        `[E-STOP TRIGGERED] Hardware safety loop opened. Robot halted immediately. Press "Manual Recovery" to compare Mode A vs Mode B recovery.`
-      );
-    } else if (faultType === "OBSTACLE") {
-      addLog(
-        "warn",
-        "fault",
-        `[OBSTACLE DETECTED] Lidar safety field obstructed in aisle. Press "Manual Recovery" once aisle is cleared.`
-      );
+    const anyFault = sim.robots.some((r) => r.fault || r.desync);
+    const anyMoving = sim.robots.some((r) => r.waypoints.length > 0 && !r.fault);
+    if (anyFault) {
+      el.statusPill.className = "status-pill status-fault";
+      el.statusText.textContent = "ALERT · EXCEPTION";
+    } else if (sim.playing && anyMoving) {
+      el.statusPill.className = "status-pill status-running";
+      el.statusText.textContent = "FLEET ACTIVE";
     } else {
-      addLog(
-        "warn",
-        "fault",
-        `[MODE B · MISSION ABORT] Mission ${state.orderId} canceled, but Persistent Vehicle Ledger preserved ${state.persistentLedgerId || "empty state"}!`
-      );
+      el.statusPill.className = "status-pill status-ok";
+      el.statusText.textContent = "FLEET READY";
     }
 
-    updateUI();
+    el.floorBannerSub.textContent = sim.mode === "persistent"
+      ? "3 AMRS · VDA 5050 LEDGER & ZONE CTRL"
+      : "3 AMRS · STATELESS MODE (DRIFT RISK)";
+
+    el.btnPlay.innerHTML = sim.playing ? "&#10074;&#10074; Pause Fleet" : "&#9654; Play Fleet";
+
+    renderKpis();
+    renderFleetCards();
+    renderZones();
+    renderRobotsSvg();
+    renderMissionQueue();
+    renderExceptions();
+    renderSelectedInspector();
   }
 
-  function runManualRecovery() {
-    const prevFault = state.activeFault;
-    state.activeFault = null;
+  function exportIncidentJson() {
+    const report = {
+      generatedAt: new Date().toISOString(),
+      simulatorVersion: "2.0.0",
+      configuration: { architectureMode: sim.mode, sensorStack: sim.sensor },
+      shiftKpis: {
+        missionsCompleted: sim.kpis.completed,
+        ghostLoads: sim.kpis.ghosts,
+        autoReconciled: sim.kpis.reconciled,
+        dataIntegrityPct: el.kpiIntegrity.textContent,
+        avgHandoff: el.kpiHandoff.textContent,
+        fleetUtilization: el.kpiUtil.textContent,
+      },
+      fleetSnapshot: sim.robots.map((r) => ({
+        id: r.id,
+        state: r.state,
+        battery: Math.round(r.battery),
+        physicalLoad: r.physicalLoad,
+        fleetLoadId: r.fleetLoadId,
+        desync: r.desync,
+        fault: r.fault,
+      })),
+      exceptions: sim.exceptions,
+      recentVda5050Packets: sim.packetHistory.slice(-25),
+    };
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "amr-incident-report-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast("Downloaded VDA 5050 Incident Report JSON");
+  }
 
-    if (state.mode === "stateless") {
-      if (state.physicalLoad) {
-        state.fleetLoadId = null;
-        state.desyncDetected = true;
-        addLog(
-          "error",
-          "fault",
-          `[MODE A · RECOVERY WIPE] Manual recovery after ${prevFault || "DESYNC"} reset the AMR controller to IDLE/EMPTY. loadId is now NULL even though ${state.physicalLoad} is physically on deck!`
-        );
-      } else {
-        addLog("info", "sync", "[MODE A] Manual recovery complete. Robot cleared to resume.");
-      }
-    } else {
-      if (state.physicalLoad) {
-        state.fleetLoadId = state.persistentLedgerId || state.physicalLoad;
-        state.persistentLedgerId = state.fleetLoadId;
-        state.desyncDetected = false;
-        addLog(
-          "ok",
-          "sync",
-          `[MODE B · RECONCILIATION GATE] Recovery checked photo-eye (OCCUPIED) + barcode re-verify against Persistent Ledger → restored ${state.fleetLoadId} cleanly with zero state loss!`
-        );
-      } else {
-        state.desyncDetected = false;
-        addLog("ok", "sync", "[MODE B] Reconciliation gate verified deck CLEAR. Safe to resume.");
-      }
+  async function copyShiftSummary() {
+    const openExc = sim.exceptions.filter((e) => !e.resolved).length;
+    const summary = [
+      "AMR Fleet Shift Summary (" + new Date().toLocaleTimeString() + ")",
+      "Mode: " + (sim.mode === "persistent" ? "Mode B (VDA 5050 Persistent Ledger)" : "Mode A (Stateless / Mission-Scoped)") + " | Sensors: " + (sim.sensor === "rfid_barcode" ? "Photo-Eye + RFID/Barcode" : "Photo-Eye Only"),
+      "KPIs: " + sim.kpis.completed + " Completed | " + sim.kpis.ghosts + " Ghost Loads | " + sim.kpis.reconciled + " Reconciled | Integrity " + el.kpiIntegrity.textContent + " | Avg Handoff " + el.kpiHandoff.textContent,
+      "Open WMS Exceptions: " + openExc,
+      "Fleet: " + sim.robots.map((r) => r.id + "(" + Math.round(r.battery) + "%, " + r.state + ", load=" + (r.fleetLoadId || "null") + ")").join(" | "),
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(summary);
+      showToast("Shift Summary copied to clipboard!");
+    } catch (err) {
+      showToast("Clipboard blocked — use Export Incident JSON");
     }
-
-    updateUI();
   }
 
-  function resetSim(silent = false) {
-    clearTimeout(state.stepTimer);
-    state.playing = false;
-    state.moving = false;
-    state.pathQueue = [];
-    state.onArrival = null;
-    state.stepIndex = 0;
-    state.x = STATIONS.DOCK.x;
-    state.y = STATIONS.DOCK.y;
-    state.angle = -90;
-    state.orderId = "NONE";
-    state.orderUpdateId = 0;
-    state.physicalLoad = null;
-    state.fleetLoadId = null;
-    state.persistentLedgerId = null;
-    state.wmsLocation = "STN-PICK-01";
-    state.wmsSynced = true;
-    state.photoEyeOccupied = false;
-    state.acks = { pick: false, transit: false, drop: false };
-    state.desyncDetected = false;
-    state.activeFault = null;
-    state.autoFaultTriggered = false;
-    state.battery = 88;
-    el.trackActive.setAttribute("d", "");
-
-    if (!silent) {
-      addLog(
-        "info",
-        "sync",
-        `Simulator reset (${state.mode === "persistent" ? "Mode B: Persistent Ledger + VDA 5050" : "Mode A: Stateless / Mission-Scoped"}). Ready to run.`
-      );
-    }
-    updateUI();
-  }
-
-  // Animation loop
   let lastTs = performance.now();
+  let uiAccum = 0;
+
   function tick(ts) {
     const dt = Math.min(0.05, (ts - lastTs) / 1000);
     lastTs = ts;
 
-    if (state.moving && !state.activeFault && state.pathQueue.length > 0) {
-      const target = state.pathQueue[0];
-      const dx = target.x - state.x;
-      const dy = target.y - state.y;
-      const dist = Math.hypot(dx, dy);
-      const pxPerSec = 135 * state.speed;
-      const stepDist = pxPerSec * dt;
-
-      if (dist > 0.5) {
-        state.angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-      }
-
-      if (dist <= stepDist) {
-        state.x = target.x;
-        state.y = target.y;
-        state.pathQueue.shift();
-        if (state.pathQueue.length === 0) {
-          state.moving = false;
-          const cb = state.onArrival;
-          state.onArrival = null;
-          updateUI();
-          if (cb) cb();
+    if (sim.playing) {
+      let needsRender = false;
+      for (const r of sim.robots) {
+        if (r.charging && r.battery < 96) {
+          r.battery = Math.min(96, r.battery + dt * 5.5 * sim.speed);
+          if (r.battery > 30 && r.state === "CHARGING") assignPendingMissions();
+          needsRender = true;
         }
-      } else {
-        state.x += (dx / dist) * stepDist;
-        state.y += (dy / dist) * stepDist;
-        state.battery = Math.max(20, state.battery - dt * 0.45);
+        if (r.fault || r.waypoints.length === 0) continue;
+
+        const target = r.waypoints[0];
+        const dx = target.x - r.x;
+        const dy = target.y - r.y;
+        const dist = Math.hypot(dx, dy);
+        const step = 125 * sim.speed * dt;
+        const nextX = dist <= step ? target.x : r.x + (dx / dist) * step;
+        const nextY = dist <= step ? target.y : r.y + (dy / dist) * step;
+
+        if (!checkZoneAccess(r, nextX, nextY)) {
+          needsRender = true;
+          continue;
+        }
+
+        if (dist > 0.5) r.angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+        r.x = nextX;
+        r.y = nextY;
+        r.battery = Math.max(12, r.battery - dt * 1.15 * sim.speed);
+        needsRender = true;
+
+        if (dist <= step) {
+          r.waypoints.shift();
+          if (r.waypoints.length === 0) handleArrival(r);
+        }
       }
 
-      // Lightweight live transform update during motion
-      el.amrUnit.setAttribute(
-        "transform",
-        `translate(${state.x.toFixed(1)}, ${state.y.toFixed(1)}) rotate(${state.angle.toFixed(1)})`
-      );
-      el.amrBadgeGroup.setAttribute(
-        "transform",
-        `rotate(${(-state.angle).toFixed(1)}) translate(0, -34)`
-      );
-      el.hudPos.textContent = `(${(state.x / 12).toFixed(1)}, ${((460 - state.y) / 12).toFixed(1)})`;
-      el.hudBattery.textContent = `${Math.round(state.battery)}%`;
+      uiAccum += dt;
+      if (needsRender) {
+        renderRobotsSvg();
+        renderZones();
+        if (uiAccum > 0.25) {
+          uiAccum = 0;
+          renderKpis();
+          renderFleetCards();
+          renderSelectedInspector();
+        }
+      }
     }
 
     requestAnimationFrame(tick);
   }
 
-  // Event wiring
-  function setMode(mode) {
-    if (state.mode === mode) return;
-    state.mode = mode;
-    resetSim(true);
-    addLog(
-      mode === "persistent" ? "ok" : "warn",
-      "sync",
-      mode === "persistent"
-        ? "Switched to Mode B: Persistent Vehicle Asset-Ledger + VDA 5050 Atomic Handoffs."
-        : "Switched to Mode A: Stateless / Mission-Scoped (demonstrates why AMR loads get dropped)."
-    );
-    updateUI();
-  }
-
-  el.btnModeA.addEventListener("click", () => setMode("stateless"));
-  el.btnModeB.addEventListener("click", () => setMode("persistent"));
-
-  document.querySelectorAll(".scenario-pills .pill").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".scenario-pills .pill").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      state.scenario = btn.dataset.scenario;
-      el.scenarioHint.textContent = SCENARIO_HINTS[state.scenario];
-      resetSim(true);
-      addLog("info", "sync", `Loaded scenario: ${btn.textContent.trim()}`);
-      updateUI();
-    });
+  el.btnModeA.addEventListener("click", () => {
+    sim.mode = "stateless";
+    addLog("warn", "sync", "Switched to Mode A: Stateless / Mission-Scoped (drift & zone contention enabled).");
+    renderAll();
+  });
+  el.btnModeB.addEventListener("click", () => {
+    sim.mode = "persistent";
+    addLog("ok", "sync", "Switched to Mode B: Persistent Ledger + VDA 5050 Zone Reservations.");
+    renderAll();
+  });
+  el.btnSensorEye.addEventListener("click", () => {
+    sim.sensor = "photo_eye";
+    addLog("warn", "sync", "Sensor stack set to Photo-Eye Only (occupied boolean without LPN re-read).");
+    renderAll();
+  });
+  el.btnSensorRfid.addEventListener("click", () => {
+    sim.sensor = "rfid_barcode";
+    addLog("ok", "sync", "Sensor stack set to Photo-Eye + RFID/Barcode (automatic LPN verification enabled).");
+    renderAll();
   });
 
   el.btnPlay.addEventListener("click", () => {
-    if (state.activeFault) {
-      addLog("warn", "fault", "Clear the active fault with Manual Recovery before resuming.");
+    sim.playing = !sim.playing;
+    if (sim.playing && sim.missions.filter((m) => m.status === "ACTIVE" || m.status === "PENDING").length === 0) {
+      launchDemoWave();
       return;
     }
-    if (state.stepIndex >= STEPS.length - 1 && !state.moving) {
-      resetSim(true);
-    }
-    state.playing = !state.playing;
-    if (state.playing) {
-      if (state.stepIndex === 0 && !state.moving) {
-        executeStep(1);
-      } else if (!state.moving) {
-        scheduleNextStep();
-      }
-    } else {
-      clearTimeout(state.stepTimer);
-    }
-    updateUI();
+    assignPendingMissions();
+    renderAll();
   });
 
-  el.btnStep.addEventListener("click", () => {
-    if (state.activeFault) {
-      addLog("warn", "fault", "Clear the active fault with Manual Recovery before stepping.");
-      return;
-    }
-    if (state.moving) return;
-    state.playing = false;
-    clearTimeout(state.stepTimer);
-    if (state.stepIndex < STEPS.length - 1) {
-      executeStep(state.stepIndex + 1);
-    } else {
-      resetSim();
-    }
-  });
-
-  el.btnReset.addEventListener("click", () => resetSim());
+  el.btnDemoWave.addEventListener("click", launchDemoWave);
+  el.btnReset.addEventListener("click", () => resetAll(false));
 
   el.speedSlider.addEventListener("input", (e) => {
-    state.speed = Number(e.target.value);
-    el.speedLabel.textContent = `${state.speed.toFixed(2).replace(/\.00$/, ".0")}x`;
+    sim.speed = Number(e.target.value);
+    el.speedLabel.textContent = sim.speed.toFixed(2).replace(/\.00$/, ".0") + "x";
   });
 
-  el.btnFaultEstop.addEventListener("click", () => injectFault("ESTOP"));
-  el.btnFaultObstacle.addEventListener("click", () => injectFault("OBSTACLE"));
-  el.btnFaultWifi.addEventListener("click", () => injectFault("WIFI_DROP"));
-  el.btnFaultAbort.addEventListener("click", () => injectFault("ABORT"));
-  el.btnRecover.addEventListener("click", () => runManualRecovery());
+  el.btnFaultEstop.addEventListener("click", () => injectFaultOnSelected("ESTOP"));
+  el.btnFaultWifi.addEventListener("click", () => injectFaultOnSelected("WIFI_DROP"));
+  el.btnFaultAbort.addEventListener("click", () => injectFaultOnSelected("ABORT"));
+  el.btnDrainBat.addEventListener("click", () => injectFaultOnSelected("LOW_BAT"));
+  el.btnRecover.addEventListener("click", recoverSelectedAmr);
+
+  el.btnGenLpn.addEventListener("click", () => {
+    el.dispLpn.value = "LPN-" + (sim.lpnCounter++);
+  });
+
+  el.dispatchForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    queueMission({
+      origin: el.dispOrigin.value,
+      dest: el.dispDest.value,
+      lpn: el.dispLpn.value,
+      priority: el.dispPriority.value,
+      targetRobot: el.dispRobot.value,
+    });
+    el.dispLpn.value = "LPN-" + (sim.lpnCounter++);
+    sim.playing = true;
+    renderAll();
+  });
 
   document.querySelectorAll(".filter-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      state.logFilter = btn.dataset.filter;
+      sim.logFilter = btn.dataset.filter;
       renderLogs();
     });
   });
 
-  // Drawer controls
+  el.btnExportJson.addEventListener("click", exportIncidentJson);
+  el.btnCopySummary.addEventListener("click", copyShiftSummary);
+
   function openDrawer() {
     el.drawerBackdrop.hidden = false;
     el.notesDrawer.classList.add("open");
@@ -899,12 +1096,8 @@
     if (e.key === "Escape") closeDrawer();
   });
 
-  // Init
-  addLog(
-    "info",
-    "sync",
-    "HMI initialized. Press Play in Mode A (Stateless) to watch a load drop at the Buffer handoff, then toggle to Mode B (Persistent Ledger + VDA 5050) to see the fix!"
-  );
-  updateUI();
+  resetAll(true);
+  addLog("info", "sync", "v2 Multi-AMR SCADA/HMI ready. Click 'Play Fleet' or '+ Demo Wave (3 Jobs)' to watch AMR-07, AMR-12 & AMR-19 navigate ZONE-A / ZONE-B!");
+  renderAll();
   requestAnimationFrame(tick);
 })();

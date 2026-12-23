@@ -1,23 +1,27 @@
-# AMR Fleet & Load-Handoff Workflow Simulator
+# AMR Fleet & Load-Handoff Workflow Simulator (v2)
 
 **Live Demo:** https://acpatstat.github.io/amr-workflow-sim/
 
-An interactive, dark-mode industrial HMI & telemetry simulator demonstrating **why Autonomous Mobile Robots (AMRs) lose asset/load state across factory workflows** — and how a **Persistent Vehicle Asset-Ledger + VDA 5050 Atomic Handoffs** solve it.
+An interactive, dark-mode **multi-AMR SCADA/HMI simulator** demonstrating why Autonomous Mobile Robots lose asset/load state across factory workflows — and how **Persistent Vehicle Asset-Ledgers, VDA 5050 Zone Reservations, and RFID/Barcode Auto-Verification** solve it.
 
-## What You Can Simulate
+## What's New in v2
 
-- **2D Factory Floor HMI:** Interactive vector floor grid featuring Pick Station (`STN-PICK-01`), Buffer Rack (`STN-BUF-02`), Conveyor PLC Interlock (`STN-CONV-03`), Outbound Drop Station (`STN-DROP-04`), and Charging Dock (`STN-CHG-05`) with live AMR kinematics, lidar safety field, and physical payload badges.
-- **Architecture Toggle (Compare Side-by-Side):**
-  - **Mode A — Stateless / Mission-Scoped:** Demonstrates how mission-boundary transitions, fault/abort resets, and presence-only photo-eyes wipe `loadId` while a physical pallet remains on the robot ("Ghost Load").
-  - **Mode B — Persistent Asset-Ledger + VDA 5050:** Binds Asset ID (`PALLET-4821`) to the vehicle's persistent ledger, enforces atomic two-phase handoff ACKs (`pick_confirmed`, `in_transit`, `drop_confirmed`), and runs a mandatory reconciliation gate on manual recovery.
-- **3-Way Source-of-Truth Monitor:** Live comparison of **Physical Deck Sensor**, **Fleet Manager State**, and **WMS Inventory Ledger**.
-- **Fault Injection & Recovery:** Inject `E-Stop`, `Obstacle`, `Wi-Fi Drop`, or `Mission Abort` at any point and test `Manual Recovery`.
-- **Live VDA 5050 Telemetry Inspector & Event Log:** Real-time JSON state packets and filterable reconciliation logs.
-- **Built-in Engineering Notes Drawer:** Concise architectural breakdown of the 5 root causes of dropped AMR loads and the production fix.
+- **Multi-AMR Fleet (3 Robots) + Traffic Zones & Battery:**
+  - Live 3-robot fleet (`AMR-07`, `AMR-12`, `AMR-19`) with distinct colors, live battery drain, automatic Charge Bay routing when low, and clickable robot inspection.
+  - Shared intersection zones (`ZONE-A`, `ZONE-B`) rendered live on the SVG floor (green = free, amber = reserved, red = contention). Compare Mode A contention vs. Mode B deterministic VDA 5050 zone yielding.
+- **Hardware Sensor Stack Toggle:**
+  - Switch between **Photo-Eye Only** (boolean `occupied` — creates Ghost Loads after faults or mission boundaries) and **Photo-Eye + RFID/Barcode** (automatic LPN verification & reconciliation).
+- **Custom Mission Dispatcher & Live Queue:**
+  - Dispatch custom jobs with Origin, Destination, auto-generated LPN/Asset ID, Priority (`NORMAL` / `RUSH`), and Target Robot (`Auto-Assign Nearest Idle` or specific AMR).
+- **Shift KPI Strip + WMS Reconciliation Queue:**
+  - Live KPIs: **Missions Completed**, **Ghost Loads**, **Auto-Reconciled**, **Data Integrity %**, **Avg Handoff (ms)**, and **Fleet Utilization %**.
+  - Interactive **WMS Exception Queue** with one-click **"Handheld Scan & Reconcile"** to resolve Ghost Loads back into the WMS ledger.
+- **Exportable VDA 5050 Incident Report:**
+  - **Export Incident JSON** (downloads KPIs, fleet snapshot, exceptions, and the last 25 VDA 5050 telemetry packets) and **Copy Shift Summary**.
 
 ## Running Locally
 
-Zero build step or dependencies required — open `index.html` directly in any modern browser, or serve with:
+Zero build step or dependencies required — open `index.html` in any modern browser or serve with:
 
 ```bash
 python3 -m http.server 8000
