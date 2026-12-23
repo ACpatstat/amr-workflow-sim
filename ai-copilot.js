@@ -2,12 +2,17 @@
   "use strict";
 
   const VALID_STATIONS = ["PICK-01", "BUF-02", "CONV-PLC", "DROP-04"];
-  const VALID_ROBOTS = ["AMR-07", "AMR-12", "AMR-19"];
+  const VALID_ROBOTS = ["T3L2-07", "T3L2-12", "T3L2-19"];
+
+  function extractRobotId(text) {
+    const m = (text || "").toUpperCase().match(/(?:T3L2|AMR)-(07|12|19)/);
+    return m ? "T3L2-" + m[1] : null;
+  }
 
   function parseCommand(rawText) {
     const text = (rawText || "").trim();
     const lower = text.toLowerCase();
-    if (!lower) return { type: "EMPTY", message: "Enter a fleet command." };
+    if (!lower) return { type: "EMPTY", message: "Enter a Sonic T3L2 fleet command." };
 
     if (/\b(stress\s*test|stress)\b/.test(lower)) {
       return { type: "STRESS_TEST" };
@@ -36,10 +41,10 @@
     if (/\b(demo|walkthrough)\b/.test(lower)) {
       return { type: "START_DEMO" };
     }
-    // Fault commands: fault estop AMR-07 | fault plc | fault wifi AMR-12 | fault abort
+
+    // Fault commands: fault estop T3L2-07 | fault estop AMR-07 | fault plc | fault wifi T3L2-12 | fault abort
     if (/\b(fault|inject|estop|e-stop|plc\s*timeout)\b/.test(lower)) {
-      const robotMatch = text.toUpperCase().match(/AMR-(07|12|19)/);
-      const robotId = robotMatch ? robotMatch[0] : null;
+      const robotId = extractRobotId(text);
       if (/\bplc\b/.test(lower)) return { type: "FAULT", fault: "PLC_TIMEOUT", robotId: robotId };
       if (/\b(wifi|wi-fi|mqtt)\b/.test(lower)) return { type: "FAULT", fault: "WIFI_DROP", robotId: robotId };
       if (/\babort\b/.test(lower)) return { type: "FAULT", fault: "ABORT", robotId: robotId };
@@ -57,15 +62,15 @@
       return { type: "RESET" };
     }
 
-    // Dispatch command: dispatch [rush] [LPN-904] from PICK-01 to DROP-04 [on AMR-07]
+    // Dispatch command: dispatch [rush] [LPN-904] from PICK-01 to DROP-04 [on T3L2-07 | AMR-07]
     if (/\b(dispatch|send|queue|move)\b/.test(lower)) {
       const upper = text.toUpperCase();
       const priority = /\bRUSH\b/.test(upper) ? "RUSH" : "NORMAL";
       const lpnMatch = upper.match(/\b(LPN-[A-Z0-9]+|PALLET-[A-Z0-9]+)\b/);
-      const robotMatch = upper.match(/AMR-(07|12|19)/);
+      const robotId = extractRobotId(upper);
 
       const stationsFound = [];
-      const stnRegex = /\b(PICK-01|BUF-02|CONV-PLC|DROP-04)\b/g;
+      const stnRegex = /\b(PICK-\d+|BUF-\d+|CONV-PLC|DROP-\d+|CHARGE-\d+)\b/g;
       let m;
       while ((m = stnRegex.exec(upper)) !== null) {
         stationsFound.push(m[1]);
@@ -81,13 +86,13 @@
         dest: dest,
         lpn: lpnMatch ? lpnMatch[1] : "",
         priority: priority,
-        targetRobot: robotMatch && VALID_ROBOTS.indexOf(robotMatch[0]) !== -1 ? robotMatch[0] : "AUTO",
+        targetRobot: robotId && VALID_ROBOTS.indexOf(robotId) !== -1 ? robotId : "AUTO",
       };
     }
 
     return {
       type: "UNKNOWN",
-      message: "Unrecognized command. Try: 'dispatch rush LPN-904 from PICK-01 to DROP-04', 'fault plc', 'block aisle', 'reconcile all', or 'stress test'.",
+      message: "Unrecognized command. Try: 'dispatch rush LPN-904 from PICK-01 to DROP-04', 'fault estop T3L2-07', 'fault plc', 'block aisle', 'reconcile all', or 'stress test'.",
     };
   }
 
@@ -105,7 +110,7 @@
         severity: "error",
         text: "CONV-PLC Handshake Timeout active: TRANSFER_ACK / SAFETY_INTERLOCK_OK dropped. " +
           (snapshot.mode === "persistent"
-            ? "Mode B 2PC is holding asset in PENDING_COMMIT safely."
+            ? "Mode B 2PC is holding Sonic T3L2 asset in PENDING_COMMIT safely."
             : "Mode A stateless transfer orphaned load — switch to VDA 5050 + 2PC!"),
       });
       if (!recommendedFix) {
@@ -141,14 +146,14 @@
         text: faulted.map((r) => r.id + " (" + r.fault + ")").join(", ") + " halted in MANUAL mode.",
       });
       if (!recommendedFix) {
-        recommendedFix = { label: "Recover Faulted AMRs", action: "RECOVER_ALL" };
+        recommendedFix = { label: "Recover Faulted Sonic T3L2s", action: "RECOVER_ALL" };
       }
     }
 
     if (snapshot.mode === "stateless" && snapshot.sensor === "photo_eye" && findings.length === 0) {
       findings.push({
         severity: "warn",
-        text: "High drift exposure: Mode A (Stateless) + Photo-Eye Only will drop LPNs on chained handoffs, PLC timeouts, or fault recovery.",
+        text: "High drift exposure: Mode A (Stateless) + Photo-Eye Only will drop Sonic T3L2 LPNs on chained handoffs, PLC timeouts, or fault recovery.",
       });
       recommendedFix = { label: "Harden Fleet: VDA 5050 + RFID", action: "HARDEN_FLEET" };
     }
@@ -163,7 +168,7 @@
     if (findings.length === 0) {
       findings.push({
         severity: "ok",
-        text: "Fleet nominal: Persistent VDA 5050 ledger, A* rerouting, and 2PC PLC interlocks are keeping Data Integrity at " + snapshot.integrityPct + "%.",
+        text: "Sonic T3L2 fleet nominal: Persistent VDA 5050 ledger, A* rerouting, and 2PC PLC interlocks keeping Data Integrity at " + snapshot.integrityPct + "%.",
       });
     }
 
@@ -172,6 +177,8 @@
 
   const api = {
     VALID_STATIONS: VALID_STATIONS,
+    VALID_ROBOTS: VALID_ROBOTS,
+    extractRobotId: extractRobotId,
     parseCommand: parseCommand,
     analyzeFleet: analyzeFleet,
   };

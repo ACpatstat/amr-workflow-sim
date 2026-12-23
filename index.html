@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AMR Fleet &amp; Load-Handoff Simulator v3 — A* Pathfinding, PLC I/O &amp; AI Copilot</title>
-  <meta name="description" content="Interactive multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, Conveyor PLC I/O handshake monitor, AI Fleet Copilot, live SVG telemetry charts, and VDA 5050 load-handoff verification." />
+  <title>Sonic T3L2 AMR Fleet &amp; Load-Handoff Simulator v4 — A*, Layout Editor, Replay &amp; VDA 5050 MQTT</title>
+  <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -23,10 +23,11 @@
         </div>
         <div>
           <div class="brand-row">
-            <h1>AMR Fleet &amp; Load-Handoff Simulator</h1>
-            <span class="ver-badge">v3.0</span>
+            <h1>Sonic T3L2 AMR Fleet Simulator</h1>
+            <span class="ver-badge">v4.0</span>
+            <span class="model-badge">Sonic T3L2</span>
           </div>
-          <p class="subtitle">Multi-AMR SCADA/HMI · A* Rerouting, Conveyor PLC I/O &amp; AI Fleet Copilot</p>
+          <p class="subtitle">Multi-AMR SCADA/HMI · A* Layout Editor, Timeline Replay, PLC I/O &amp; VDA 5050 Broker</p>
         </div>
       </div>
 
@@ -74,6 +75,9 @@
         </div>
         <button id="btn-start-demo" class="btn btn-demo" type="button" title="Run 4-Stage Guided Demo Walkthrough">
           &#9654; Demo Walkthrough
+        </button>
+        <button id="btn-download-factsheet" class="btn btn-secondary" type="button" title="Download Sonic T3L2 VDA 5050 Factsheet JSON">
+          Download Factsheet JSON
         </button>
         <button id="btn-export-json" class="btn btn-secondary" type="button" title="Download VDA 5050 Incident Report JSON">
           Export Incident JSON
@@ -138,7 +142,7 @@
         <!-- FLEET SELECTOR STRIP -->
         <div class="panel fleet-strip-panel">
           <div class="fleet-strip-head">
-            <span class="group-label">ACTIVE FLEET (TAP ROBOT TO INSPECT)</span>
+            <span class="group-label">ACTIVE SONIC T3L2 FLEET (TAP ROBOT TO INSPECT)</span>
             <div class="zone-badges">
               <span id="zone-a-pill" class="zone-pill zone-free">ZONE-A: FREE</span>
               <span id="zone-b-pill" class="zone-pill zone-free">ZONE-B: FREE</span>
@@ -150,21 +154,43 @@
 
         <!-- 2D FACTORY FLOOR HMI -->
         <div class="panel floor-panel">
-          <div class="panel-header">
+          <div class="panel-header floor-header-wrap">
             <div class="panel-title">
               <span class="tag">FLOOR-01</span>
-              Multi-AMR Factory Floor · Click Aisle Nodes to Block/Unblock A*
+              Sonic T3L2 Floor HMI · Click Nodes to Block A*
             </div>
-            <div class="floor-metrics">
-              <span>INSPECTING: <strong class="mono" id="hud-selected">AMR-07</strong></span>
-              <span>BAT: <strong class="mono" id="hud-battery">92%</strong></span>
-              <span>POS: <strong class="mono" id="hud-pos">(11.7, 7.9)</strong></span>
-              <span>ORDER: <strong class="mono" id="hud-mission">IDLE</strong></span>
+            <div class="floor-toolbar-right">
+              <button id="btn-layout-editor" class="btn btn-layout btn-sm" type="button">Layout Editor</button>
+              <div class="floor-metrics">
+                <span>UNIT: <strong class="mono" id="hud-selected">T3L2-07</strong></span>
+                <span>BAT: <strong class="mono" id="hud-battery">92%</strong></span>
+                <span>POS: <strong class="mono" id="hud-pos">(6.9, 5.0)</strong></span>
+                <span>ORDER: <strong class="mono" id="hud-mission">IDLE</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- INTERACTIVE FLOOR LAYOUT EDITOR BAR -->
+          <div id="layout-editor-bar" class="layout-editor-bar" hidden>
+            <div class="layout-editor-info">
+              <span class="tag tag-cyan">LAYOUT EDITOR</span>
+              <span id="layout-editor-hint" class="small-muted">Click any station to move it, then click an open grid node. Or add a new station:</span>
+            </div>
+            <div class="layout-editor-controls">
+              <select id="add-station-type" aria-label="New Station Type">
+                <option value="PICK">PICK</option>
+                <option value="BUFFER">BUFFER</option>
+                <option value="DROP">DROP</option>
+                <option value="CHARGE">CHARGE</option>
+              </select>
+              <button id="btn-add-station" class="btn btn-primary btn-sm" type="button">+ Add Station</button>
+              <button id="btn-save-layout" class="btn btn-success btn-sm" type="button">Save Layout</button>
+              <button id="btn-reset-layout" class="btn btn-ghost btn-sm" type="button">Reset Default Layout</button>
             </div>
           </div>
 
           <div class="floor-canvas-wrap">
-            <svg id="floor-svg" viewBox="0 0 920 460" preserveAspectRatio="xMidYMid meet" role="img" aria-label="2D Factory Floor Grid with 3 AMRs, A* Obstacles, and Traffic Zones">
+            <svg id="floor-svg" viewBox="0 0 920 460" preserveAspectRatio="xMidYMid meet" role="img" aria-label="2D Factory Floor Grid with Sonic T3L2 AMRs, Layout Editor, A* Obstacles, and Traffic Zones">
               <defs>
                 <pattern id="grid-small" width="30" height="30" patternUnits="userSpaceOnUse">
                   <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#182336" stroke-width="1" />
@@ -188,16 +214,16 @@
 
               <!-- Work Zones -->
               <rect x="20" y="20" width="210" height="210" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
-              <text x="32" y="40" class="zone-label">INBOUND · PICK-01</text>
+              <text x="32" y="40" class="zone-label">INBOUND ZONE</text>
 
               <rect x="295" y="20" width="330" height="210" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
-              <text x="307" y="40" class="zone-label">STAGING · BUF-02 &amp; CONV-PLC</text>
+              <text x="307" y="40" class="zone-label">STAGING &amp; PLC INTERLOCK ZONE</text>
 
               <rect x="690" y="20" width="210" height="210" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
-              <text x="702" y="40" class="zone-label">OUTBOUND · DROP-04</text>
+              <text x="702" y="40" class="zone-label">OUTBOUND RECEIPT ZONE</text>
 
               <rect x="20" y="315" width="340" height="128" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
-              <text x="32" y="335" class="zone-label">CHARGE BAY · 48V FAST DOCKS</text>
+              <text x="32" y="335" class="zone-label">SONIC T3L2 · 48V FAST CHARGE BAY</text>
 
               <!-- Guideway / Aisle Loop + Mid Bypass A* Detour Lanes -->
               <path d="M 125 370 L 125 170 L 795 170 L 795 370 L 125 370" fill="none" stroke="#1b2940" stroke-width="22" stroke-linejoin="round" stroke-linecap="round" />
@@ -207,7 +233,7 @@
               <!-- Centerlines -->
               <path d="M 125 370 L 125 170 L 795 170 L 795 370 L 125 370" fill="none" stroke="#2f476b" stroke-width="2" stroke-dasharray="8 8" stroke-linejoin="round" />
               <path d="M 125 270 L 795 270 M 375 170 L 375 370 M 460 170 L 460 370 M 545 170 L 545 270" fill="none" stroke="#263b5c" stroke-width="1.6" stroke-dasharray="6 6" />
-              <text x="670" y="256" class="bypass-label">A* MID-BYPASS AISLE</text>
+              <text x="665" y="256" class="bypass-label">A* MID-BYPASS AISLE</text>
 
               <!-- TRAFFIC INTERSECTION ZONES -->
               <g id="svg-zone-a" transform="translate(262, 170)">
@@ -222,72 +248,55 @@
                 <text x="0" y="24" text-anchor="middle" class="tz-sub" id="zone-b-sub">FREE</text>
               </g>
 
-              <!-- STATIONS -->
-              <g id="stn-pick" class="station" transform="translate(125, 102)">
-                <rect x="-56" y="-34" width="112" height="68" rx="8" class="station-box" />
-                <text x="0" y="-13" text-anchor="middle" class="station-code">PICK-01</text>
-                <text x="0" y="4" text-anchor="middle" class="station-name">Pick Station</text>
-                <text id="stn-pick-sub" x="0" y="21" text-anchor="middle" class="station-sub">STAGED READY</text>
-              </g>
-
-              <g id="stn-buffer" class="station" transform="translate(375, 102)">
-                <rect x="-56" y="-34" width="112" height="68" rx="8" class="station-box" />
-                <text x="0" y="-13" text-anchor="middle" class="station-code">BUF-02</text>
-                <text x="0" y="4" text-anchor="middle" class="station-name">Buffer Rack</text>
-                <text id="stn-buffer-sub" x="0" y="21" text-anchor="middle" class="station-sub">HANDOFF HUB</text>
-              </g>
-
-              <g id="stn-conveyor" class="station" transform="translate(545, 102)">
-                <rect x="-56" y="-34" width="112" height="68" rx="8" class="station-box" />
-                <text x="0" y="-13" text-anchor="middle" class="station-code">CONV-PLC</text>
-                <text x="0" y="4" text-anchor="middle" class="station-name">Conveyor PLC</text>
-                <text id="stn-conveyor-sub" x="0" y="21" text-anchor="middle" class="station-sub">INTERLOCK OK</text>
-              </g>
-
-              <g id="stn-drop" class="station" transform="translate(795, 102)">
-                <rect x="-56" y="-34" width="112" height="68" rx="8" class="station-box" />
-                <text x="0" y="-13" text-anchor="middle" class="station-code">DROP-04</text>
-                <text x="0" y="4" text-anchor="middle" class="station-name">Drop Station</text>
-                <text id="stn-drop-sub" x="0" y="21" text-anchor="middle" class="station-sub">WMS RECEIPT</text>
-              </g>
-
-              <!-- Charge Docks (3 Bays aligned to pathfinding NODES: 125, 215, 305) -->
-              <g id="stn-charge" class="station" transform="translate(215, 405)">
-                <rect x="-135" y="-24" width="270" height="48" rx="8" class="station-box" />
-                <text x="-90" y="-5" text-anchor="middle" class="station-code">BAY-1</text>
-                <text x="-90" y="12" text-anchor="middle" class="station-sub">AMR-07</text>
-                <text x="0" y="-5" text-anchor="middle" class="station-code">BAY-2</text>
-                <text x="0" y="12" text-anchor="middle" class="station-sub">AMR-12</text>
-                <text x="90" y="-5" text-anchor="middle" class="station-code">BAY-3</text>
-                <text x="90" y="12" text-anchor="middle" class="station-sub">AMR-19</text>
-              </g>
-
               <!-- MQTT Broker Banner -->
               <g transform="translate(635, 322)">
                 <rect x="-125" y="-20" width="250" height="40" rx="6" fill="#0f1726" stroke="#22314c" />
-                <text x="0" y="-3" text-anchor="middle" class="zone-label" id="floor-banner-title">VDA 5050 MQTT + A* ROUTER</text>
-                <text x="0" y="12" text-anchor="middle" class="station-sub" id="floor-banner-sub">3 AMRS ONLINE · 11ms RTT</text>
+                <text x="0" y="-3" text-anchor="middle" class="zone-label" id="floor-banner-title">VDA 5050 MQTT · SONIC T3L2</text>
+                <text x="0" y="12" text-anchor="middle" class="station-sub" id="floor-banner-sub">3 T3L2 UNITS · 0 OBSTACLES</text>
               </g>
+
+              <!-- Dynamic Stations Layer (Interactive in Layout Editor) -->
+              <g id="stations-layer"></g>
 
               <!-- Planned A* Path Polylines per Active AMR -->
               <g id="astar-paths-layer"></g>
 
-              <!-- Clickable Floor Obstacle Nodes Layer -->
+              <!-- Clickable Floor Obstacle / Layout Grid Nodes Layer -->
               <g id="obstacle-nodes-layer"></g>
 
               <!-- Dynamic Route Line for Selected AMR -->
               <path id="selected-route-path" d="" fill="none" stroke="#22d3ee" stroke-width="3" stroke-dasharray="6 4" opacity="0.85" />
 
-              <!-- AMR LAYER -->
+              <!-- SONIC T3L2 AMR LAYER -->
               <g id="amr-layer"></g>
             </svg>
           </div>
 
+          <!-- SHIFT TIMELINE SCRUBBER & INCIDENT REPLAY BAR -->
+          <div id="timeline-panel" class="timeline-bar" aria-label="Shift Timeline Scrubber and Incident Replay">
+            <div class="timeline-top">
+              <div class="timeline-title-group">
+                <span class="tag tag-cyan">TIMELINE REPLAY</span>
+                <span id="timeline-mode-badge" class="timeline-live-badge is-live">&#9679; LIVE</span>
+                <span id="timeline-label" class="mono small-muted">Capturing live shift telemetry...</span>
+              </div>
+              <div class="timeline-btns">
+                <button id="btn-timeline-prev" class="btn btn-ghost btn-sm" type="button">&#9664; Prev Incident</button>
+                <button id="btn-timeline-next" class="btn btn-ghost btn-sm" type="button">Next Incident &#9654;</button>
+                <button id="btn-timeline-live" class="btn btn-success btn-sm" type="button" hidden>&#8617; Return to Live</button>
+              </div>
+            </div>
+            <div class="timeline-track-wrap">
+              <div id="timeline-ticks" class="timeline-ticks" aria-hidden="true"></div>
+              <input id="timeline-scrubber" type="range" min="0" max="0" value="0" aria-label="Scrub Shift Timeline History" />
+            </div>
+          </div>
+
           <!-- 3-WAY SOURCE OF TRUTH SYNC BAR -->
-          <div class="sync-grid" aria-label="Three-Way State Synchronization for Selected AMR">
+          <div class="sync-grid" aria-label="Three-Way State Synchronization for Selected Sonic T3L2">
             <div class="sync-card" id="card-physical">
               <div class="sync-head">
-                <span>1. PHYSICAL DECK (<span id="lbl-phys-amr">AMR-07</span>)</span>
+                <span>1. PHYSICAL DECK (<span id="lbl-phys-amr">T3L2-07</span>)</span>
                 <span class="sync-chip chip-neutral" id="chip-physical">CLEAR</span>
               </div>
               <div class="sync-value mono" id="val-physical">No physical load</div>
@@ -348,14 +357,14 @@
 
           <div class="controls-row controls-row-divider">
             <div class="control-group fault-group">
-              <span class="group-label">FAULT INJECTION (<span id="fault-target-label">AMR-07</span>)</span>
+              <span class="group-label">FAULT INJECTION (<span id="fault-target-label">T3L2-07</span>)</span>
               <div class="btn-row">
                 <button id="btn-fault-estop" class="btn btn-danger" type="button">E-Stop</button>
                 <button id="btn-fault-wifi" class="btn btn-warn" type="button">Wi-Fi Drop</button>
                 <button id="btn-fault-abort" class="btn btn-danger" type="button">Mission Abort</button>
                 <button id="btn-fault-plc" class="btn btn-danger" type="button">PLC Handshake Timeout</button>
                 <button id="btn-drain-bat" class="btn btn-warn" type="button">Low Battery</button>
-                <button id="btn-recover" class="btn btn-success" type="button" disabled>Recover AMR</button>
+                <button id="btn-recover" class="btn btn-success" type="button" disabled>Recover T3L2</button>
               </div>
             </div>
           </div>
@@ -400,7 +409,7 @@
                 <span class="led-lamp"></span>
                 <div>
                   <strong class="mono">TRANSFER_REQ</strong>
-                  <small>AMR roller command</small>
+                  <small>T3L2 roller command</small>
                 </div>
               </div>
               <div class="plc-led-item" id="led-transfer-ack">
@@ -418,7 +427,7 @@
                 </div>
               </div>
             </div>
-            <div id="plc-detail-text" class="plc-detail mono">CONV-PLC idle · Ready for AMR roller transfer handshake.</div>
+            <div id="plc-detail-text" class="plc-detail mono">CONV-PLC idle · Ready for Sonic T3L2 roller transfer handshake.</div>
           </div>
         </div>
 
@@ -434,21 +443,11 @@
           <form id="dispatch-form" class="dispatch-form">
             <label class="field">
               <span>Origin</span>
-              <select id="disp-origin">
-                <option value="PICK-01" selected>PICK-01 (Pick Station)</option>
-                <option value="BUF-02">BUF-02 (Buffer Rack)</option>
-                <option value="CONV-PLC">CONV-PLC (Conveyor)</option>
-                <option value="DROP-04">DROP-04 (Drop Station)</option>
-              </select>
+              <select id="disp-origin"></select>
             </label>
             <label class="field">
               <span>Destination</span>
-              <select id="disp-dest">
-                <option value="PICK-01">PICK-01 (Pick Station)</option>
-                <option value="BUF-02">BUF-02 (Buffer Rack)</option>
-                <option value="CONV-PLC">CONV-PLC (Conveyor)</option>
-                <option value="DROP-04" selected>DROP-04 (Drop Station)</option>
-              </select>
+              <select id="disp-dest"></select>
             </label>
             <label class="field">
               <span>LPN / Asset ID</span>
@@ -465,12 +464,12 @@
               </select>
             </label>
             <label class="field">
-              <span>Target Robot</span>
+              <span>Target Sonic T3L2</span>
               <select id="disp-robot">
                 <option value="AUTO" selected>Auto-Assign Nearest Idle</option>
-                <option value="AMR-07">AMR-07</option>
-                <option value="AMR-12">AMR-12</option>
-                <option value="AMR-19">AMR-19</option>
+                <option value="T3L2-07">T3L2-07 (Sonic T3L2)</option>
+                <option value="T3L2-12">T3L2-12 (Sonic T3L2)</option>
+                <option value="T3L2-19">T3L2-19 (Sonic T3L2)</option>
               </select>
             </label>
             <div class="field field-submit">
@@ -482,7 +481,7 @@
           <div class="mission-queue-wrap">
             <div class="queue-header">
               <span>LIVE MISSION QUEUE</span>
-              <span class="small-muted">Chained jobs auto-route via BUF-02 when crossing zones</span>
+              <span class="small-muted">Chained jobs auto-route via BUF-02 · Custom stations supported</span>
             </div>
             <div id="mission-queue-list" class="mission-queue-list"></div>
           </div>
@@ -511,7 +510,7 @@
                 id="copilot-input"
                 type="text"
                 class="mono"
-                placeholder="Command fleet: e.g. dispatch rush LPN-904 from PICK-01 to DROP-04"
+                placeholder="Command Sonic T3L2 fleet: e.g. fault estop T3L2-07"
                 autocomplete="off"
                 aria-label="AI Fleet Copilot Natural Language Command"
               />
@@ -521,13 +520,48 @@
 
             <div class="copilot-chips" aria-label="Example Fleet Commands">
               <button type="button" class="copilot-chip" data-cmd="dispatch rush LPN-904 from PICK-01 to DROP-04">dispatch rush LPN-904 from PICK-01 to DROP-04</button>
-              <button type="button" class="copilot-chip" data-cmd="fault estop AMR-07">fault estop AMR-07</button>
+              <button type="button" class="copilot-chip" data-cmd="fault estop T3L2-07">fault estop T3L2-07</button>
               <button type="button" class="copilot-chip" data-cmd="fault plc">fault plc</button>
               <button type="button" class="copilot-chip" data-cmd="block aisle">block aisle</button>
               <button type="button" class="copilot-chip" data-cmd="reconcile all">reconcile all</button>
               <button type="button" class="copilot-chip" data-cmd="switch to vda5050">switch to vda5050</button>
               <button type="button" class="copilot-chip" data-cmd="stress test">stress test</button>
             </div>
+          </div>
+        </div>
+
+        <!-- VDA 5050 MQTT / WEBSOCKET BROKER BRIDGE PANEL -->
+        <div id="broker-panel" class="panel broker-panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="tag tag-cyan">MQTT v2.0</span>
+              VDA 5050 Broker Bridge
+            </div>
+            <div class="broker-head-right">
+              <span id="broker-rate" class="mono small-muted">0.0 msg/s</span>
+              <span id="broker-status-pill" class="sync-chip chip-ok">LOCAL BROKER</span>
+            </div>
+          </div>
+          <div class="broker-body">
+            <div class="broker-topics-preview mono">
+              <span>uagv/v2/Sonic/T3L2-07/order</span>
+              <span>uagv/v2/Sonic/T3L2-07/state</span>
+              <span>uagv/v2/Sonic/T3L2-07/factsheet</span>
+              <span>uagv/v2/Sonic/T3L2-07/connection</span>
+            </div>
+            <form id="ws-bridge-form" class="ws-bridge-form">
+              <input id="ws-broker-url" type="url" class="mono" placeholder="Optional live WS bridge: wss://broker.local:8084/mqtt" aria-label="Live WebSocket Broker URL" />
+              <button id="btn-ws-connect" class="btn btn-secondary btn-sm" type="submit">Connect</button>
+            </form>
+            <div id="ws-status-detail" class="small-muted mono">Local Simulated Broker active · Zero external deps</div>
+            <div class="broker-filter-row">
+              <button class="broker-filter-btn active" data-bfilter="all" type="button">All</button>
+              <button class="broker-filter-btn" data-bfilter="state" type="button">state</button>
+              <button class="broker-filter-btn" data-bfilter="order" type="button">order</button>
+              <button class="broker-filter-btn" data-bfilter="factsheet" type="button">factsheet</button>
+              <button class="broker-filter-btn" data-bfilter="connection" type="button">connection</button>
+            </div>
+            <div id="broker-stream" class="broker-stream mono"></div>
           </div>
         </div>
 
@@ -572,10 +606,13 @@
           </div>
         </div>
 
-        <!-- LIVE VDA 5050 JSON PACKET -->
+        <!-- LIVE VDA 5050 JSON PACKET + SONIC T3L2 FACTSHEET VIEWER -->
         <div class="panel json-panel">
           <div class="panel-header">
-            <div class="panel-title">VDA 5050 State Packet (<span id="json-amr-label">AMR-07</span>)</div>
+            <div class="json-tabs" role="tablist">
+              <button id="tab-vda-state" class="json-tab active" type="button" role="tab" aria-selected="true">VDA State (<span id="json-amr-label">T3L2-07</span>)</button>
+              <button id="tab-vda-factsheet" class="json-tab" type="button" role="tab" aria-selected="false">Sonic T3L2 Factsheet</button>
+            </div>
             <span class="mono small-muted" id="packet-seq">seq #1</span>
           </div>
           <pre id="vda-json" class="code-box mono"></pre>
@@ -606,7 +643,7 @@
   <aside id="notes-drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
     <div class="drawer-header">
       <div>
-        <span class="tag">ARCHITECTURE BRIEF · v3</span>
+        <span class="tag">ARCHITECTURE BRIEF · v4 · SONIC T3L2</span>
         <h2 id="drawer-title">Why AMRs Lose Load State (And How to Fix It)</h2>
       </div>
       <button id="btn-close-notes" class="btn btn-ghost" type="button" aria-label="Close Engineering Notes">&times;</button>
@@ -614,7 +651,7 @@
 
     <div class="drawer-body">
       <p class="lead">
-        In production warehouses and factories, Autonomous Mobile Robots rarely drop a physical pallet &mdash; they drop the <strong>digital binding</strong> between the robot and the Asset/LPN ID. Version 3 adds dynamic A* obstacle rerouting, a 24V/PROFINET Conveyor PLC I/O handshake monitor with 2PC timeouts, an AI Fleet Copilot, and live telemetry charts.
+        In production warehouses and factories, Autonomous Mobile Robots rarely drop a physical pallet &mdash; they drop the <strong>digital binding</strong> between the robot and the Asset/LPN ID. Version 4 upgrades the fleet to <strong>Sonic T3L2</strong> units (<code>T3L2-07</code>, <code>T3L2-12</code>, <code>T3L2-19</code>) with a VDA 5050 v2.0.0 factsheet (using clearly labeled simulated default kinematics), a live <strong>Floor Layout Editor</strong>, <strong>Shift Timeline Incident Replay</strong>, and a <strong>VDA 5050 MQTT / WebSocket Broker Bridge</strong>.
       </p>
 
       <h3>The 6 Architectural Root Causes</h3>
@@ -639,7 +676,7 @@
         <div class="note-num">03</div>
         <div>
           <h4>Presence-Only Sensing (Boolean &ne; Identity)</h4>
-          <p>A photo-eye only reports <code>occupied: true/false</code>. Pairing it with <strong>RFID/Barcode auto-verification</strong> lets the AMR re-bind the physical LPN against the WMS ledger on pick, handoff, and fault recovery.</p>
+          <p>A photo-eye only reports <code>occupied: true/false</code>. Pairing it with <strong>RFID/Barcode auto-verification</strong> lets the Sonic T3L2 re-bind the physical LPN against the WMS ledger on pick, handoff, and fault recovery.</p>
         </div>
       </div>
 
@@ -647,7 +684,7 @@
         <div class="note-num">04</div>
         <div>
           <h4>Traffic Zone Contention &amp; Dynamic A* Obstacles</h4>
-          <p>Without deterministic VDA 5050 zone reservations and dynamic A* detouring around forklift blockages, AMRs deadlock or emit <code>PATH_BLOCKED</code> errors across main aisles.</p>
+          <p>Without deterministic VDA 5050 zone reservations and dynamic A* detouring around forklift blockages or relocated stations, AMRs deadlock or emit <code>PATH_BLOCKED</code> errors across main aisles.</p>
         </div>
       </div>
 
@@ -662,8 +699,8 @@
       <div class="note-card">
         <div class="note-num">06</div>
         <div>
-          <h4>Async WMS &harr; Fleet Split-Brain</h4>
-          <p>Without atomic handoff ACKs (<code>pick_confirmed</code>, <code>in_transit</code>, <code>drop_confirmed</code>) and an exception reconciliation queue, ghost pallets pile up until manual cycle counts.</p>
+          <h4>Observability: Timeline Replay &amp; VDA 5050 MQTT Topics</h4>
+          <p>Streaming <code>uagv/v2/Sonic/T3L2-XX/state</code>, <code>order</code>, <code>factsheet</code>, and <code>connection</code> topics alongside shift snapshot replay lets controls engineers pinpoint the exact millisecond a Ghost Load or PLC timeout occurred.</p>
         </div>
       </div>
 
@@ -679,6 +716,8 @@
   <script src="pathfinding.js"></script>
   <script src="charts.js"></script>
   <script src="ai-copilot.js"></script>
+  <script src="timeline.js"></script>
+  <script src="broker.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

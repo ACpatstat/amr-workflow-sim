@@ -1,32 +1,34 @@
-# AMR Fleet & Load-Handoff Workflow Simulator (v3)
+# Sonic T3L2 AMR Fleet & Load-Handoff Workflow Simulator (v4)
 
 **Live Demo:** https://acpatstat.github.io/amr-workflow-sim/
 
-An interactive, zero-dependency dark-mode **multi-AMR SCADA/HMI simulator** demonstrating why Autonomous Mobile Robots lose asset/load state across factory workflows — and how **Persistent Vehicle Asset-Ledgers, VDA 5050 Zone Reservations, Dynamic A* Rerouting, Two-Phase Commit (2PC) Conveyor PLC Interlocks, and RFID/Barcode Auto-Verification** solve it.
+An interactive, zero-dependency dark-mode **Sonic T3L2 multi-AMR SCADA/HMI simulator** demonstrating why Autonomous Mobile Robots lose asset/load state across factory workflows — and how **Persistent Vehicle Asset-Ledgers, VDA 5050 Zone Reservations, Dynamic A* Rerouting, Two-Phase Commit (2PC) Conveyor PLC Interlocks, and RFID/Barcode Auto-Verification** solve it.
 
-## What's New in v3
+## What's New in v4
 
-- **Dynamic A* Pathfinding & Clickable Floor Obstacles (`pathfinding.js`):**
-  - 18-node connected 3-row factory aisle graph with a dedicated mid-bypass detour lane.
-  - Planned A* path polylines rendered per active AMR; click any aisle node on the SVG floor or use **Drop Forklift Blockage** / **Clear Obstacles** to watch live detouring and `PATH_BLOCKED` VDA 5050 telemetry errors.
-- **Conveyor PLC I/O Handshake Monitor (`CONV-PLC`) + PLC Timeout Fault:**
-  - Six illuminated 24V/PROFINET discrete I/O LEDs (`AMR_IN_POSITION`, `LOAD_PRESENT_DECK`, `CONV_READY_TO_RCV`, `TRANSFER_REQ`, `TRANSFER_ACK`, `SAFETY_INTERLOCK_OK`) animated during `CONV-PLC` roller handoffs.
-  - **PLC Handshake Timeout** fault compares Mode A (orphaned Ghost Load) against Mode B atomic 2PC `PENDING_COMMIT` hold until interlock recovery.
-- **AI Fleet Copilot & Natural-Language Command Bar (`ai-copilot.js`):**
-  - Real-time shift root-cause diagnostics with 1-click **Apply Recommended Fix**.
-  - Natural-language command bar with clickable chips (`dispatch rush LPN-904 from PICK-01 to DROP-04`, `fault estop AMR-07`, `fault plc`, `block aisle`, `reconcile all`, `switch to vda5050`, `stress test`).
-- **Live SVG Telemetry Charts (`charts.js`):**
-  - Real-time **Data Integrity %** chart (with `M-A` / `M-B` mode-switch markers) and **Completed Missions vs. Ghost Loads** chart.
-- **Playback Speed Controls, +6 Stress Test & 4-Stage Guided Demo Walkthrough:**
-  - `Pause / Resume`, speed buttons (`0.5x`, `1x`, `2x`, `4x`), `+6 Stress Test`, and a 1-click 4-stage interactive **Demo Walkthrough** (`Next Step`, `Auto-Play`, `Exit`).
+- **Sonic T3L2 AMR Fleet Upgrade (`T3L2-07`, `T3L2-12`, `T3L2-19`):**
+  - Top-down contoured **Sonic T3L2** industrial lift-deck AMR chassis with dual front/rear LiDAR safety scan arcs, load-lock deck indicators, RGB status lightbars, and `T3L2` stencil.
+  - Interactive **VDA 5050 v2.0.0 Factsheet** viewer & **Download Factsheet JSON** button (`manufacturer: "Sonic"`, `seriesName: "T3L2"`, clearly labeled simulated default kinematics since no public datasheet exists).
+  - AI Fleet Copilot accepts both `T3L2-07` and legacy `AMR-07` aliases.
+- **Interactive Floor Layout Editor (`pathfinding.js`):**
+  - Toggle **Layout Editor** on the floor toolbar to relocate any station live across the 18-node A* grid or click **+ Add Station** (`PICK`, `BUFFER`, `DROP`, `CHARGE`).
+  - Newly placed stations immediately populate the Mission Dispatcher dropdowns and recompute active A* routes; persist or reset layouts via `localStorage`.
+- **Shift Timeline Scrubber & Incident Replay (`timeline.js`):**
+  - Automatically captures up to 150 shift snapshots on key events (Ghost Loads, PLC Timeouts, Forklift Blockages, Mode/Sensor switches, Reconciliations, Completed Missions) plus periodic ticks.
+  - Scrub the timeline bar or jump with **Prev / Next Incident** to replay historical floor states, 3-way Physical/Fleet/WMS sync cards, PLC LEDs, and VDA 5050 packets, then click **Return to Live**.
+- **VDA 5050 MQTT / WebSocket Broker Bridge (`broker.js`):**
+  - Streams live VDA 5050 v2.0.0 topics (`uagv/v2/Sonic/T3L2-07/order`, `state`, `factsheet`, `connection`) with QoS/retain pills, `msg/s` rate, and topic filtering.
+  - Includes an optional **Live WebSocket Bridge (`wss://...`)** input with graceful error handling.
 
 ## Architecture & Modules
 
-- `index.html` / `styles.css` — Responsive industrial dark-mode SCADA/HMI layout (desktop + mobile)
-- `pathfinding.js` — 18-node A* shortest-path router with dynamic obstacle avoidance
+- `index.html` / `styles.css` — Responsive industrial dark-mode SCADA/HMI layout (desktop + iPhone)
+- `pathfinding.js` — 18-node A* shortest-path router with dynamic obstacle avoidance & live station layout manager
+- `timeline.js` — Shift snapshot ring buffer & incident replay engine
+- `broker.js` — VDA 5050 v2.0.0 MQTT topic simulator, Sonic T3L2 factsheet generator & optional WebSocket bridge
 - `ai-copilot.js` — Client-side shift diagnostic engine & natural-language fleet command parser
 - `charts.js` — Zero-dependency live SVG telemetry charts
-- `app.js` — Multi-AMR simulation loop, VDA 5050 packet generator, zone locks, PLC handshake state machine, and WMS reconciliation queue
+- `app.js` — Multi-AMR simulation loop, zone locks, Conveyor PLC handshake state machine & WMS reconciliation queue
 
 ## Running Locally
 

@@ -4,16 +4,10 @@
   const PF = window.AMRPathfinding;
   const CHARTS = window.AMRCharts;
   const COPILOT = window.AMRCopilot;
+  const TL = window.AMRTimeline;
+  const BROKER = window.AMRBroker;
 
-  const STATIONS = {
-    "PICK-01":  { x: 125, y: 170, label: "Pick Station" },
-    "BUF-02":   { x: 375, y: 170, label: "Buffer Rack" },
-    "CONV-PLC": { x: 545, y: 170, label: "Conveyor PLC" },
-    "DROP-04":  { x: 795, y: 170, label: "Drop Station" },
-    "BAY-1":    { x: 125, y: 370, label: "Charge Bay 1" },
-    "BAY-2":    { x: 215, y: 370, label: "Charge Bay 2" },
-    "BAY-3":    { x: 305, y: 370, label: "Charge Bay 3" },
-  };
+  const LAYOUT_STORAGE_KEY = "sonic_t3l2_amr_layout_v4";
 
   const ZONES = {
     "ZONE-A": { x: 262, y: 170, halfW: 44, halfH: 34, owner: null, contender: null },
@@ -21,29 +15,29 @@
   };
 
   const AMR_CONFIGS = [
-    { id: "AMR-07", color: "#22d3ee", dock: "BAY-1", battery: 92 },
-    { id: "AMR-12", color: "#a78bfa", dock: "BAY-2", battery: 78 },
-    { id: "AMR-19", color: "#fb923c", dock: "BAY-3", battery: 64 },
+    { id: "T3L2-07", color: "#22d3ee", dock: "BAY-1", battery: 92 },
+    { id: "T3L2-12", color: "#a78bfa", dock: "BAY-2", battery: 78 },
+    { id: "T3L2-19", color: "#fb923c", dock: "BAY-3", battery: 64 },
   ];
 
   const FORKLIFT_DROP_ORDER = ["N_ZA", "N_MIDN", "N_ZB", "N_MM", "N_BM", "N_CM", "N_WM", "N_EM"];
 
   const DEMO_STEPS = [
     {
-      title: "Stage 1: Stateless Drift & Ghost Loads",
-      desc: "Running Mode A (Stateless) + Photo-Eye Only with a 3-job wave. Watch BUF-02 mission boundaries wipe loadId -> NULL while physical pallets stay on deck.",
+      title: "Stage 1: Stateless Drift & Ghost Loads (Sonic T3L2)",
+      desc: "Running Mode A (Stateless) + Photo-Eye Only with a 3-job wave. Watch BUF-02 mission boundaries wipe loadId -> NULL while physical pallets stay on the Sonic T3L2 lift deck.",
     },
     {
       title: "Stage 2: Dynamic A* Forklift Blockage & Detour",
-      desc: "Dropping a forklift blockage on ZONE-A (N_ZA). Active AMRs immediately recompute A* routes through the mid-bypass aisle (y=270).",
+      desc: "Dropping a forklift blockage on ZONE-A (N_ZA). Active Sonic T3L2 units immediately recompute A* routes through the mid-bypass aisle (y=270).",
     },
     {
       title: "Stage 3: Conveyor PLC Handshake Timeout",
-      desc: "Injecting a CONV-PLC Handshake Timeout: TRANSFER_ACK and SAFETY_INTERLOCK_OK drop. Notice Mode A orphans the LPN while Mode B holds atomic 2PC PENDING_COMMIT.",
+      desc: "Injecting a CONV-PLC Handshake Timeout on T3L2-12: TRANSFER_ACK and SAFETY_INTERLOCK_OK drop. Mode A orphans the LPN while Mode B holds atomic 2PC PENDING_COMMIT.",
     },
     {
-      title: "Stage 4: VDA 5050 + RFID Self-Healing Fleet",
-      desc: "Switching to Mode B (Persistent Ledger) + RFID/Barcode, restoring PLC interlocks, clearing obstacles, and reconciling all WMS exceptions.",
+      title: "Stage 4: VDA 5050 + RFID Self-Healing & Timeline Replay",
+      desc: "Switching to Mode B (Persistent Ledger) + RFID/Barcode, restoring PLC interlocks, clearing obstacles, and reconciling all WMS exceptions. Try scrubbing the Timeline bar below!",
     },
   ];
 
@@ -52,7 +46,9 @@
     sensor: "photo_eye",
     playing: false,
     speed: 1.0,
-    selectedAmrId: "AMR-07",
+    selectedAmrId: "T3L2-07",
+    jsonView: "state", // state | factsheet
+    brokerFilter: "all",
     seq: 1,
     lpnCounter: 4822,
     missionCounter: 101,
@@ -63,6 +59,12 @@
     exceptions: [],
     packetHistory: [],
     blockedNodes: new Set(),
+    layoutEditor: {
+      active: false,
+      mode: "MOVE", // MOVE | ADD
+      selectedStationId: null,
+    },
+    replayIndex: null, // null = LIVE, number = index in TL.getAll()
     plc: {
       amrInPosition: false,
       loadPresentDeck: false,
@@ -75,7 +77,7 @@
       pendingCommitLpn: null,
       phase: "IDLE",
       phaseTimer: 0,
-      detail: "CONV-PLC idle · Ready for AMR roller transfer handshake.",
+      detail: "CONV-PLC idle · Ready for Sonic T3L2 roller transfer handshake.",
     },
     charts: {
       integrity: [100],
@@ -83,6 +85,8 @@
       ghosts: [0],
       modeSwitches: [],
       sampleAccum: 0,
+      timelineAccum: 0,
+      brokerAccum: 0,
     },
     demo: {
       active: false,
@@ -102,10 +106,16 @@
     robots: [],
   };
 
+  function getStationsMap() {
+    return PF ? PF.getStations() : {};
+  }
+
   function createRobot(cfg) {
-    const dockPos = STATIONS[cfg.dock];
+    const stations = getStationsMap();
+    const dockPos = stations[cfg.dock] || { x: 125, y: 370 };
     return {
       id: cfg.id,
+      model: "Sonic T3L2",
       color: cfg.color,
       dock: cfg.dock,
       x: dockPos.x,
@@ -142,6 +152,7 @@
     statusText: document.getElementById("global-status-text"),
 
     btnStartDemo: document.getElementById("btn-start-demo"),
+    btnDownloadFactsheet: document.getElementById("btn-download-factsheet"),
     demoBanner: document.getElementById("demo-banner"),
     demoStepBadge: document.getElementById("demo-step-badge"),
     demoStepTitle: document.getElementById("demo-step-title"),
@@ -166,16 +177,32 @@
     zoneBBox: document.getElementById("zone-b-box"),
     zoneBSub: document.getElementById("zone-b-sub"),
 
+    btnLayoutEditor: document.getElementById("btn-layout-editor"),
+    layoutEditorBar: document.getElementById("layout-editor-bar"),
+    layoutEditorHint: document.getElementById("layout-editor-hint"),
+    addStationType: document.getElementById("add-station-type"),
+    btnAddStation: document.getElementById("btn-add-station"),
+    btnSaveLayout: document.getElementById("btn-save-layout"),
+    btnResetLayout: document.getElementById("btn-reset-layout"),
+
     hudSelected: document.getElementById("hud-selected"),
     hudBattery: document.getElementById("hud-battery"),
     hudPos: document.getElementById("hud-pos"),
     hudMission: document.getElementById("hud-mission"),
     floorBannerSub: document.getElementById("floor-banner-sub"),
+    stationsLayer: document.getElementById("stations-layer"),
     astarPathsLayer: document.getElementById("astar-paths-layer"),
     obstacleNodesLayer: document.getElementById("obstacle-nodes-layer"),
     selectedRoutePath: document.getElementById("selected-route-path"),
     amrLayer: document.getElementById("amr-layer"),
-    stnConveyorSub: document.getElementById("stn-conveyor-sub"),
+
+    timelineModeBadge: document.getElementById("timeline-mode-badge"),
+    timelineLabel: document.getElementById("timeline-label"),
+    btnTimelinePrev: document.getElementById("btn-timeline-prev"),
+    btnTimelineNext: document.getElementById("btn-timeline-next"),
+    btnTimelineLive: document.getElementById("btn-timeline-live"),
+    timelineTicks: document.getElementById("timeline-ticks"),
+    timelineScrubber: document.getElementById("timeline-scrubber"),
 
     lblPhysAmr: document.getElementById("lbl-phys-amr"),
     cardPhysical: document.getElementById("card-physical"),
@@ -235,12 +262,22 @@
     copilotInput: document.getElementById("copilot-input"),
     copilotFeedback: document.getElementById("copilot-feedback"),
 
+    brokerRate: document.getElementById("broker-rate"),
+    brokerStatusPill: document.getElementById("broker-status-pill"),
+    wsBridgeForm: document.getElementById("ws-bridge-form"),
+    wsBrokerUrl: document.getElementById("ws-broker-url"),
+    btnWsConnect: document.getElementById("btn-ws-connect"),
+    wsStatusDetail: document.getElementById("ws-status-detail"),
+    brokerStream: document.getElementById("broker-stream"),
+
     chartIntegrity: document.getElementById("chart-integrity"),
     chartThroughput: document.getElementById("chart-throughput"),
     chartIntegrityVal: document.getElementById("chart-integrity-val"),
 
     reconCount: document.getElementById("recon-count"),
     reconList: document.getElementById("recon-list"),
+    tabVdaState: document.getElementById("tab-vda-state"),
+    tabVdaFactsheet: document.getElementById("tab-vda-factsheet"),
     jsonAmrLabel: document.getElementById("json-amr-label"),
     packetSeq: document.getElementById("packet-seq"),
     vdaJson: document.getElementById("vda-json"),
@@ -319,7 +356,98 @@
     );
   }
 
-  function buildVdaPacket(robot) {
+  // === TIMELINE SNAPSHOT CAPTURE & REPLAY ===
+  function captureTimelineEvent(eventType, severity, label) {
+    if (!TL || sim.replayIndex !== null) return;
+    TL.capture(
+      {
+        mode: sim.mode,
+        sensor: sim.sensor,
+        blockedNodes: sim.blockedNodes,
+        plc: sim.plc,
+        zones: ZONES,
+        kpis: sim.kpis,
+        integrityPct: getIntegrityPct(),
+        robots: sim.robots,
+        exceptions: sim.exceptions,
+      },
+      { time: nowStamp(), eventType: eventType, severity: severity, label: label }
+    );
+    renderTimelineBar();
+  }
+
+  function renderTimelineBar() {
+    if (!TL) return;
+    const all = TL.getAll();
+    const maxIdx = Math.max(0, all.length - 1);
+    el.timelineScrubber.max = String(maxIdx);
+
+    const isReplaying = sim.replayIndex !== null && all[sim.replayIndex];
+    if (isReplaying) {
+      el.timelineScrubber.value = String(sim.replayIndex);
+      const snap = all[sim.replayIndex];
+      el.timelineModeBadge.className = "timeline-live-badge is-replay";
+      el.timelineModeBadge.textContent = "REPLAY #" + snap.seq;
+      el.timelineLabel.textContent = "[" + snap.time + "] " + snap.label + " (Integrity: " + snap.kpis.integrityPct + "%)";
+      el.btnTimelineLive.hidden = false;
+    } else {
+      el.timelineScrubber.value = String(maxIdx);
+      el.timelineModeBadge.className = "timeline-live-badge is-live";
+      el.timelineModeBadge.innerHTML = "&#9679; LIVE";
+      const last = all[maxIdx];
+      el.timelineLabel.textContent = last
+        ? "[" + last.time + "] " + last.label + " (" + all.length + " snapshots)"
+        : "Capturing live shift telemetry...";
+      el.btnTimelineLive.hidden = true;
+    }
+
+    // Render colored incident ticks
+    if (all.length > 1) {
+      const ticks = [];
+      for (let i = 0; i < all.length; i++) {
+        const s = all[i];
+        if (s.eventType === "TICK") continue;
+        const pct = (i / (all.length - 1)) * 100;
+        ticks.push('<span class="t-tick sev-' + s.severity + '" style="left:' + pct.toFixed(1) + '%" title="[' + s.time + '] ' + s.label + '"></span>');
+      }
+      el.timelineTicks.innerHTML = ticks.join("");
+    } else {
+      el.timelineTicks.innerHTML = "";
+    }
+  }
+
+  function enterReplayAt(idx) {
+    if (!TL) return;
+    const all = TL.getAll();
+    if (all.length === 0) return;
+    const clamped = Math.max(0, Math.min(all.length - 1, idx));
+    sim.replayIndex = clamped;
+    renderTimelineBar();
+    renderSnapshotReplay(all[clamped]);
+  }
+
+  function returnToLive() {
+    sim.replayIndex = null;
+    renderAll();
+  }
+
+  function renderSnapshotReplay(snap) {
+    if (!snap) return;
+    // Render historical robots, obstacles, zones, PLC LEDs, 3-way sync & VDA JSON
+    renderObstacleNodesSvg(new Set(snap.blockedNodes));
+    renderRobotsSvg(snap.robots, snap.mode);
+    renderZones(snap.zones);
+    renderPlcPanel(snap.plc);
+
+    const r = snap.robots.find((bot) => bot.id === sim.selectedAmrId) || snap.robots[0];
+    if (r) renderSelectedInspector(r, snap.mode, snap.sensor, snap.plc);
+  }
+
+  // === VDA 5050 PACKETS & MQTT BROKER ===
+  function buildVdaPacket(robot, overrideMode, overrideSensor, overridePlc) {
+    const mode = overrideMode || sim.mode;
+    const sensor = overrideSensor || sim.sensor;
+    const plc = overridePlc || sim.plc;
     const xMeters = Number((robot.x / 18).toFixed(2));
     const yMeters = Number(((460 - robot.y) / 18).toFixed(2));
     const errors = [];
@@ -343,7 +471,7 @@
         errorLevel: "WARNING",
         errorDescription: robot.fault === "PLC_TIMEOUT"
           ? "CONV-PLC TRANSFER_ACK / SAFETY_INTERLOCK_OK timeout."
-          : "Controller halted in MANUAL recovery state.",
+          : "Sonic T3L2 halted in MANUAL recovery state.",
       });
     }
 
@@ -351,39 +479,188 @@
       headerId: sim.seq++,
       timestamp: new Date().toISOString(),
       version: "2.0.0",
-      manufacturer: "ACpatstat-Robotics",
+      manufacturer: "Sonic",
+      seriesName: "T3L2",
       serialNumber: robot.id,
-      architectureMode: sim.mode === "persistent" ? "PERSISTENT_VDA5050_LEDGER" : "STATELESS_MISSION_SCOPED",
-      sensorStack: sim.sensor === "rfid_barcode" ? "PHOTO_EYE+RFID_BARCODE" : "PHOTO_EYE_ONLY",
-      orderId: robot.mission ? robot.mission.id : "",
+      architectureMode: mode === "persistent" ? "PERSISTENT_VDA5050_LEDGER" : "STATELESS_MISSION_SCOPED",
+      sensorStack: sensor === "rfid_barcode" ? "PHOTO_EYE+RFID_BARCODE" : "PHOTO_EYE_ONLY",
+      orderId: robot.mission ? robot.mission.id : (robot.missionId || ""),
       operatingMode: robot.fault ? "MANUAL" : "AUTOMATIC",
       batteryState: { batteryCharge: Math.round(robot.battery), charging: robot.charging },
       agvPosition: { x: xMeters, y: yMeters, theta: Number(((robot.angle * Math.PI) / 180).toFixed(2)), mapId: "FLOOR-01" },
-      trafficZonesHeld: Array.from(robot.heldZones),
-      astarWaypointsRemaining: robot.waypoints.length,
+      trafficZonesHeld: Array.from(robot.heldZones || []),
+      astarWaypointsRemaining: (robot.waypoints || []).length,
       loads: robot.fleetLoadId
-        ? [{ loadId: robot.fleetLoadId, loadType: "EURO_PALLET", loadPosition: "DECK_01", verifiedBy: sim.sensor === "rfid_barcode" ? "RFID_SCAN" : "LEDGER" }]
+        ? [{ loadId: robot.fleetLoadId, loadType: "EURO_PALLET", loadPosition: "LIFT_DECK_01", verifiedBy: sensor === "rfid_barcode" ? "RFID_SCAN" : "LEDGER" }]
         : [],
       plcHandshake: {
-        phase: sim.plc.phase,
-        safetyInterlockOk: sim.plc.safetyInterlockOk,
-        pendingCommitLpn: sim.plc.pendingCommitLpn,
+        phase: plc.phase,
+        safetyInterlockOk: plc.safetyInterlockOk,
+        pendingCommitLpn: plc.pendingCommitLpn,
       },
       customSensorTelemetry: {
         photoEyeOccupied: Boolean(robot.physicalLoad),
-        rfidTagRead: sim.sensor === "rfid_barcode" ? robot.physicalLoad : "NOT_EQUIPPED",
-        persistentVehicleAssetId: sim.mode === "persistent" ? robot.persistentLedgerId : "DISABLED",
+        rfidTagRead: sensor === "rfid_barcode" ? robot.physicalLoad : "NOT_EQUIPPED",
+        persistentVehicleAssetId: mode === "persistent" ? robot.persistentLedgerId : "DISABLED",
       },
       errors: errors,
     };
-    sim.packetHistory.push(pkt);
-    if (sim.packetHistory.length > 25) sim.packetHistory.shift();
+    if (!overrideMode) {
+      sim.packetHistory.push(pkt);
+      if (sim.packetHistory.length > 25) sim.packetHistory.shift();
+    }
     return pkt;
+  }
+
+  function publishBrokerEvent(serialNumber, kind, payload, summary) {
+    if (!BROKER) return;
+    BROKER.publish(serialNumber, kind, payload, { summary: summary });
+    renderBrokerStream();
+  }
+
+  function renderBrokerStream() {
+    if (!BROKER || !el.brokerStream) return;
+    el.brokerRate.textContent = BROKER.getRatePerSec().toFixed(1) + " msg/s";
+    const msgs = BROKER.getMessages(sim.brokerFilter).slice(0, 18);
+    if (msgs.length === 0) {
+      el.brokerStream.innerHTML = '<div class="empty-state">Waiting for VDA 5050 MQTT frames...</div>';
+      return;
+    }
+    el.brokerStream.innerHTML = msgs
+      .map((m) =>
+        '<div class="broker-msg kind-' + m.kind + '">' +
+          '<div class="broker-msg-top">' +
+            '<span>' + m.topic + '</span>' +
+            '<span class="broker-pills">' +
+              '<span class="b-pill">QoS ' + m.qos + '</span>' +
+              (m.retain ? '<span class="b-pill retain">RETAIN</span>' : "") +
+            '</span>' +
+          '</div>' +
+          '<div class="broker-msg-sub">[' + m.time + '] ' + m.summary + ' · ' + m.bytes + ' B</div>' +
+        '</div>'
+      )
+      .join("");
+  }
+
+  // === DYNAMIC LAYOUT EDITOR & STATION MANAGEMENT ===
+  function loadSavedLayout() {
+    if (!PF) return;
+    try {
+      const raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        PF.loadLayout(parsed);
+      }
+    } catch (_) {}
+  }
+
+  function saveCurrentLayout() {
+    if (!PF) return;
+    try {
+      localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(PF.serializeLayout()));
+      showToast("Saved custom floor layout to browser storage!");
+      addLog("ok", "sync", "[LAYOUT SAVED] Persisted custom station layout (" + Object.keys(PF.getStations()).length + " stations).");
+    } catch (_) {
+      showToast("Unable to access localStorage.");
+    }
+  }
+
+  function resetDefaultFloorLayout() {
+    if (!PF) return;
+    PF.resetDefaultLayout();
+    try { localStorage.removeItem(LAYOUT_STORAGE_KEY); } catch (_) {}
+    sim.layoutEditor.selectedStationId = null;
+    sim.layoutEditor.mode = "MOVE";
+    refreshDispatcherStations();
+    rerouteAllRobots("default layout");
+    showToast("Reset floor to default station layout");
+    addLog("info", "sync", "[LAYOUT RESET] Restored default PICK-01, BUF-02, CONV-PLC, DROP-04 & Charge Bays.");
+    renderAll();
+  }
+
+  function refreshDispatcherStations() {
+    const stations = getStationsMap();
+    const list = Object.values(stations).filter((s) => s.type !== "CHARGE");
+    const prevOrigin = el.dispOrigin.value || "PICK-01";
+    const prevDest = el.dispDest.value || "DROP-04";
+
+    const optsHtml = list
+      .map((s) => '<option value="' + s.id + '">' + s.id + ' (' + s.label + ')</option>')
+      .join("");
+    el.dispOrigin.innerHTML = optsHtml;
+    el.dispDest.innerHTML = optsHtml;
+
+    el.dispOrigin.value = stations[prevOrigin] ? prevOrigin : "PICK-01";
+    el.dispDest.value = stations[prevDest] ? prevDest : "DROP-04";
+  }
+
+  function toggleLayoutEditor() {
+    sim.layoutEditor.active = !sim.layoutEditor.active;
+    sim.layoutEditor.selectedStationId = null;
+    sim.layoutEditor.mode = "MOVE";
+    el.btnLayoutEditor.classList.toggle("active", sim.layoutEditor.active);
+    el.layoutEditorBar.hidden = !sim.layoutEditor.active;
+    updateLayoutEditorHint();
+    renderAll();
+  }
+
+  function updateLayoutEditorHint() {
+    if (!sim.layoutEditor.active) return;
+    if (sim.layoutEditor.mode === "ADD") {
+      el.layoutEditorHint.textContent = "ADD MODE: Click any highlighted open grid node on the floor to place a new " + el.addStationType.value + " station.";
+    } else if (sim.layoutEditor.selectedStationId) {
+      el.layoutEditorHint.textContent = "MOVING " + sim.layoutEditor.selectedStationId + ": Click any open grid node on the floor to relocate it.";
+    } else {
+      el.layoutEditorHint.textContent = "Click any station to move it, then click an open grid node. Or click '+ Add Station'.";
+    }
+  }
+
+  function handleNodeClick(nodeId) {
+    if (!PF) return;
+    if (sim.layoutEditor.active) {
+      if (sim.layoutEditor.mode === "ADD") {
+        const res = PF.addStation(el.addStationType.value, nodeId);
+        if (!res.ok) {
+          showToast(res.error);
+          return;
+        }
+        sim.layoutEditor.mode = "MOVE";
+        refreshDispatcherStations();
+        addLog("ok", "sync", "[LAYOUT EDITOR] Added station " + res.station.id + " (" + res.station.type + ") at node " + nodeId + ".");
+        showToast("Added " + res.station.id + " — available in Dispatcher!");
+        updateLayoutEditorHint();
+        renderAll();
+        return;
+      }
+      if (sim.layoutEditor.selectedStationId) {
+        const stId = sim.layoutEditor.selectedStationId;
+        const res = PF.moveStation(stId, nodeId);
+        if (!res.ok) {
+          showToast(res.error);
+          return;
+        }
+        sim.blockedNodes.delete(nodeId);
+        sim.layoutEditor.selectedStationId = null;
+        refreshDispatcherStations();
+        rerouteAllRobots("relocated " + stId);
+        addLog("ok", "sync", "[LAYOUT EDITOR] Relocated " + stId + " to node " + nodeId + ". Recomputed A* routes.");
+        showToast("Moved " + stId + " to " + PF.NODES[nodeId].label);
+        updateLayoutEditorHint();
+        renderAll();
+        return;
+      }
+      showToast("Select a station to move first, or click '+ Add Station'.");
+      return;
+    }
+
+    // Normal mode: toggle forklift obstacle
+    toggleObstacleNode(nodeId);
   }
 
   // === DYNAMIC A* PATHFINDING & OBSTACLES ===
   function buildPath(fromX, fromY, destKey) {
-    if (!STATIONS[destKey]) return [];
+    const stations = getStationsMap();
+    if (!stations[destKey]) return [];
     if (PF && typeof PF.findPathFromCoords === "function") {
       const nodes = PF.findPathFromCoords(fromX, fromY, destKey, sim.blockedNodes);
       if (!nodes) return null;
@@ -393,7 +670,7 @@
       }
       return pts;
     }
-    const dest = STATIONS[destKey];
+    const dest = stations[destKey];
     return [{ x: dest.x, y: dest.y, id: destKey }];
   }
 
@@ -404,7 +681,8 @@
       robot.waypoints = [];
       if (!robot.pathBlocked) {
         robot.pathBlocked = true;
-        addLog("error", "zone", "[" + robot.id + " PATH_BLOCKED] All A* routes to " + destKey + " are blocked by floor obstacles! Clear an obstacle to resume.");
+        addLog("error", "zone", "[" + robot.id + " PATH_BLOCKED] All A* routes to " + destKey + " are blocked by floor obstacles!");
+        captureTimelineEvent("OBSTACLE", "error", robot.id + " PATH_BLOCKED to " + destKey);
       }
       return false;
     }
@@ -434,28 +712,30 @@
       }
     }
     if (blockedCount > 0) {
-      showToast(blockedCount + " AMR(s) reporting PATH_BLOCKED!");
+      showToast(blockedCount + " Sonic T3L2 unit(s) reporting PATH_BLOCKED!");
     } else if (reroutedCount > 0 && triggerLabel) {
-      showToast("A* rerouted " + reroutedCount + " AMR(s) around " + triggerLabel);
+      showToast("A* rerouted " + reroutedCount + " unit(s) around " + triggerLabel);
     }
   }
 
   function toggleObstacleNode(nodeId) {
-    if (!PF || !PF.NODES[nodeId] || !PF.NODES[nodeId].blockable) return;
+    if (!PF || !PF.NODES[nodeId] || !PF.NODES[nodeId].blockable || PF.isNodeStation(nodeId)) return;
     if (sim.blockedNodes.has(nodeId)) {
       sim.blockedNodes.delete(nodeId);
-      addLog("ok", "zone", "[OBSTACLE CLEARED] Removed blockage at " + PF.NODES[nodeId].label + " (" + nodeId + "). Recomputing A* routes.");
+      addLog("ok", "zone", "[OBSTACLE CLEARED] Removed blockage at " + PF.NODES[nodeId].label + " (" + nodeId + ").");
       rerouteAllRobots(null);
+      captureTimelineEvent("OBSTACLE", "ok", "Cleared obstacle at " + PF.NODES[nodeId].label);
     } else {
       sim.blockedNodes.add(nodeId);
       addLog("warn", "zone", "[FORKLIFT BLOCKAGE] Obstacle dropped at " + PF.NODES[nodeId].label + " (" + nodeId + "). Running dynamic A* reroute.");
       rerouteAllRobots(PF.NODES[nodeId].label);
+      captureTimelineEvent("OBSTACLE", "warn", "Forklift blockage at " + PF.NODES[nodeId].label);
     }
     renderAll();
   }
 
   function dropNextForkliftBlockage() {
-    const nextId = FORKLIFT_DROP_ORDER.find((id) => !sim.blockedNodes.has(id));
+    const nextId = FORKLIFT_DROP_ORDER.find((id) => !sim.blockedNodes.has(id) && !(PF && PF.isNodeStation(id)));
     if (!nextId) {
       showToast("All strategic aisle nodes are already blocked!");
       return;
@@ -471,6 +751,7 @@
     sim.blockedNodes.clear();
     addLog("ok", "zone", "[OBSTACLES CLEARED] All forklift blockages removed. Recomputing shortest A* paths.");
     rerouteAllRobots(null);
+    captureTimelineEvent("OBSTACLE", "ok", "Cleared all floor obstacles");
     showToast("Cleared all floor obstacles");
     renderAll();
   }
@@ -488,7 +769,7 @@
     sim.plc.pendingCommitLpn = null;
     sim.plc.phase = "IDLE";
     sim.plc.phaseTimer = 0;
-    sim.plc.detail = "CONV-PLC idle · Ready for AMR roller transfer handshake.";
+    sim.plc.detail = "CONV-PLC idle · Ready for Sonic T3L2 roller transfer handshake.";
     if (!silent) {
       for (const r of sim.robots) {
         if (r.fault === "PLC_TIMEOUT") {
@@ -508,6 +789,7 @@
         }
       }
       addLog("ok", "sync", "[CONV-PLC RESTORED] SAFETY_INTERLOCK_OK & CONV_READY_TO_RCV high. Handshake bus nominal.");
+      captureTimelineEvent("PLC_RESTORED", "ok", "CONV-PLC interlocks restored");
       showToast("Conveyor PLC interlocks restored");
     }
   }
@@ -532,8 +814,8 @@
     node.className = "plc-led-item" + (modeClass ? " " + modeClass : "");
   }
 
-  function renderPlcPanel() {
-    const p = sim.plc;
+  function renderPlcPanel(overridePlc) {
+    const p = overridePlc || sim.plc;
     setLedClass(el.ledAmrInPos, p.amrInPosition ? "led-on-cyan" : "");
     setLedClass(el.ledLoadDeck, p.loadPresentDeck ? "led-on-warn" : "");
     setLedClass(el.ledConvReady, p.convReadyToRcv ? "led-on-ok" : (p.timeoutActive ? "led-on-err" : ""));
@@ -541,21 +823,18 @@
     setLedClass(el.ledTransferAck, p.transferAck ? "led-on-ok" : (p.timeoutActive ? "led-on-err" : ""));
     setLedClass(el.ledSafetyOk, p.safetyInterlockOk ? "led-on-ok" : "led-on-err");
 
-    el.btnPlcRestore.disabled = !p.timeoutActive;
+    el.btnPlcRestore.disabled = !p.timeoutActive || sim.replayIndex !== null;
     el.plcDetailText.textContent = p.detail;
 
     if (p.timeoutActive) {
       el.plcStatusBadge.className = "sync-chip chip-error";
       el.plcStatusBadge.textContent = p.phase === "PENDING_COMMIT" ? "2PC PENDING_COMMIT" : "TIMEOUT FAULT";
-      if (el.stnConveyorSub) el.stnConveyorSub.textContent = p.phase === "PENDING_COMMIT" ? "2PC HOLD" : "PLC TIMEOUT";
     } else if (p.phase === "TRANSFER_REQ" || p.phase === "TRANSFER_ACK") {
       el.plcStatusBadge.className = "sync-chip chip-warn";
       el.plcStatusBadge.textContent = p.phase;
-      if (el.stnConveyorSub) el.stnConveyorSub.textContent = "HANDSHAKE...";
     } else {
       el.plcStatusBadge.className = "sync-chip chip-ok";
       el.plcStatusBadge.textContent = "INTERLOCK READY";
-      if (el.stnConveyorSub) el.stnConveyorSub.textContent = "INTERLOCK OK";
     }
   }
 
@@ -575,6 +854,7 @@
     sim.exceptions.unshift(exc);
     sim.kpis.ghosts += 1;
     recordChartSample(false);
+    captureTimelineEvent("GHOST_LOAD", "error", "Ghost Load on " + robot.id + " (" + exc.physicalLpn + ")");
     renderExceptions();
   }
 
@@ -602,6 +882,7 @@
     recordChartSample(false);
     if (!silent) {
       addLog("ok", "sync", "[HANDHELD SCAN] Reconciled " + exc.id + " on " + exc.robotId + ": re-bound " + exc.physicalLpn + " into Fleet & WMS ledger.");
+      captureTimelineEvent("RECONCILED", "ok", "Reconciled " + exc.physicalLpn + " on " + exc.robotId);
       showToast("Reconciled " + exc.physicalLpn + " on " + exc.robotId);
       renderAll();
     }
@@ -615,6 +896,7 @@
     }
     open.forEach((e) => resolveException(e.id, true));
     addLog("ok", "sync", "[BATCH RECONCILE] Handheld-scanned & reconciled " + open.length + " open WMS Ghost Load exception(s).");
+    captureTimelineEvent("RECONCILED", "ok", "Batch reconciled " + open.length + " exception(s)");
     showToast("Reconciled " + open.length + " exception(s)");
     renderAll();
     return open.length;
@@ -648,6 +930,11 @@
 
   // === MISSIONS & FLEET ASSIGNMENT ===
   function queueMission(opts) {
+    const stations = getStationsMap();
+    if (!stations[opts.origin] || !stations[opts.dest]) {
+      showToast("Unknown station in mission dispatch!");
+      return;
+    }
     if (opts.origin === opts.dest) {
       showToast("Origin and Destination must be different!");
       return;
@@ -661,7 +948,7 @@
       targetRobot: opts.targetRobot || "AUTO",
       assignedRobot: null,
       status: "PENDING",
-      chainedViaBuffer: (opts.origin === "PICK-01" && opts.dest === "DROP-04"),
+      chainedViaBuffer: (opts.origin === "PICK-01" && opts.dest === "DROP-04" && Boolean(stations["BUF-02"])),
     };
     if (m.priority === "RUSH") {
       sim.missions.unshift(m);
@@ -674,6 +961,7 @@
   }
 
   function assignPendingMissions() {
+    const stations = getStationsMap();
     const pending = sim.missions.filter((m) => m.status === "PENDING");
     for (const m of pending) {
       const candidates = sim.robots.filter((r) => (r.state === "IDLE" || r.state === "CHARGING") && !r.fault && r.battery > 26);
@@ -683,7 +971,7 @@
       if (m.targetRobot !== "AUTO") {
         chosen = candidates.find((r) => r.id === m.targetRobot) || null;
       } else {
-        const originPos = STATIONS[m.origin];
+        const originPos = stations[m.origin] || { x: 125, y: 170 };
         candidates.sort((a, b) => Math.hypot(a.x - originPos.x, a.y - originPos.y) - Math.hypot(b.x - originPos.x, b.y - originPos.y));
         chosen = candidates[0];
       }
@@ -698,6 +986,20 @@
       chosen.handoffStartTs = performance.now();
       assignRoute(chosen, m.origin);
       addLog("info", "sync", chosen.id + " dispatched on " + m.id + " (" + m.lpn + " -> " + m.origin + ").");
+      publishBrokerEvent(chosen.id, "order", {
+        headerId: sim.seq++,
+        timestamp: new Date().toISOString(),
+        version: "2.0.0",
+        manufacturer: "Sonic",
+        serialNumber: chosen.id,
+        orderId: m.id,
+        orderUpdateId: 0,
+        priority: m.priority,
+        loadId: m.lpn,
+        originStation: m.origin,
+        destinationStation: m.dest,
+      }, m.id + " " + m.origin + "->" + m.dest + " (" + m.lpn + ")");
+      captureTimelineEvent("MISSION_DISPATCHED", "info", chosen.id + " dispatched " + m.lpn + " (" + m.origin + "->" + m.dest + ")");
     }
   }
 
@@ -778,6 +1080,7 @@
       robot.persistentLedgerId = null;
       robot.wmsLocation = m.dest;
       addLog("ok", "sync", "[" + robot.id + " DROP CONFIRMED] " + m.lpn + " delivered to " + m.dest + " (" + elapsedMs + " ms handoff). WMS synced.");
+      captureTimelineEvent("MISSION_COMPLETED", "ok", robot.id + " delivered " + m.lpn + " to " + m.dest);
     }
 
     recordChartSample(false);
@@ -795,6 +1098,7 @@
         assignRoute(robot, robot.dock);
       }
     }
+    publishBrokerEvent(robot.id, "state", buildVdaPacket(robot), "DROP " + m.dest);
     renderAll();
   }
 
@@ -825,6 +1129,7 @@
           robot.state = "TO_DEST";
           assignRoute(robot, m.dest);
         }
+        publishBrokerEvent(robot.id, "state", buildVdaPacket(robot), "PICKED " + m.lpn);
         renderAll();
       };
 
@@ -857,6 +1162,7 @@
       }
       robot.state = "TO_DEST";
       assignRoute(robot, m.dest);
+      publishBrokerEvent(robot.id, "state", buildVdaPacket(robot), "HANDOFF BUF-02");
       renderAll();
       return;
     }
@@ -919,7 +1225,8 @@
         sim.plc.phase = "PENDING_COMMIT";
         sim.plc.pendingCommitLpn = lpn;
         sim.plc.detail = "PLC TIMEOUT on " + r.id + " · Mode B 2PC holding " + lpn + " safely in PENDING_COMMIT until interlock recovery.";
-        addLog("warn", "fault", "[" + r.id + " PLC TIMEOUT · 2PC HOLD] TRANSFER_ACK & SAFETY_INTERLOCK_OK dropped. Mode B holding " + lpn + " in PENDING_COMMIT (zero data loss).");
+        addLog("warn", "fault", "[" + r.id + " PLC TIMEOUT · 2PC HOLD] TRANSFER_ACK & SAFETY_INTERLOCK_OK dropped. Mode B holding " + lpn + " in PENDING_COMMIT.");
+        captureTimelineEvent("PLC_TIMEOUT", "warn", "PLC Timeout on " + r.id + " (2PC PENDING_COMMIT)");
       } else {
         sim.plc.phase = "TIMEOUT_ORPHANED";
         sim.plc.pendingCommitLpn = null;
@@ -932,6 +1239,7 @@
         createException(r, "CONV-PLC Handshake Timeout orphaned loadId (no 2PC)");
         addLog("error", "fault", "[" + r.id + " PLC TIMEOUT · GHOST LOAD] TRANSFER_ACK dropped in Mode A! Physical " + r.physicalLoad + " orphaned with loadId=NULL.");
       }
+      publishBrokerEvent(r.id, "state", buildVdaPacket(r), "FAULT PLC_TIMEOUT");
       renderAll();
       return;
     }
@@ -940,9 +1248,21 @@
     r.state = "FAULTED";
     if (r.mission && type === "ABORT") r.mission.status = "FAULTED";
 
+    if (type === "WIFI_DROP") {
+      publishBrokerEvent(r.id, "connection", {
+        headerId: sim.seq++,
+        timestamp: new Date().toISOString(),
+        version: "2.0.0",
+        manufacturer: "Sonic",
+        serialNumber: r.id,
+        connectionState: "CONNECTIONBROKEN",
+      }, "CONNECTIONBROKEN");
+    }
+
     if (sim.mode === "stateless" && r.physicalLoad) {
       if (sim.sensor === "rfid_barcode") {
         addLog("warn", "fault", "[" + r.id + " " + type + "] Fault triggered. RFID sensor still reads " + r.physicalLoad + " on deck for recovery.");
+        captureTimelineEvent("FAULT", "warn", type + " on " + r.id);
       } else {
         r.fleetLoadId = null;
         r.desync = true;
@@ -951,8 +1271,10 @@
         addLog("error", "fault", "[" + r.id + " " + type + "] Stateless controller wiped loadId -> NULL while " + r.physicalLoad + " is still on deck!");
       }
     } else {
-      addLog("warn", "fault", "[" + r.id + " " + type + "] Robot halted. " + (sim.mode === "persistent" ? "Persistent ledger preserved " + (r.persistentLedgerId || "empty deck") + "." : "Press Recover AMR to resume."));
+      addLog("warn", "fault", "[" + r.id + " " + type + "] Sonic T3L2 halted. " + (sim.mode === "persistent" ? "Persistent ledger preserved " + (r.persistentLedgerId || "empty deck") + "." : "Press Recover T3L2 to resume."));
+      captureTimelineEvent("FAULT", "error", type + " on " + r.id);
     }
+    publishBrokerEvent(r.id, "state", buildVdaPacket(r), "FAULT " + type);
     renderAll();
   }
 
@@ -963,6 +1285,16 @@
 
     if (prevFault === "PLC_TIMEOUT" && sim.plc.timeoutActive) {
       resetPlcState(true);
+    }
+    if (prevFault === "WIFI_DROP") {
+      publishBrokerEvent(r.id, "connection", {
+        headerId: sim.seq++,
+        timestamp: new Date().toISOString(),
+        version: "2.0.0",
+        manufacturer: "Sonic",
+        serialNumber: r.id,
+        connectionState: "ONLINE",
+      }, "ONLINE (reconnected)");
     }
 
     if (r.physicalLoad) {
@@ -1011,17 +1343,18 @@
       }
     }
     if (count > 0) {
-      addLog("ok", "sync", "[FLEET RECOVERY] Recovered " + count + " faulted AMR(s).");
-      showToast("Recovered " + count + " AMR(s)");
+      addLog("ok", "sync", "[FLEET RECOVERY] Recovered " + count + " faulted Sonic T3L2 unit(s).");
+      showToast("Recovered " + count + " Sonic T3L2 unit(s)");
     }
     renderAll();
   }
 
   function launchDemoWave() {
+    if (sim.replayIndex !== null) returnToLive();
     const jobs = [
-      { origin: "PICK-01", dest: "DROP-04", lpn: "LPN-" + (sim.lpnCounter++), priority: "RUSH", targetRobot: "AMR-07" },
-      { origin: "PICK-01", dest: "CONV-PLC", lpn: "LPN-" + (sim.lpnCounter++), priority: "NORMAL", targetRobot: "AMR-12" },
-      { origin: "BUF-02", dest: "DROP-04", lpn: "LPN-" + (sim.lpnCounter++), priority: "NORMAL", targetRobot: "AMR-19" },
+      { origin: "PICK-01", dest: "DROP-04", lpn: "LPN-" + (sim.lpnCounter++), priority: "RUSH", targetRobot: "T3L2-07" },
+      { origin: "PICK-01", dest: "CONV-PLC", lpn: "LPN-" + (sim.lpnCounter++), priority: "NORMAL", targetRobot: "T3L2-12" },
+      { origin: "BUF-02", dest: "DROP-04", lpn: "LPN-" + (sim.lpnCounter++), priority: "NORMAL", targetRobot: "T3L2-19" },
     ];
     jobs.forEach((j) => queueMission(j));
     sim.playing = true;
@@ -1029,6 +1362,7 @@
   }
 
   function launchStressTest() {
+    if (sim.replayIndex !== null) returnToLive();
     const jobs = [
       { origin: "PICK-01", dest: "DROP-04", lpn: "LPN-" + (sim.lpnCounter++), priority: "RUSH", targetRobot: "AUTO" },
       { origin: "PICK-01", dest: "CONV-PLC", lpn: "LPN-" + (sim.lpnCounter++), priority: "NORMAL", targetRobot: "AUTO" },
@@ -1039,7 +1373,7 @@
     ];
     jobs.forEach((j) => queueMission(j));
     sim.playing = true;
-    addLog("warn", "sync", "[STRESS TEST] Queued 6 concurrent RUSH/NORMAL jobs across PICK-01, BUF-02, CONV-PLC & DROP-04.");
+    addLog("warn", "sync", "[STRESS TEST] Queued 6 concurrent RUSH/NORMAL jobs for Sonic T3L2 fleet.");
     showToast("Stress Test: +6 jobs queued");
     renderAll();
   }
@@ -1053,6 +1387,7 @@
     } else {
       addLog("warn", "sync", "Switched to Mode A: Stateless / Mission-Scoped (drift & zone contention enabled).");
     }
+    captureTimelineEvent("MODE_SWITCH", "info", "Switched to " + (newMode === "persistent" ? "Mode B (VDA 5050)" : "Mode A (Stateless)"));
     renderAll();
   }
 
@@ -1064,6 +1399,10 @@
     } else {
       addLog("warn", "sync", "Sensor stack set to Photo-Eye Only (occupied boolean without LPN re-read).");
     }
+    if (BROKER) {
+      publishBrokerEvent(sim.selectedAmrId, "factsheet", BROKER.buildFactsheet(sim.selectedAmrId, sim.sensor), "Factsheet updated (" + sim.sensor + ")");
+    }
+    captureTimelineEvent("MODE_SWITCH", "info", "Sensor set to " + (newSensor === "rfid_barcode" ? "Photo-Eye + RFID" : "Photo-Eye Only"));
     renderAll();
   }
 
@@ -1077,18 +1416,35 @@
 
   function resetAll(silent) {
     stopDemoWalkthrough(true);
+    sim.replayIndex = null;
     sim.playing = false;
     sim.missions = [];
     sim.exceptions = [];
     sim.packetHistory = [];
     sim.blockedNodes.clear();
     sim.kpis = { completed: 0, ghosts: 0, reconciled: 0, handoffSamplesMs: [], totalHandoffs: 0, failedHandoffs: 0 };
-    sim.charts = { integrity: [100], completed: [0], ghosts: [0], modeSwitches: [], sampleAccum: 0 };
+    sim.charts = { integrity: [100], completed: [0], ghosts: [0], modeSwitches: [], sampleAccum: 0, timelineAccum: 0, brokerAccum: 0 };
     Object.values(ZONES).forEach((z) => { z.owner = null; z.contender = null; });
     sim.robots = AMR_CONFIGS.map(createRobot);
     resetPlcState(true);
+    if (TL) TL.reset();
+    if (BROKER) {
+      BROKER.reset();
+      sim.robots.forEach((r) => {
+        BROKER.publish(r.id, "connection", {
+          headerId: sim.seq++,
+          timestamp: new Date().toISOString(),
+          version: "2.0.0",
+          manufacturer: "Sonic",
+          serialNumber: r.id,
+          connectionState: "ONLINE",
+        }, "ONLINE");
+      });
+      BROKER.publish("T3L2-07", "factsheet", BROKER.buildFactsheet("T3L2-07", sim.sensor), "Sonic T3L2 v2.0.0 Factsheet");
+    }
+    captureTimelineEvent("BOOT", "info", "Sonic T3L2 fleet initialized");
     if (!silent) {
-      addLog("info", "sync", "Fleet reset (3 AMRs at Charge Bays, aisles clear, PLC nominal).");
+      addLog("info", "sync", "Fleet reset (3 Sonic T3L2 units at Charge Bays, aisles clear, PLC nominal).");
     }
     renderAll();
   }
@@ -1172,7 +1528,7 @@
     } else if (act === "HARDEN_FLEET") {
       setMode("persistent");
       setSensor("rfid_barcode");
-      showToast("Fleet hardened: Mode B (VDA 5050) + RFID enabled");
+      showToast("Sonic T3L2 fleet hardened: Mode B (VDA 5050) + RFID enabled");
     }
     el.copilotFeedback.className = "copilot-feedback mono";
     el.copilotFeedback.textContent = "Applied fix: " + act;
@@ -1243,7 +1599,7 @@
         break;
       case "RESET":
         resetAll(false);
-        el.copilotFeedback.textContent = "Reset fleet & telemetry.";
+        el.copilotFeedback.textContent = "Reset Sonic T3L2 fleet & telemetry.";
         break;
       default:
         el.copilotFeedback.className = "copilot-feedback mono err";
@@ -1254,6 +1610,7 @@
 
   // === 4-STAGE GUIDED DEMO WALKTHROUGH ===
   function executeDemoStage(idx) {
+    if (sim.replayIndex !== null) returnToLive();
     sim.demo.stepIndex = idx;
     const step = DEMO_STEPS[idx];
     el.demoStepBadge.textContent = "STEP " + (idx + 1) + " / " + DEMO_STEPS.length;
@@ -1272,7 +1629,7 @@
       if (!sim.blockedNodes.has("N_ZA")) toggleObstacleNode("N_ZA");
       sim.playing = true;
     } else if (idx === 2) {
-      injectFault("PLC_TIMEOUT", "AMR-12");
+      injectFault("PLC_TIMEOUT", "T3L2-12");
     } else if (idx === 3) {
       setMode("persistent");
       setSensor("rfid_barcode");
@@ -1316,17 +1673,74 @@
     if (!silent) showToast("Exited Demo Walkthrough");
   }
 
-  // === SVG RENDERING (A* PATHS, OBSTACLES, ROBOTS, ZONES) ===
-  function renderObstacleNodesSvg() {
-    if (!PF || !el.obstacleNodesLayer) return;
-    el.obstacleCount.textContent = "OBSTACLES: " + sim.blockedNodes.size;
-    el.obstacleCount.className = "zone-pill " + (sim.blockedNodes.size > 0 ? "zone-busy" : "zone-free");
+  // === SVG RENDERING (DYNAMIC STATIONS, OBSTACLES, A* PATHS, SONIC T3L2 CHASSIS, ZONES) ===
+  function renderStationsSvg() {
+    if (!el.stationsLayer) return;
+    const stations = getStationsMap();
+    const editActive = sim.layoutEditor.active;
+    const selId = sim.layoutEditor.selectedStationId;
 
+    const html = Object.values(stations)
+      .map((s) => {
+        const isCharge = s.type === "CHARGE";
+        const isPlc = s.id === "CONV-PLC";
+        const subText = isPlc
+          ? (sim.plc.timeoutActive ? (sim.plc.phase === "PENDING_COMMIT" ? "2PC HOLD" : "PLC TIMEOUT") : (sim.plc.phase !== "IDLE" ? "HANDSHAKE..." : "INTERLOCK OK"))
+          : s.sub;
+
+        // Place box neatly offset from aisle centerline so robots stay visible
+        const boxDy = s.y <= 190 ? -64 : (s.y >= 350 ? 36 : -44);
+        const boxW = isCharge ? 76 : 106;
+        const boxH = isCharge ? 42 : 58;
+        const cls = "station station-node" + (editActive ? " editable" : "") + (selId === s.id ? " selected-edit" : "");
+        const strokeAccent = s.type === "PICK" ? "#22d3ee" : s.type === "DROP" ? "#10b981" : s.type === "PLC" ? "#f59e0b" : s.type === "CHARGE" ? "#a78bfa" : "#64748b";
+
+        return (
+          '<g class="' + cls + '" data-station="' + s.id + '" transform="translate(' + s.x + ',' + s.y + ')">' +
+            '<line x1="0" y1="0" x2="0" y2="' + (boxDy > 0 ? boxDy - boxH / 2 : boxDy + boxH / 2) + '" stroke="' + strokeAccent + '" stroke-width="1.5" stroke-dasharray="3 2" opacity="0.65" />' +
+            '<circle r="4.5" fill="' + strokeAccent + '" stroke="#0b111b" stroke-width="1.5" />' +
+            '<g transform="translate(0,' + boxDy + ')">' +
+              '<rect x="' + (-boxW / 2) + '" y="' + (-boxH / 2) + '" width="' + boxW + '" height="' + boxH + '" rx="7" class="station-box" />' +
+              '<rect x="' + (-boxW / 2) + '" y="' + (-boxH / 2) + '" width="' + boxW + '" height="3.5" rx="2" fill="' + strokeAccent + '" opacity="0.85" />' +
+              '<text x="0" y="' + (isCharge ? "-3" : "-9") + '" text-anchor="middle" class="station-code">' + s.id + '</text>' +
+              (isCharge ? "" : '<text x="0" y="6" text-anchor="middle" class="station-name">' + s.label + '</text>') +
+              '<text x="0" y="' + (isCharge ? "12" : "20") + '" text-anchor="middle" class="station-sub">' + subText + '</text>' +
+            '</g>' +
+          '</g>'
+        );
+      })
+      .join("");
+
+    el.stationsLayer.innerHTML = html;
+    if (editActive) {
+      el.stationsLayer.querySelectorAll(".station-node").forEach((g) => {
+        g.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          sim.layoutEditor.mode = "MOVE";
+          sim.layoutEditor.selectedStationId = g.getAttribute("data-station");
+          updateLayoutEditorHint();
+          renderStationsSvg();
+          renderObstacleNodesSvg();
+        });
+      });
+    }
+  }
+
+  function renderObstacleNodesSvg(overrideBlocked) {
+    if (!PF || !el.obstacleNodesLayer) return;
+    const blockedSet = overrideBlocked || sim.blockedNodes;
+    el.obstacleCount.textContent = "OBSTACLES: " + blockedSet.size;
+    el.obstacleCount.className = "zone-pill " + (blockedSet.size > 0 ? "zone-busy" : "zone-free");
+
+    const editMode = sim.layoutEditor.active;
     const parts = [];
     for (const n of Object.values(PF.NODES)) {
-      if (!n.blockable) continue;
-      const blocked = sim.blockedNodes.has(n.id);
-      if (blocked) {
+      const hasStation = PF.isNodeStation(n.id);
+      if (hasStation) continue;
+      if (!editMode && !n.blockable) continue;
+
+      const blocked = blockedSet.has(n.id);
+      if (blocked && !editMode) {
         parts.push(
           '<g class="obstacle-node" data-node="' + n.id + '" transform="translate(' + n.x + ',' + n.y + ')">' +
             '<title>Click to clear obstacle at ' + n.label + '</title>' +
@@ -1334,6 +1748,14 @@
             '<path d="M -14 -8 L 14 8 M 14 -8 L -14 8" stroke="#fca5a5" stroke-width="1.8" opacity="0.7" />' +
             '<rect x="-18" y="-7" width="36" height="14" rx="3" fill="#0f172a" fill-opacity="0.88" />' +
             '<text x="0" y="3" text-anchor="middle" fill="#fda4af" font-family="monospace" font-size="7.5" font-weight="700">BLOCKED</text>' +
+          '</g>'
+        );
+      } else if (editMode) {
+        parts.push(
+          '<g class="obstacle-node" data-node="' + n.id + '" transform="translate(' + n.x + ',' + n.y + ')">' +
+            '<title>Place or move station to ' + n.label + '</title>' +
+            '<circle class="obs-ring" r="12" fill="rgba(34,211,238,0.16)" stroke="#22d3ee" stroke-width="1.6" stroke-dasharray="3 2" />' +
+            '<text x="0" y="3" text-anchor="middle" fill="#a5f3fc" font-family="monospace" font-size="7.5" font-weight="700">+</text>' +
           '</g>'
         );
       } else {
@@ -1350,16 +1772,18 @@
     el.obstacleNodesLayer.querySelectorAll(".obstacle-node").forEach((g) => {
       g.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        toggleObstacleNode(g.getAttribute("data-node"));
+        if (sim.replayIndex !== null) return;
+        handleNodeClick(g.getAttribute("data-node"));
       });
     });
   }
 
-  function renderAstarPathsSvg() {
+  function renderAstarPathsSvg(robotsList) {
     if (!el.astarPathsLayer) return;
+    const list = robotsList || sim.robots;
     const lines = [];
-    for (const r of sim.robots) {
-      if (r.waypoints.length === 0 || r.fault) continue;
+    for (const r of list) {
+      if (!r.waypoints || r.waypoints.length === 0 || r.fault) continue;
       const isSelected = r.id === sim.selectedAmrId;
       const pts = [r.x.toFixed(1) + "," + r.y.toFixed(1)]
         .concat(r.waypoints.map((w) => w.x.toFixed(1) + "," + w.y.toFixed(1)))
@@ -1371,10 +1795,18 @@
     el.astarPathsLayer.innerHTML = lines.join("");
   }
 
-  function renderRobotsSvg() {
-    const html = sim.robots
+  // Sleek Top-Down Sonic T3L2 Industrial Lift-Deck AMR Chassis SVG
+  function renderRobotsSvg(overrideRobots) {
+    const list = overrideRobots || sim.robots;
+    const html = list
       .map((r) => {
         const isSel = r.id === sim.selectedAmrId;
+        const isAlert = Boolean(r.desync || r.fault || r.pathBlocked);
+        const isWarn = Boolean(r.yieldingZone || r.charging);
+        const lightbarCol = isAlert ? "#f43f5e" : isWarn ? "#f59e0b" : r.physicalLoad ? "#10b981" : "#22d3ee";
+        const lidarFill = isAlert ? "rgba(244,63,94,0.16)" : isWarn ? "rgba(245,158,11,0.13)" : "rgba(34,211,238,0.11)";
+        const lidarStroke = isAlert ? "rgba(244,63,94,0.45)" : isWarn ? "rgba(245,158,11,0.38)" : "rgba(34,211,238,0.32)";
+
         const badgeText = r.pathBlocked
           ? "PATH_BLOCKED"
           : r.fault
@@ -1386,31 +1818,44 @@
                 : r.charging
                   ? "CHARGING"
                   : r.state;
-        const badgeFill = (r.desync || r.fault || r.pathBlocked)
-          ? "#881337"
-          : r.physicalLoad
-            ? "#064e3b"
-            : "#0f172a";
-        const badgeStroke = (r.desync || r.fault || r.pathBlocked)
-          ? "#f43f5e"
-          : r.physicalLoad
-            ? "#10b981"
-            : r.color;
+        const badgeFill = isAlert ? "#881337" : r.physicalLoad ? "#064e3b" : "#0f172a";
+        const badgeStroke = isAlert ? "#f43f5e" : r.physicalLoad ? "#10b981" : r.color;
 
         return (
           '<g class="amr-svg" data-id="' + r.id + '" transform="translate(' + r.x.toFixed(1) + ',' + r.y.toFixed(1) + ')" style="cursor:pointer;">' +
-            (isSel ? '<circle r="30" fill="none" stroke="' + r.color + '" stroke-width="2" stroke-dasharray="4 3" filter="url(#glow-sel)" />' : "") +
+            (isSel ? '<circle r="33" fill="none" stroke="' + r.color + '" stroke-width="1.8" stroke-dasharray="4 3" filter="url(#glow-sel)" />' : "") +
             '<g transform="rotate(' + r.angle.toFixed(1) + ')">' +
-              '<rect x="-21" y="-15" width="42" height="30" rx="6" fill="#172338" stroke="' + r.color + '" stroke-width="' + (isSel ? "2.8" : "2") + '" />' +
-              '<rect x="-15" y="-10" width="30" height="20" rx="3" fill="#0d1522" stroke="#2c3e5e" />' +
-              '<polygon points="15,-4 20,0 15,4" fill="' + r.color + '" />' +
+              // Dual Front & Rear LiDAR Safety Scan Arcs
+              '<path d="M 19 0 L 42 -17 A 28 28 0 0 1 42 17 Z" fill="' + lidarFill + '" stroke="' + lidarStroke + '" stroke-width="0.9" />' +
+              '<path d="M -19 0 L -34 -12 A 19 19 0 0 0 -34 12 Z" fill="' + lidarFill + '" stroke="' + lidarStroke + '" stroke-width="0.8" opacity="0.7" />' +
+              // Drive wheels (subtle side pods)
+              '<rect x="-7" y="-18" width="14" height="3.2" rx="1.5" fill="#0f172a" stroke="#334155" stroke-width="0.8" />' +
+              '<rect x="-7" y="14.8" width="14" height="3.2" rx="1.5" fill="#0f172a" stroke="#334155" stroke-width="0.8" />' +
+              // Contoured Sonic T3L2 Industrial Chassis (chamfered corners)
+              '<polygon points="-18,-15 18,-15 23,-10 23,10 18,15 -18,15 -23,10 -23,-10" fill="#182438" stroke="' + r.color + '" stroke-width="' + (isSel ? "2.4" : "1.8") + '" />' +
+              // RGB Status Lightbars (front & rear)
+              '<rect x="20.5" y="-9" width="2.4" height="18" rx="1" fill="' + lightbarCol + '" />' +
+              '<rect x="-22.9" y="-8" width="2.2" height="16" rx="1" fill="' + lightbarCol + '" opacity="0.85" />' +
+              // Lift-Deck Platform
+              '<rect x="-14" y="-10.5" width="28" height="21" rx="3" fill="#0b1220" stroke="#2d4060" stroke-width="1.1" />' +
+              // Corner load-lock pins
+              '<circle cx="-11" cy="-7.5" r="1.4" fill="' + (r.physicalLoad ? "#10b981" : "#475569") + '" />' +
+              '<circle cx="11" cy="-7.5" r="1.4" fill="' + (r.physicalLoad ? "#10b981" : "#475569") + '" />' +
+              '<circle cx="-11" cy="7.5" r="1.4" fill="' + (r.physicalLoad ? "#10b981" : "#475569") + '" />' +
+              '<circle cx="11" cy="7.5" r="1.4" fill="' + (r.physicalLoad ? "#10b981" : "#475569") + '" />' +
+              // T3L2 Stencil or Pallet Payload
               (r.physicalLoad
-                ? '<rect x="-11" y="-8" width="22" height="16" rx="2" fill="' + (r.desync ? "#f43f5e" : "#10b981") + '" fill-opacity="0.88" stroke="#ffffff" stroke-width="1" />'
-                : "") +
+                ? '<rect x="-10" y="-7.5" width="20" height="15" rx="2" fill="' + (r.desync ? "#f43f5e" : "#10b981") + '" fill-opacity="0.9" stroke="#ffffff" stroke-width="1" />' +
+                  '<line x1="-6" y1="-4" x2="6" y2="-4" stroke="#ffffff" stroke-width="0.9" opacity="0.65" />' +
+                  '<line x1="-6" y1="4" x2="6" y2="4" stroke="#ffffff" stroke-width="0.9" opacity="0.65" />'
+                : '<text x="0" y="3" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="6.8" font-weight="700">T3L2</text>') +
+              // Front LiDAR turret dot
+              '<circle cx="17.5" cy="0" r="2.2" fill="' + lightbarCol + '" />' +
             '</g>' +
-            '<rect x="-38" y="-42" width="76" height="18" rx="4" fill="' + badgeFill + '" stroke="' + badgeStroke + '" stroke-width="1.2" />' +
-            '<text x="0" y="-30" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="8.5" font-weight="700">' + badgeText + '</text>' +
-            '<text x="0" y="30" text-anchor="middle" fill="' + r.color + '" font-family="monospace" font-size="9.5" font-weight="700">' + r.id + '</text>' +
+            // Status Badge & Serial Label
+            '<rect x="-39" y="-44" width="78" height="18" rx="4" fill="' + badgeFill + '" stroke="' + badgeStroke + '" stroke-width="1.2" />' +
+            '<text x="0" y="-32" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="8.2" font-weight="700">' + badgeText + '</text>' +
+            '<text x="0" y="32" text-anchor="middle" fill="' + r.color + '" font-family="monospace" font-size="9.2" font-weight="700">' + r.id + '</text>' +
           '</g>'
         );
       })
@@ -1420,14 +1865,18 @@
     el.amrLayer.querySelectorAll(".amr-svg").forEach((g) => {
       g.addEventListener("click", () => {
         sim.selectedAmrId = g.getAttribute("data-id");
-        renderAll();
+        if (sim.replayIndex !== null && TL) {
+          renderSnapshotReplay(TL.getAt(sim.replayIndex));
+        } else {
+          renderAll();
+        }
       });
     });
 
-    renderAstarPathsSvg();
+    renderAstarPathsSvg(list);
 
-    const sel = getSelectedRobot();
-    if (sel && sel.waypoints.length > 0 && !sel.fault) {
+    const sel = list.find((r) => r.id === sim.selectedAmrId) || list[0];
+    if (sel && sel.waypoints && sel.waypoints.length > 0 && !sel.fault) {
       const d = ["M " + sel.x.toFixed(1) + " " + sel.y.toFixed(1)]
         .concat(sel.waypoints.map((p) => "L " + p.x.toFixed(1) + " " + p.y.toFixed(1)))
         .join(" ");
@@ -1438,9 +1887,11 @@
     }
   }
 
-  function renderZones() {
+  function renderZones(overrideZones) {
+    const zMap = overrideZones || ZONES;
     const updateZone = (name, pillEl, boxEl, subEl) => {
-      const z = ZONES[name];
+      const z = zMap[name];
+      if (!z) return;
       if (z.contender) {
         pillEl.className = "zone-pill zone-conflict";
         pillEl.textContent = name + ": CONTENTION (" + z.owner + " vs " + z.contender + ")";
@@ -1469,7 +1920,6 @@
     el.kpiCompleted.textContent = String(sim.kpis.completed);
     el.kpiGhosts.textContent = String(sim.kpis.ghosts);
     el.kpiReconciled.textContent = String(sim.kpis.reconciled);
-
     el.kpiIntegrity.textContent = getIntegrityPct() + "%";
 
     const samples = sim.kpis.handoffSamplesMs;
@@ -1493,7 +1943,7 @@
         return (
           '<div class="fleet-card ' + (sel ? "selected" : "") + '" data-id="' + r.id + '">' +
             '<div class="fleet-card-top">' +
-              '<span class="fleet-id" style="color:' + r.color + '">' + r.id + '</span>' +
+              '<span class="fleet-id" style="color:' + r.color + '">' + r.id + ' <small style="color:#8ea1bd;font-weight:500;">T3L2</small></span>' +
               '<span class="fleet-state">' + (r.pathBlocked ? "PATH_BLOCKED" : (r.fault ? r.fault : r.state)) + '</span>' +
             '</div>' +
             '<div class="fleet-card-mid">' +
@@ -1509,7 +1959,11 @@
     el.fleetCards.querySelectorAll(".fleet-card").forEach((card) => {
       card.addEventListener("click", () => {
         sim.selectedAmrId = card.dataset.id;
-        renderAll();
+        if (sim.replayIndex !== null && TL) {
+          renderSnapshotReplay(TL.getAt(sim.replayIndex));
+        } else {
+          renderAll();
+        }
       });
     });
   }
@@ -1539,31 +1993,33 @@
       .join("");
   }
 
-  function renderSelectedInspector() {
-    const r = getSelectedRobot();
+  function renderSelectedInspector(overrideRobot, overrideMode, overrideSensor, overridePlc) {
+    const r = overrideRobot || getSelectedRobot();
     if (!r) return;
+    const mode = overrideMode || sim.mode;
+    const sensor = overrideSensor || sim.sensor;
 
     el.hudSelected.textContent = r.id;
     el.hudBattery.textContent = Math.round(r.battery) + "%";
     el.hudPos.textContent = "(" + (r.x / 18).toFixed(1) + ", " + ((460 - r.y) / 18).toFixed(1) + ")";
-    el.hudMission.textContent = r.mission ? r.mission.id : "IDLE";
+    el.hudMission.textContent = r.mission ? r.mission.id : (r.missionId || "IDLE");
     el.lblPhysAmr.textContent = r.id;
     el.faultTargetLabel.textContent = r.id;
     el.jsonAmrLabel.textContent = r.id;
-    el.btnRecover.disabled = !r.fault;
+    el.btnRecover.disabled = !r.fault || sim.replayIndex !== null;
 
-    const sensorTxt = sim.sensor === "rfid_barcode" ? "Photo-Eye + RFID" : "Photo-Eye Only";
+    const sensorTxt = sensor === "rfid_barcode" ? "Photo-Eye + RFID" : "Photo-Eye Only";
     el.cardPhysical.className = "sync-card" + (r.desync ? " state-error" : r.physicalLoad ? " state-ok" : "");
     el.chipPhysical.className = "sync-chip " + (r.desync ? "chip-error" : r.physicalLoad ? "chip-ok" : "chip-neutral");
     el.chipPhysical.textContent = r.desync ? "GHOST LOAD" : r.physicalLoad ? "OCCUPIED" : "CLEAR";
-    el.valPhysical.textContent = r.physicalLoad ? r.physicalLoad + " on deck" : "No physical load";
+    el.valPhysical.textContent = r.physicalLoad ? r.physicalLoad + " on lift deck" : "No physical load";
     el.metaPhysical.textContent = "Photo-eye: " + (r.physicalLoad ? "TRUE" : "FALSE") + " · " + sensorTxt;
 
     el.cardFleet.className = "sync-card" + (r.desync ? " state-error" : r.fleetLoadId ? " state-ok" : "");
     el.chipFleet.className = "sync-chip " + (r.desync ? "chip-error" : r.fleetLoadId ? "chip-ok" : "chip-neutral");
     el.chipFleet.textContent = r.desync ? "DESYNC / NULL" : r.fleetLoadId ? "TRACKED" : "IDLE";
     el.valFleet.textContent = r.fleetLoadId ? "loadId: " + r.fleetLoadId : "loadId: null";
-    el.metaFleet.textContent = sim.mode === "persistent"
+    el.metaFleet.textContent = mode === "persistent"
       ? "Scope: Persistent Vehicle Asset Ledger"
       : "Scope: Mission-scoped (ephemeral)";
 
@@ -1573,9 +2029,15 @@
     el.valWms.textContent = r.desync ? "Open WMS Ghost Exception" : "Loc: " + r.wmsLocation;
     el.metaWms.textContent = "ACKs: pick=" + (r.acks.pick ? "OK" : "—") + " · transit=" + (r.acks.transit ? "OK" : "—") + " · drop=" + (r.acks.drop ? "OK" : "—");
 
-    const pkt = buildVdaPacket(r);
-    el.packetSeq.textContent = "seq #" + pkt.headerId;
-    el.vdaJson.innerHTML = highlightJson(pkt);
+    if (sim.jsonView === "factsheet" && BROKER) {
+      const fs = BROKER.buildFactsheet(r.id, sensor);
+      el.packetSeq.textContent = "VDA 5050 v2.0.0";
+      el.vdaJson.innerHTML = highlightJson(fs);
+    } else {
+      const pkt = buildVdaPacket(r, overrideMode, overrideSensor, overridePlc);
+      el.packetSeq.textContent = "seq #" + pkt.headerId;
+      el.vdaJson.innerHTML = highlightJson(pkt);
+    }
   }
 
   function renderAll() {
@@ -1586,7 +2048,10 @@
 
     const openGhosts = sim.exceptions.filter((e) => !e.resolved).length;
     const anyFault = sim.robots.some((r) => r.fault || r.pathBlocked) || sim.plc.timeoutActive;
-    if (openGhosts > 0 || anyFault) {
+    if (sim.replayIndex !== null) {
+      el.statusPill.className = "status-pill status-warn";
+      el.statusText.textContent = "TIMELINE REPLAY";
+    } else if (openGhosts > 0 || anyFault) {
       el.statusPill.className = "status-pill status-error";
       el.statusText.textContent = sim.plc.timeoutActive
         ? "PLC TIMEOUT"
@@ -1602,8 +2067,9 @@
     }
 
     el.btnPlay.innerHTML = sim.playing ? "&#10074;&#10074; Pause Fleet" : "&#9654; Play Fleet";
-    el.floorBannerSub.textContent = "3 AMRS · " + sim.blockedNodes.size + " OBSTACLE(S) · " + (sim.mode === "persistent" ? "VDA 5050 + 2PC" : "STATELESS");
+    el.floorBannerSub.textContent = "3 T3L2 UNITS · " + sim.blockedNodes.size + " OBSTACLE(S) · " + (sim.mode === "persistent" ? "VDA 5050 + 2PC" : "STATELESS");
 
+    renderStationsSvg();
     renderObstacleNodesSvg();
     renderRobotsSvg();
     renderZones();
@@ -1615,14 +2081,42 @@
     renderSelectedInspector();
     renderCopilot();
     renderCharts();
+    renderTimelineBar();
+    renderBrokerStream();
   }
 
-  // === EXPORT & SUMMARY ===
+  // === EXPORT & FACTSHEET DOWNLOAD ===
+  function downloadJsonFile(obj, filename) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function downloadFactsheetJson() {
+    if (!BROKER) return;
+    const r = getSelectedRobot();
+    const fs = BROKER.buildFactsheet(r ? r.id : "T3L2-07", sim.sensor);
+    downloadJsonFile(fs, "sonic-t3l2-vda5050-factsheet-" + (r ? r.id : "T3L2-07") + ".json");
+    showToast("Downloaded Sonic T3L2 VDA 5050 Factsheet JSON");
+  }
+
   function exportIncidentJson() {
     const report = {
       exportedAt: new Date().toISOString(),
-      simulatorVersion: "3.0.0",
-      configuration: { architectureMode: sim.mode, sensorStack: sim.sensor, blockedNodes: Array.from(sim.blockedNodes) },
+      simulatorVersion: "4.0.0",
+      fleetModel: "Sonic T3L2",
+      configuration: {
+        architectureMode: sim.mode,
+        sensorStack: sim.sensor,
+        blockedNodes: Array.from(sim.blockedNodes),
+        stations: PF ? PF.serializeLayout() : [],
+      },
       kpis: {
         missionsCompleted: sim.kpis.completed,
         ghostLoads: sim.kpis.ghosts,
@@ -1631,27 +2125,20 @@
       },
       plcState: sim.plc,
       fleetSnapshot: sim.robots.map((r) => ({
-        id: r.id, state: r.state, battery: Math.round(r.battery),
+        id: r.id, model: "Sonic T3L2", state: r.state, battery: Math.round(r.battery),
         physicalLoad: r.physicalLoad, fleetLoadId: r.fleetLoadId, desync: r.desync, fault: r.fault, pathBlocked: r.pathBlocked,
       })),
       wmsExceptions: sim.exceptions,
       recentVda5050Packets: sim.packetHistory,
     };
-    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "amr-vda5050-incident-v3-" + Date.now() + ".json";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    downloadJsonFile(report, "sonic-t3l2-vda5050-incident-v4-" + Date.now() + ".json");
     showToast("Downloaded VDA 5050 Incident Report JSON");
   }
 
   function copyShiftSummary() {
     const txt =
-      "AMR Fleet Simulator v3 Shift Summary (" + new Date().toLocaleTimeString() + ")\n" +
+      "Sonic T3L2 AMR Fleet Simulator v4 Shift Summary (" + new Date().toLocaleTimeString() + ")\n" +
+      "- Fleet: Sonic T3L2 (T3L2-07, T3L2-12, T3L2-19)\n" +
       "- Architecture: " + (sim.mode === "persistent" ? "Mode B (VDA 5050 Persistent Ledger + 2PC)" : "Mode A (Stateless Mission-Scoped)") + "\n" +
       "- Sensor Stack: " + (sim.sensor === "rfid_barcode" ? "Photo-Eye + RFID/Barcode" : "Photo-Eye Only") + "\n" +
       "- Missions Completed: " + sim.kpis.completed + " | Ghost Loads: " + sim.kpis.ghosts + " | Reconciled: " + sim.kpis.reconciled + "\n" +
@@ -1672,7 +2159,7 @@
     const dt = Math.min(0.05, (ts - lastTs) / 1000);
     lastTs = ts;
 
-    if (sim.playing) {
+    if (sim.playing && sim.replayIndex === null) {
       let needsRender = false;
       for (const r of sim.robots) {
         if (r.charging && r.battery < 96) {
@@ -1733,9 +2220,21 @@
 
       uiAccum += dt;
       sim.charts.sampleAccum += dt;
+      sim.charts.timelineAccum += dt;
+      sim.charts.brokerAccum += dt;
+
       if (sim.charts.sampleAccum >= 1.8) {
         sim.charts.sampleAccum = 0;
         recordChartSample(false);
+      }
+      if (sim.charts.timelineAccum >= 2.2) {
+        sim.charts.timelineAccum = 0;
+        captureTimelineEvent("TICK", "tick", "Telemetry snapshot");
+      }
+      if (sim.charts.brokerAccum >= 1.4) {
+        sim.charts.brokerAccum = 0;
+        const sel = getSelectedRobot();
+        if (sel) publishBrokerEvent(sel.id, "state", buildVdaPacket(sel), sel.state + " (" + Math.round(sel.battery) + "%)");
       }
 
       if (needsRender) {
@@ -1761,6 +2260,7 @@
   el.btnSensorRfid.addEventListener("click", () => setSensor("rfid_barcode"));
 
   el.btnPlay.addEventListener("click", () => {
+    if (sim.replayIndex !== null) returnToLive();
     sim.playing = !sim.playing;
     if (sim.playing && sim.missions.filter((m) => m.status === "ACTIVE" || m.status === "PENDING").length === 0) {
       launchDemoWave();
@@ -1789,6 +2289,104 @@
   el.btnRecover.addEventListener("click", recoverSelectedAmr);
   el.btnPlcRestore.addEventListener("click", () => { resetPlcState(false); renderAll(); });
 
+  // Layout Editor listeners
+  el.btnLayoutEditor.addEventListener("click", toggleLayoutEditor);
+  el.btnAddStation.addEventListener("click", () => {
+    sim.layoutEditor.mode = "ADD";
+    sim.layoutEditor.selectedStationId = null;
+    updateLayoutEditorHint();
+    renderStationsSvg();
+    renderObstacleNodesSvg();
+  });
+  el.addStationType.addEventListener("change", updateLayoutEditorHint);
+  el.btnSaveLayout.addEventListener("click", saveCurrentLayout);
+  el.btnResetLayout.addEventListener("click", resetDefaultFloorLayout);
+
+  // Timeline Scrubber listeners
+  el.timelineScrubber.addEventListener("input", (e) => {
+    const idx = Number(e.target.value);
+    const all = TL ? TL.getAll() : [];
+    if (idx >= all.length - 1 && sim.replayIndex === null) return;
+    enterReplayAt(idx);
+  });
+  el.btnTimelinePrev.addEventListener("click", () => {
+    if (!TL) return;
+    const all = TL.getAll();
+    const cur = sim.replayIndex !== null ? sim.replayIndex : all.length - 1;
+    const prev = TL.findPrevIncident(cur);
+    if (prev >= 0) enterReplayAt(prev);
+  });
+  el.btnTimelineNext.addEventListener("click", () => {
+    if (!TL) return;
+    const all = TL.getAll();
+    const cur = sim.replayIndex !== null ? sim.replayIndex : all.length - 1;
+    const next = TL.findNextIncident(cur);
+    if (next >= all.length - 1) {
+      returnToLive();
+    } else if (next >= 0) {
+      enterReplayAt(next);
+    }
+  });
+  el.btnTimelineLive.addEventListener("click", returnToLive);
+
+  // VDA 5050 Broker Bridge listeners
+  if (BROKER) {
+    BROKER.onStatus((status, detail) => {
+      el.wsStatusDetail.textContent = detail || status;
+      if (status === "CONNECTED") {
+        el.brokerStatusPill.className = "sync-chip chip-ok";
+        el.brokerStatusPill.textContent = "WS CONNECTED";
+        el.btnWsConnect.textContent = "Disconnect";
+      } else if (status === "CONNECTING") {
+        el.brokerStatusPill.className = "sync-chip chip-warn";
+        el.brokerStatusPill.textContent = "CONNECTING...";
+        el.btnWsConnect.textContent = "Cancel";
+      } else if (status === "ERROR") {
+        el.brokerStatusPill.className = "sync-chip chip-error";
+        el.brokerStatusPill.textContent = "WS ERROR";
+        el.btnWsConnect.textContent = "Connect";
+      } else {
+        el.brokerStatusPill.className = "sync-chip chip-ok";
+        el.brokerStatusPill.textContent = "LOCAL BROKER";
+        el.btnWsConnect.textContent = "Connect";
+      }
+    });
+  }
+  el.wsBridgeForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!BROKER) return;
+    const st = BROKER.getStatus().status;
+    if (st === "CONNECTED" || st === "CONNECTING") {
+      BROKER.disconnectWebSocket(false);
+    } else {
+      BROKER.connectWebSocket(el.wsBrokerUrl.value);
+    }
+  });
+  document.querySelectorAll(".broker-filter-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".broker-filter-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      sim.brokerFilter = btn.dataset.bfilter;
+      renderBrokerStream();
+    });
+  });
+
+  // VDA State / Factsheet Tabs
+  el.tabVdaState.addEventListener("click", () => {
+    sim.jsonView = "state";
+    el.tabVdaState.classList.add("active");
+    el.tabVdaFactsheet.classList.remove("active");
+    renderSelectedInspector();
+  });
+  el.tabVdaFactsheet.addEventListener("click", () => {
+    sim.jsonView = "factsheet";
+    el.tabVdaFactsheet.classList.add("active");
+    el.tabVdaState.classList.remove("active");
+    renderSelectedInspector();
+  });
+  el.btnDownloadFactsheet.addEventListener("click", downloadFactsheetJson);
+
+  // Demo Walkthrough listeners
   el.btnStartDemo.addEventListener("click", startDemoWalkthrough);
   el.btnDemoNext.addEventListener("click", () => {
     const nextIdx = (sim.demo.stepIndex + 1) % DEMO_STEPS.length;
@@ -1797,6 +2395,7 @@
   el.btnDemoAuto.addEventListener("click", toggleDemoAutoPlay);
   el.btnDemoExit.addEventListener("click", () => stopDemoWalkthrough(false));
 
+  // Copilot listeners
   el.btnCopilotFix.addEventListener("click", applyCopilotFix);
   el.copilotForm.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -1819,6 +2418,7 @@
 
   el.dispatchForm.addEventListener("submit", (e) => {
     e.preventDefault();
+    if (sim.replayIndex !== null) returnToLive();
     queueMission({
       origin: el.dispOrigin.value,
       dest: el.dispDest.value,
@@ -1860,8 +2460,11 @@
     if (e.key === "Escape") closeDrawer();
   });
 
+  // Boot
+  loadSavedLayout();
+  refreshDispatcherStations();
   resetAll(true);
-  addLog("info", "sync", "v3 Multi-AMR SCADA/HMI ready. Click 'Demo Walkthrough', '+ Demo Wave', or tap any aisle node to test live A* obstacle rerouting!");
+  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v4 ready. Try 'Demo Walkthrough', 'Layout Editor', Timeline Replay, or the VDA 5050 MQTT Broker Bridge!");
   renderAll();
   requestAnimationFrame(tick);
 })();
