@@ -349,3 +349,205 @@ html, body {
   .dispatch-form { grid-template-columns: 1fr; }
   .kpi-val { font-size: 15px; }
 }
+
+/* === v3.0 ADDITIONS === */
+.btn-demo {
+  background: linear-gradient(135deg, rgba(167,139,250,0.22), rgba(34,211,238,0.22));
+  border-color: rgba(167,139,250,0.55);
+  color: #e9d5ff;
+}
+.btn-demo:hover {
+  background: linear-gradient(135deg, rgba(167,139,250,0.34), rgba(34,211,238,0.32));
+}
+.tag-demo { background: rgba(167,139,250,0.2); color: #ddd6fe; border: 1px solid rgba(167,139,250,0.45); }
+.tag-amber { background: rgba(245,158,11,0.18); color: #fcd34d; border: 1px solid rgba(245,158,11,0.4); }
+.tag-violet { background: rgba(167,139,250,0.18); color: #ddd6fe; border: 1px solid rgba(167,139,250,0.4); }
+
+/* GUIDED DEMO BANNER */
+.demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 18px 0;
+  padding: 11px 15px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(167,139,250,0.14), rgba(34,211,238,0.1));
+  border: 1px solid rgba(167,139,250,0.48);
+}
+.demo-banner[hidden] { display: none; }
+.demo-banner-left { display: flex; align-items: flex-start; gap: 11px; flex: 1; min-width: 240px; }
+.demo-banner-left strong { display: block; font-size: 13.5px; color: #f8fafc; }
+.demo-banner-left p { margin: 2px 0 0; font-size: 12px; color: #cbd5e1; }
+.demo-banner-actions { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+
+/* SPEED BUTTONS & CONTROLS DIVIDER */
+.speed-btns { display: flex; gap: 4px; }
+.speed-btn {
+  background: #0c1320;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 6px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.speed-btn:hover { border-color: var(--border-hi); color: var(--text); }
+.speed-btn.active {
+  background: rgba(34,211,238,0.18);
+  border-color: rgba(34,211,238,0.6);
+  color: #67e8f9;
+}
+.controls-row-divider {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+/* SVG A* OBSTACLE NODES */
+.bypass-label {
+  fill: #475569;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+}
+.obstacle-node { cursor: pointer; }
+.obstacle-node:hover .obs-ring { stroke: #f59e0b; stroke-width: 2.2; }
+
+/* CONVEYOR PLC I/O MONITOR */
+.plc-head-right { display: flex; align-items: center; gap: 8px; }
+.plc-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.plc-leds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.plc-led-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #0b121e;
+  border: 1px solid var(--border);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+.plc-led-item strong { display: block; font-size: 10.5px; color: var(--text); }
+.plc-led-item small { display: block; font-size: 10px; color: var(--muted); }
+.led-lamp {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #1e293b;
+  border: 1px solid #334155;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,0.6);
+  transition: all 0.18s ease;
+}
+.plc-led-item.led-on-ok { border-color: rgba(16,185,129,0.5); background: rgba(16,185,129,0.08); }
+.plc-led-item.led-on-ok .led-lamp { background: #10b981; border-color: #6ee7b7; box-shadow: 0 0 10px rgba(16,185,129,0.85); }
+.plc-led-item.led-on-cyan { border-color: rgba(34,211,238,0.5); background: rgba(34,211,238,0.08); }
+.plc-led-item.led-on-cyan .led-lamp { background: #22d3ee; border-color: #a5f3fc; box-shadow: 0 0 10px rgba(34,211,238,0.85); }
+.plc-led-item.led-on-warn { border-color: rgba(245,158,11,0.55); background: rgba(245,158,11,0.09); }
+.plc-led-item.led-on-warn .led-lamp { background: #f59e0b; border-color: #fde68a; box-shadow: 0 0 10px rgba(245,158,11,0.85); }
+.plc-led-item.led-on-err { border-color: rgba(244,63,94,0.6); background: rgba(244,63,94,0.1); }
+.plc-led-item.led-on-err .led-lamp { background: #f43f5e; border-color: #fda4af; box-shadow: 0 0 10px rgba(244,63,94,0.9); }
+.plc-detail {
+  font-size: 11px;
+  color: #cbd5e1;
+  background: #0a1019;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 10px;
+}
+
+/* AI FLEET COPILOT */
+.copilot-body { padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; }
+.copilot-findings { display: flex; flex-direction: column; gap: 6px; }
+.copilot-finding {
+  font-size: 11.5px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border-left: 3px solid var(--cyan);
+  background: #0b121e;
+  color: #e2e8f0;
+}
+.copilot-finding.sev-error { border-left-color: var(--rose); background: rgba(244,63,94,0.1); }
+.copilot-finding.sev-warn { border-left-color: var(--amber); background: rgba(245,158,11,0.09); }
+.copilot-finding.sev-ok { border-left-color: var(--emerald); background: rgba(16,185,129,0.08); }
+.copilot-finding.sev-info { border-left-color: var(--cyan); background: rgba(34,211,238,0.08); }
+
+.btn-copilot-fix {
+  width: 100%;
+  background: linear-gradient(90deg, rgba(16,185,129,0.2), rgba(34,211,238,0.2));
+  border-color: rgba(16,185,129,0.6);
+  color: #a7f3d0;
+  font-weight: 700;
+}
+.btn-copilot-fix:hover { background: linear-gradient(90deg, rgba(16,185,129,0.32), rgba(34,211,238,0.3)); }
+.btn-copilot-fix[hidden] { display: none; }
+
+.copilot-form { display: flex; gap: 6px; }
+.copilot-form input {
+  flex: 1;
+  min-width: 0;
+  background: #0a1019;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 9px;
+  color: var(--text);
+  font-size: 11.5px;
+}
+.copilot-form input:focus { outline: none; border-color: var(--cyan); }
+.copilot-feedback { font-size: 11px; color: #67e8f9; min-height: 14px; }
+.copilot-feedback.err { color: #fda4af; }
+.copilot-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.copilot-chip {
+  background: #0d1626;
+  border: 1px solid var(--border);
+  color: #94a3b8;
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 4px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  text-align: left;
+}
+.copilot-chip:hover { border-color: rgba(167,139,250,0.65); color: #e9d5ff; background: rgba(167,139,250,0.12); }
+
+/* LIVE SVG CHARTS */
+.charts-grid {
+  padding: 10px 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.chart-box { display: flex; flex-direction: column; gap: 5px; }
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+.chart-box svg { width: 100%; height: 96px; display: block; border-radius: 6px; border: 1px solid var(--border); }
+.chart-legend { display: inline-flex; align-items: center; gap: 5px; }
+.leg-ok, .leg-err { display: inline-block; width: 9px; height: 3px; border-radius: 2px; }
+.leg-ok { background: #10b981; }
+.leg-err { background: #f43f5e; }
+
+@media (max-width: 720px) {
+  .demo-banner { margin: 10px 12px 0; }
+  .plc-leds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .charts-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 440px) {
+  .plc-leds { grid-template-columns: 1fr; }
+}
