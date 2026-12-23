@@ -11,6 +11,7 @@
   const ANDON = window.AMRAndon;
   const WF = window.AMRWorkflows;
   const TC = window.AMRTreeCanvas;
+  const PARTS = window.AMRParts;
   const WF_PASSED_KEY = "sonic_t3l2_wf_passed_v6";
   const WF_SAVED_KEY = "sonic_t3l2_wf_saved_v6";
 
@@ -100,6 +101,13 @@
       runner: null,
       runTimer: null,
       completedLabs: {},
+      partNumber: "",
+    },
+    // v8.0: 12-Part Manufacturing Catalog + QPC bin tracking
+    parts: {
+      open: false,
+      catalog: PARTS ? PARTS.getDefaultCatalog() : [],
+      bins: {},
     },
     plc: {
       amrInPosition: false,
@@ -213,6 +221,15 @@
     wfRunStatus: document.getElementById("wf-run-status"),
     wfParentLabel: document.getElementById("wf-parent-label"),
     wfTreeView: document.getElementById("wf-tree-view"),
+    btnOpenParts: document.getElementById("btn-open-parts"),
+    partsPanel: document.getElementById("parts-panel"),
+    btnCloseParts: document.getElementById("btn-close-parts"),
+    btnDispatchPartsWave: document.getElementById("btn-dispatch-parts-wave"),
+    btnPartsReset: document.getElementById("btn-parts-reset"),
+    partsKpis: document.getElementById("parts-kpis"),
+    partsList: document.getElementById("parts-list"),
+    dispPart: document.getElementById("disp-part"),
+    wfPartSelect: document.getElementById("wf-part-select"),
     btnWfTutorial: document.getElementById("btn-wf-tutorial"),
     btnCloseWfTutorial: document.getElementById("btn-close-wf-tutorial"),
     wfTutorialPanel: document.getElementById("wf-tutorial-panel"),
@@ -615,7 +632,7 @@
       trafficZonesHeld: Array.from(robot.heldZones || []),
       astarWaypointsRemaining: (robot.waypoints || []).length,
       loads: robot.fleetLoadId
-        ? [{ loadId: robot.fleetLoadId, loadType: "EURO_PALLET", loadPosition: "LIFT_DECK_01", verifiedBy: sensor === "rfid_barcode" ? "RFID_SCAN" : "LEDGER" }]
+        ? [Object.assign({ loadId: robot.fleetLoadId, loadType: "EURO_PALLET", loadPosition: "LIFT_DECK_01", verifiedBy: sensor === "rfid_barcode" ? "RFID_SCAN" : "LEDGER" }, vdaPartFields(findPartInfoForLpn(robot.fleetLoadId) || findPartInfoForLpn(robot.physicalLoad))) ]
         : [],
       plcHandshake: {
         phase: plc.phase,
@@ -696,6 +713,7 @@
     sim.layoutEditor.selectedStationId = null;
     sim.layoutEditor.mode = "MOVE";
     refreshDispatcherStations();
+  refreshPartDropdowns();
     rerouteAllRobots("default layout");
     showToast("Reset floor to default station layout");
     addLog("info", "sync", "[LAYOUT RESET] Restored default PICK-01, BUF-02, CONV-PLC, DROP-04 & Charge Bays.");
@@ -979,6 +997,7 @@
       robotId: robot.id,
       physicalLpn: robot.physicalLoad || "UNKNOWN",
       fleetLpn: robot.fleetLoadId,
+      partInfo: findPartInfoForLpn(robot.physicalLoad) || findPartInfoForLpn(robot.mission && robot.mission.lpn),
       reason: reason,
       resolved: false,
     };
@@ -1054,7 +1073,8 @@
             '<span>' + e.id + ' · ' + e.robotId + '</span>' +
             '<span class="sync-chip ' + (e.resolved ? "chip-ok" : "chip-error") + '">' + (e.resolved ? "RESOLVED" : "OPEN") + '</span>' +
           '</div>' +
-          '<div class="recon-desc">' + e.reason + ' (Physical: <strong>' + e.physicalLpn + '</strong> vs Fleet: <strong>' + (e.fleetLpn || "NULL") + '</strong>)</div>' +
+          '<div class="recon-desc">' + e.reason + ' (Physical: <strong>' + e.physicalLpn + '</strong> vs Fleet: <strong>' + (e.fleetLpn || "NULL") + '</strong>)' +
+            (e.partInfo ? ' &middot; <strong style="color:#fbbf24;">' + e.partInfo.partNumber + ' ' + e.partInfo.partName + ' · ' + e.partInfo.binLabel + ' (' + e.partInfo.binQty + ' pcs)</strong>' : "") + '</div>' +
           (e.resolved ? "" : '<button class="btn btn-success btn-sm recon-btn" data-exc="' + e.id + '" type="button">Handheld Scan &amp; Reconcile</button>') +
         '</div>'
       )
@@ -1086,6 +1106,7 @@
       assignedRobot: null,
       status: "PENDING",
       chainedViaBuffer: (opts.origin === "PICK-01" && opts.dest === "DROP-04" && Boolean(stations["BUF-02"])),
+      part: opts.part || null,
     };
     if (m.priority === "RUSH") {
       sim.missions.unshift(m);
@@ -1206,11 +1227,13 @@
 
     if (robot.desync) {
       m.status = "FAULTED";
+      setPartBinStatus(m, "GHOST");
       sim.kpis.failedHandoffs += 1;
       robot.physicalLoad = null;
       addLog("error", "fault", "[" + robot.id + " DROP REJECTED] Physical pallet offloaded at " + m.dest + " with loadId=NULL! Open WMS Exception requires Handheld Scan.");
     } else {
       m.status = "COMPLETED";
+      setPartBinStatus(m, "DELIVERED");
       sim.kpis.completed += 1;
       robot.acks.drop = true;
       robot.physicalLoad = null;
@@ -1245,6 +1268,7 @@
       const m = robot.mission;
       const finishPick = () => {
         robot.physicalLoad = m.lpn;
+        setPartBinStatus(m, "IN_TRANSIT");
         robot.acks.pick = true;
         robot.acks.transit = true;
         sim.kpis.totalHandoffs += 1;
@@ -1389,7 +1413,7 @@
     r.state = "FAULTED";
     if (ANDON) ANDON.raiseAlarm({ robotId: r.id, code: type, severity: (type === "ESTOP" || type === "ABORT") ? "CRITICAL" : "WARNING", message: type + " fault halted " + r.id });
     if (HEATMAP && PF) HEATMAP.recordFault(PF.nearestNodeId(r.x, r.y));
-    if (r.mission && type === "ABORT") r.mission.status = "FAULTED";
+    if (r.mission && type === "ABORT") { r.mission.status = "FAULTED"; setPartBinStatus(r.mission, "FAULTED"); }
 
     if (type === "WIFI_DROP") {
       publishBrokerEvent(r.id, "connection", {
@@ -1564,6 +1588,7 @@
     sim.replayIndex = null;
     sim.playing = false;
     sim.missions = [];
+    sim.parts.bins = {};
     sim.exceptions = [];
     sim.packetHistory = [];
     sim.blockedNodes.clear();
@@ -1961,7 +1986,7 @@
             : r.desync
               ? "GHOST LOAD"
               : r.physicalLoad
-                ? r.physicalLoad
+                ? (partShortLabelForLpn(r.physicalLoad) || r.physicalLoad)
                 : r.charging
                   ? "CHARGING"
                   : r.state;
@@ -2094,11 +2119,15 @@
       .map((r) => {
         const sel = r.id === sim.selectedAmrId;
         const batColor = r.battery <= 28 ? "#f43f5e" : r.battery <= 55 ? "#f59e0b" : "#10b981";
+        const partInfo = r.physicalLoad ? findPartInfoForLpn(r.physicalLoad) : null;
         const loadStr = r.desync
           ? "GHOST (" + r.physicalLoad + ")"
           : r.physicalLoad
             ? r.physicalLoad
             : "EMPTY";
+        const partLine = partInfo
+          ? '<div class="fleet-card-mid"><span>Part: <strong class="mono" style="color:#fbbf24;">' + partInfo.partNumber + ' ' + partInfo.binLabel + '</strong> · ' + partInfo.binQty + '/' + partInfo.qpc + ' pcs</span></div>'
+          : "";
         return (
           '<div class="fleet-card ' + (sel ? "selected" : "") + '" data-id="' + r.id + '">' +
             '<div class="fleet-card-top">' +
@@ -2109,6 +2138,7 @@
               '<span>Deck: <strong class="mono">' + loadStr + '</strong></span>' +
               '<span class="mono">' + Math.round(r.battery) + '%</span>' +
             '</div>' +
+            partLine +
             '<div class="bat-bar"><div class="bat-fill" style="width:' + Math.round(r.battery) + '%;background:' + batColor + '"></div></div>' +
           '</div>'
         );
@@ -2140,7 +2170,8 @@
         const cls = "q-" + m.status.toLowerCase();
         return (
           '<div class="queue-item">' +
-            '<span><strong>' + m.id + '</strong> · ' + m.lpn + ' (' + m.origin + ' &rarr; ' + m.dest + ')</span>' +
+            '<span><strong>' + m.id + '</strong> · ' + m.lpn + ' (' + m.origin + ' &rarr; ' + m.dest + ')' +
+                (m.part ? ' <span class="q-badge" style="background:rgba(251,191,36,0.16);color:#fde68a;">' + m.part.partNumber + ' ' + m.part.binLabel + ' · ' + m.part.binQty + ' pcs</span>' : "") + '</span>' +
             '<span>' +
               (m.priority === "RUSH" ? '<span class="q-badge q-rush">RUSH</span> ' : "") +
               (m.assignedRobot ? m.assignedRobot + " " : "") +
@@ -2171,13 +2202,15 @@
     el.cardPhysical.className = "sync-card" + (r.desync ? " state-error" : r.physicalLoad ? " state-ok" : "");
     el.chipPhysical.className = "sync-chip " + (r.desync ? "chip-error" : r.physicalLoad ? "chip-ok" : "chip-neutral");
     el.chipPhysical.textContent = r.desync ? "GHOST LOAD" : r.physicalLoad ? "OCCUPIED" : "CLEAR";
-    el.valPhysical.textContent = r.physicalLoad ? r.physicalLoad + " on lift deck" : "No physical load";
+    const physPart = r.physicalLoad ? findPartInfoForLpn(r.physicalLoad) : null;
+    el.valPhysical.textContent = r.physicalLoad ? r.physicalLoad + " on lift deck" + (physPart ? " · " + physPart.partNumber + " " + physPart.partName + " " + physPart.binLabel + " (" + physPart.binQty + " pcs)" : "") : "No physical load";
     el.metaPhysical.textContent = "Photo-eye: " + (r.physicalLoad ? "TRUE" : "FALSE") + " · " + sensorTxt;
 
     el.cardFleet.className = "sync-card" + (r.desync ? " state-error" : r.fleetLoadId ? " state-ok" : "");
     el.chipFleet.className = "sync-chip " + (r.desync ? "chip-error" : r.fleetLoadId ? "chip-ok" : "chip-neutral");
     el.chipFleet.textContent = r.desync ? "DESYNC / NULL" : r.fleetLoadId ? "TRACKED" : "IDLE";
-    el.valFleet.textContent = r.fleetLoadId ? "loadId: " + r.fleetLoadId : "loadId: null";
+    const fleetPart = r.fleetLoadId ? findPartInfoForLpn(r.fleetLoadId) : null;
+    el.valFleet.textContent = r.fleetLoadId ? "loadId: " + r.fleetLoadId + (fleetPart ? " · " + fleetPart.partNumber + " " + fleetPart.binLabel : "") : "loadId: null";
     el.metaFleet.textContent = mode === "persistent"
       ? "Scope: Persistent Vehicle Asset Ledger"
       : "Scope: Mission-scoped (ephemeral)";
@@ -2185,7 +2218,8 @@
     el.cardWms.className = "sync-card" + (r.desync ? " state-error" : " state-ok");
     el.chipWms.className = "sync-chip " + (r.desync ? "chip-error" : "chip-ok");
     el.chipWms.textContent = r.desync ? "EXCEPTION" : "SYNCED";
-    el.valWms.textContent = r.desync ? "Open WMS Ghost Exception" : "Loc: " + r.wmsLocation;
+    const wmsPart = findPartInfoForLpn(r.physicalLoad) || (r.mission && r.mission.part) || null;
+    el.valWms.textContent = (r.desync ? "Open WMS Ghost Exception" : "Loc: " + r.wmsLocation) + (wmsPart ? " · " + wmsPart.partNumber + " " + wmsPart.binLabel + " (QPC " + wmsPart.qpc + ", " + wmsPart.binQty + " pcs)" : "");
     el.metaWms.textContent = "ACKs: pick=" + (r.acks.pick ? "OK" : "—") + " · transit=" + (r.acks.transit ? "OK" : "—") + " · drop=" + (r.acks.drop ? "OK" : "—");
 
     if (sim.jsonView === "factsheet" && BROKER) {
@@ -2235,6 +2269,7 @@
     renderKpis();
     renderFleetCards();
     renderMissionQueue();
+    renderAllPartsHook();
     renderExceptions();
     renderPlcPanel();
     renderSelectedInspector();
@@ -2590,6 +2625,10 @@
   el.dispatchForm.addEventListener("submit", (e) => {
     e.preventDefault();
     if (sim.replayIndex !== null) returnToLive();
+    if (el.dispPart && el.dispPart.value) {
+      dispatchPart(el.dispPart.value, false);
+      return;
+    }
     queueMission({
       origin: el.dispOrigin.value,
       dest: el.dispDest.value,
@@ -2932,7 +2971,7 @@
   function resetWfRunner() {
     if (!WF || !sim.wfLab.tree) return;
     stopWfRunTimer();
-    sim.wfLab.runner = WF.createRunner(sim.wfLab.tree, sim.wfLab.labId);
+    sim.wfLab.runner = decorateWfRunnerWithPart(WF.createRunner(sim.wfLab.tree, sim.wfLab.labId), sim.wfLab.labId);
     syncFloorFromBlackboard(sim.wfLab.runner.getBlackboard());
     renderWfLab();
   }
@@ -3259,6 +3298,15 @@
       { k: "wmsLedgerLoadId", v: bb.wmsLedgerLoadId || "null", cls: bb.ghostLoad ? "bb-err" : bb.wmsLedgerLoadId ? "bb-ok" : "" },
       { k: "plcReady / plcAck", v: bb.plcReady + " / " + bb.plcAck, cls: bb.plcAck ? "bb-ok" : "" },
     ];
+    if (bb.partNumber) {
+      bbCards.push(
+        { k: "partNumber", v: bb.partNumber, cls: "" },
+        { k: "partName", v: bb.partName, cls: "" },
+        { k: "orderQty / qpc", v: bb.orderQty + " / " + bb.qpc, cls: "" },
+        { k: "binQty", v: bb.binQty + " pcs", cls: "" },
+        { k: "binLabel", v: bb.binLabel, cls: "" }
+      );
+    }
     el.wfBlackboard.innerHTML = bbCards
       .map((c) => '<div class="bb-card ' + c.cls + '"><span class="bb-key">' + c.k + '</span><span class="bb-val">' + c.v + '</span></div>')
       .join("");
@@ -3451,6 +3499,268 @@
     showToast("Reset run & Blackboard");
   });
 
+
+  // === v8.0: 12-PART MANUFACTURING CATALOG + QPC -> 1..3 BIN ENGINE ===
+  function findPartInfoForLpn(lpn) {
+    if (!lpn) return null;
+    const key = String(lpn).toUpperCase();
+    const bins = sim.parts.bins || {};
+    for (const pn of Object.keys(bins)) {
+      const hit = bins[pn].find((b) => b.lpn === key);
+      if (hit) return hit;
+    }
+    const m = sim.missions.find((mm) => mm.lpn === key && mm.part);
+    return m ? m.part : null;
+  }
+
+  function partShortLabelForLpn(lpn) {
+    const p = findPartInfoForLpn(lpn);
+    return p ? p.shortLabel || (p.partNumber + " B" + p.binIndex + "/" + p.totalBins) : null;
+  }
+
+  function vdaPartFields(p) {
+    if (!p) return {};
+    return {
+      partNumber: p.partNumber,
+      partName: p.partName,
+      orderQty: p.orderQty,
+      qpc: p.qpc,
+      binQty: p.binQty,
+      binIndex: p.binIndex,
+      totalBins: p.totalBins,
+      binLabel: p.binLabel,
+    };
+  }
+
+  function setPartBinStatus(m, status) {
+    if (!m || !m.part) return;
+    const list = sim.parts.bins[m.part.partNumber];
+    if (!list) return;
+    const b = list.find((x) => x.lpn === m.lpn);
+    if (b) b.status = status;
+  }
+
+  function resolvePartStation(id, fallback) {
+    const stations = getStationsMap();
+    return stations[id] && stations[id].type !== "CHARGE" ? id : fallback;
+  }
+
+  function dispatchPart(partNumber, silent) {
+    if (!PARTS) return 0;
+    const part = PARTS.findPart(sim.parts.catalog, partNumber);
+    if (!part) return 0;
+    const plan = PARTS.computeBinPlan(part.orderQty, part.qpc);
+    if (plan.exceedsMaxBins) {
+      showToast(part.partNumber + " needs " + plan.binsRequired + " bins — max is 3. Lower Order Qty or raise QPC.");
+      return 0;
+    }
+    const bins = PARTS.createBinMissionsForPart(part).map((b) => Object.assign({ status: "QUEUED" }, b));
+    sim.parts.bins[part.partNumber] = bins;
+    const origin = resolvePartStation(part.pickStation, "PICK-01");
+    let dest = resolvePartStation(part.dropStation, "DROP-04");
+    if (dest === origin) dest = origin === "DROP-04" ? "CONV-PLC" : "DROP-04";
+    bins.forEach((b) => queueMission({ origin: origin, dest: dest, lpn: b.lpn, priority: "NORMAL", targetRobot: "AUTO", part: b }));
+    addLog("info", "sync", "[PARTS] Dispatched " + part.partNumber + " " + part.name + ": " + plan.orderQty + " pcs / QPC " + plan.qpc + " = " + bins.length + " bin(s) [" + plan.binQuantities.join(", ") + "] " + origin + " -> " + dest + ".");
+    if (!silent) {
+      sim.playing = true;
+      showToast("Dispatched " + part.partNumber + " · " + bins.length + " bin(s)");
+      renderAll();
+    }
+    return bins.length;
+  }
+
+  function dispatchPartsWave() {
+    if (sim.replayIndex !== null) returnToLive();
+    let total = 0;
+    sim.parts.catalog.forEach((p) => { total += dispatchPart(p.partNumber, true); });
+    sim.playing = true;
+    addLog("ok", "sync", "[PARTS WAVE] Queued " + total + " bin missions across " + sim.parts.catalog.length + " manufacturing parts.");
+    showToast("12-Part Wave: " + total + " bins queued");
+    renderAll();
+  }
+
+  function stepperHtml(pn, key, value, label) {
+    return (
+      '<div class="part-stepper">' +
+        '<label>' + label + '</label>' +
+        '<button type="button" class="part-step-btn" data-pn="' + pn + '" data-key="' + key + '" data-delta="-1" aria-label="Decrease ' + label + '">&minus;</button>' +
+        '<input type="number" min="1" step="1" inputmode="numeric" value="' + value + '" data-pn="' + pn + '" data-key="' + key + '" aria-label="' + label + '" />' +
+        '<button type="button" class="part-step-btn" data-pn="' + pn + '" data-key="' + key + '" data-delta="1" aria-label="Increase ' + label + '">+</button>' +
+      '</div>'
+    );
+  }
+
+  function renderPartsPanel() {
+    if (!PARTS || !el.partsList) return;
+    const summary = PARTS.summarizeCatalog(sim.parts.catalog, sim.parts.bins);
+    el.partsKpis.innerHTML = [
+      '<span class="parts-kpi"><strong>' + summary.parts + '</strong> Parts</span>',
+      '<span class="parts-kpi">Total Bins <strong>' + summary.totalBins + '</strong></span>',
+      '<span class="parts-kpi">1-Bin <strong>' + summary.oneBin + '</strong> · 2-Bin <strong>' + summary.twoBin + '</strong> · 3-Bin <strong>' + summary.threeBin + '</strong></span>',
+      '<span class="parts-kpi">Bins Delivered <strong>' + summary.delivered + '</strong> / Pending <strong>' + summary.pending + '</strong></span>',
+      '<span class="parts-kpi">Pieces <strong>' + summary.deliveredPcs + '</strong> / ' + summary.totalPcs + '</span>',
+    ].join("");
+
+    el.partsList.innerHTML = sim.parts.catalog
+      .map((p) => {
+        const plan = PARTS.computeBinPlan(p.orderQty, p.qpc);
+        const tracked = sim.parts.bins[p.partNumber] || [];
+        const prog = PARTS.partProgress(p, tracked);
+        const shownBins = plan.exceedsMaxBins ? PARTS.MAX_BINS : plan.binsRequired;
+        const badgeCls = plan.exceedsMaxBins ? "bins-over" : "bins-" + plan.binsRequired;
+        const badgeTxt = plan.exceedsMaxBins ? plan.binsRequired + " BINS (>3)" : plan.binsRequired + (plan.binsRequired === 1 ? " BIN" : " BINS");
+        const pills = plan.binQuantities
+          .map((q, i) => {
+            const t = tracked[i];
+            const st = t && t.status ? t.status : "";
+            const mark = st === "DELIVERED" ? " &#10003;" : st === "GHOST" ? " &#9888;" : "";
+            return '<span class="part-bin-pill ' + (st ? "st-" + st : "") + '">Bin ' + (i + 1) + ": " + q + mark + '</span>';
+          })
+          .join("");
+        const pct = prog.totalBins ? Math.round((prog.delivered / prog.totalBins) * 100) : 0;
+        const progText = tracked.length
+          ? prog.delivered + "/" + prog.totalBins + " bins &middot; " + prog.pcsDelivered + "/" + plan.orderQty + " pcs"
+          : "0/" + shownBins + " bins &middot; 0/" + plan.orderQty + " pcs";
+        return (
+          '<div class="part-card ' + (plan.exceedsMaxBins ? "over-max" : "") + '" data-pn="' + p.partNumber + '">' +
+            '<div class="part-top">' +
+              '<div>' +
+                '<div class="part-pn">' + p.partNumber + ' · ' + p.category + '</div>' +
+                '<div class="part-name">' + p.name + '</div>' +
+                '<div class="part-route">' + p.pickStation + ' &rarr; ' + p.dropStation + ' · ' + p.weightKgPerBin + ' kg/full bin</div>' +
+              '</div>' +
+              '<span class="part-bin-badge ' + badgeCls + '">' + badgeTxt + '</span>' +
+            '</div>' +
+            '<div class="part-inputs">' +
+              stepperHtml(p.partNumber, "orderQty", p.orderQty, "Order Qty") +
+              stepperHtml(p.partNumber, "qpc", p.qpc, "QPC") +
+            '</div>' +
+            '<div class="part-bins">' + pills + '<span class="part-prog-text">' + plan.utilizationPct + '% bin fill</span></div>' +
+            (plan.exceedsMaxBins ? '<div class="part-warn">Needs ' + plan.binsRequired + ' bins — exceeds the 3-bin limit. Dispatch is blocked until Order Qty &le; 3 &times; QPC.</div>' : "") +
+            '<div class="part-progress"><div class="part-progress-fill" style="width:' + pct + '%"></div></div>' +
+            '<div class="part-bottom">' +
+              '<span class="part-prog-text">' + progText + '</span>' +
+              '<button type="button" class="btn btn-secondary btn-sm part-dispatch-btn" data-pn="' + p.partNumber + '"' + (plan.exceedsMaxBins ? " disabled" : "") + '>Dispatch Part</button>' +
+            '</div>' +
+          '</div>'
+        );
+      })
+      .join("");
+  }
+
+  function setPartValue(pn, key, value) {
+    const p = PARTS && PARTS.findPart(sim.parts.catalog, pn);
+    if (!p) return;
+    const n = Math.floor(Number(value));
+    p[key] = Number.isFinite(n) && n >= 1 ? Math.min(n, 99999) : 1;
+    delete sim.parts.bins[pn];
+    renderPartsPanel();
+    refreshPartDropdowns();
+  }
+
+  function refreshPartDropdowns() {
+    if (!PARTS) return;
+    const opts = sim.parts.catalog
+      .map((p) => {
+        const plan = PARTS.computeBinPlan(p.orderQty, p.qpc);
+        return '<option value="' + p.partNumber + '">' + p.partNumber + " · " + p.name + " (" + p.orderQty + " pcs / QPC " + p.qpc + " → " + plan.binsRequired + (plan.binsRequired === 1 ? " bin" : " bins") + ")</option>";
+      })
+      .join("");
+    if (el.dispPart) {
+      const prev = el.dispPart.value;
+      el.dispPart.innerHTML = '<option value="">Generic Pallet (no part)</option>' + opts;
+      el.dispPart.value = prev && PARTS.findPart(sim.parts.catalog, prev) ? prev : "";
+    }
+    if (el.wfPartSelect) {
+      const prevW = sim.wfLab.partNumber || "";
+      el.wfPartSelect.innerHTML = '<option value="">Default Pallet (LPN-401)</option>' + opts;
+      el.wfPartSelect.value = prevW && PARTS.findPart(sim.parts.catalog, prevW) ? prevW : "";
+    }
+  }
+
+  function togglePartsPanel(forceOpen) {
+    const next = forceOpen !== undefined ? forceOpen : !sim.parts.open;
+    sim.parts.open = next;
+    el.partsPanel.hidden = !next;
+    el.btnOpenParts.classList.toggle("active", next);
+    if (next) {
+      renderPartsPanel();
+      el.partsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  // Workflow Lab: overlay selected part metadata on the Blackboard without touching lab logic.
+  function decorateWfRunnerWithPart(runner, labId) {
+    if (!PARTS || !runner || !sim.wfLab.partNumber) return runner;
+    const part = PARTS.findPart(sim.parts.catalog, sim.wfLab.partNumber);
+    if (!part) return runner;
+    const bins = PARTS.createBinMissionsForPart(part);
+    const first = bins[0];
+    const baseGet = runner.getBlackboard;
+    runner.getBlackboard = function () {
+      const bb = baseGet();
+      bb.partNumber = part.partNumber;
+      bb.partName = part.name;
+      bb.orderQty = Number(part.orderQty);
+      bb.qpc = Number(part.qpc);
+      bb.binQty = first ? first.binQty : null;
+      bb.binIndex = 1;
+      bb.totalBins = bins.length;
+      bb.binLabel = "Bin 1/" + bins.length;
+      bb.partBinLpn = first ? first.lpn : null;
+      return bb;
+    };
+    return runner;
+  }
+
+  function renderAllPartsHook() {
+    if (sim.parts.open) renderPartsPanel();
+  }
+
+
+  // v8.0: Parts & QPC panel
+  el.btnOpenParts.addEventListener("click", () => togglePartsPanel());
+  el.btnCloseParts.addEventListener("click", () => togglePartsPanel(false));
+  el.btnDispatchPartsWave.addEventListener("click", dispatchPartsWave);
+  el.btnPartsReset.addEventListener("click", () => {
+    if (!PARTS) return;
+    sim.parts.catalog = PARTS.getDefaultCatalog();
+    sim.parts.bins = {};
+    refreshPartDropdowns();
+    renderPartsPanel();
+    showToast("Reset 12-part catalog to defaults");
+  });
+  el.partsList.addEventListener("click", (e) => {
+    const stepBtn = e.target.closest(".part-step-btn");
+    if (stepBtn) {
+      const p = PARTS.findPart(sim.parts.catalog, stepBtn.dataset.pn);
+      if (p) setPartValue(p.partNumber, stepBtn.dataset.key, Number(p[stepBtn.dataset.key]) + Number(stepBtn.dataset.delta));
+      return;
+    }
+    const dBtn = e.target.closest(".part-dispatch-btn");
+    if (dBtn) {
+      if (sim.replayIndex !== null) returnToLive();
+      dispatchPart(dBtn.dataset.pn, false);
+    }
+  });
+  el.partsList.addEventListener("change", (e) => {
+    const inp = e.target.closest("input[data-pn]");
+    if (inp) setPartValue(inp.dataset.pn, inp.dataset.key, inp.value);
+  });
+  el.dispPart.addEventListener("change", () => {
+    const p = PARTS && PARTS.findPart(sim.parts.catalog, el.dispPart.value);
+    if (!p) return;
+    const stations = getStationsMap();
+    if (stations[p.pickStation]) el.dispOrigin.value = p.pickStation;
+    if (stations[p.dropStation]) el.dispDest.value = p.dropStation;
+    const bins = PARTS.createBinMissionsForPart(p);
+    if (bins[0]) el.dispLpn.value = bins[0].lpn;
+  });
+  el.wfPartSelect.addEventListener("change", () => {
+    sim.wfLab.partNumber = el.wfPartSelect.value || "";
+    resetWfRunner();
+  });
+
   // Boot
   loadWfCompleted();
   loadSavedHwConfig();
@@ -3458,7 +3768,7 @@
   refreshDispatcherStations();
   resetAll(true);
   refreshDispatcherRobots();
-  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v7 ready! Tap 'Workflow Lab' for the Visual Node-and-Wire Flowchart & Spoiler-Free Tutorial Guide!");
+  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v8 ready! Tap 'Parts & QPC (12)' to dispatch 12 manufacturing parts split into 1-3 bins by Quantity Per Container!");
   renderAll();
   requestAnimationFrame(tick);
 })();

@@ -1,3 +1,8 @@
+## What's New in v8.0
+- **12-Part Manufacturing Catalog + QPC Bin Engine (`parts.js`):** 12 industrial parts with distinct order quantities. `binsRequired = ceil(Order Qty / QPC)` yields 4 parts with 1 bin, 4 with 2 bins and 4 with 3 bins (24 bins total). Each bin gets its own LPN such as `LPN-1009-B2OF3`.
+- **Parts & QPC (12) panel:** KPI pills, editable Order Qty / QPC steppers that recalculate bins and per-bin fill live, per-part delivery progress, Dispatch Part, Dispatch 12-Part Wave, and Reset Defaults.
+- **Integration:** Part + bin labels on the 2D floor and fleet cards, part fields in VDA 5050 `loads[]`, the 3-Way Monitor and the WMS Reconciliation Queue, a Part dropdown in the Mission Dispatcher, and a Part Load Selector in the Workflow Lab Blackboard.
+
 ## What's New in v7.0
 - **Visual Node-and-Wire Flowchart Canvas (tree-canvas.js):** Default view inside the Workflow Lab (with an instant **Visual Tree | List View** switcher synced to the same tree model). Auto-lays out non-overlapping (x, y) node boxes and smooth Bezier SVG wires with arrowheads, animated traveling signal pulses during **Step Next** / **Run Tree**, tap-to-select parent/node editing, a **Selected Node Inspector Bar** (station/retry param dropdown, move left/right, Breakpoint toggle, Delete, Blackboard Reads/Writes), and **Fit View / Zoom - / Zoom +** with touch scrolling for iPhone and desktop.
 - **Spoiler-Free Beginner Tutorial Guide (Tutorial Guide):** 5-section collapsible guide covering Behavior Tree Basics (with an unrelated Coffee Bot example), Blackboard Memory table, Node Reference Cards (Reads/Writes), 5-Step AMR Debugging Method, and No-Spoilers Lab Briefings — plus Socratic **Need a Hint?** nudges with zero leaked answer sequences.

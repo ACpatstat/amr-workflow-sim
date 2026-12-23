@@ -1388,3 +1388,50 @@ html, body {
 @media (max-width: 860px) {
   .tut-grid { grid-template-columns: 1fr; }
 }
+
+/* === v8.0 ADDITIONS (12-Part Manufacturing Catalog + QPC Bin Engine) === */
+.btn-parts { background: rgba(251,191,36,0.16); border-color: rgba(251,191,36,0.55); color: #fde68a; font-weight: 700; }
+.btn-parts:hover, .btn-parts.active { background: rgba(251,191,36,0.28); color: #fffbeb; }
+.tag-parts { background: rgba(251,191,36,0.18); color: #fde68a; border: 1px solid rgba(251,191,36,0.45); }
+.parts-panel { margin: 10px 14px; border: 1px solid rgba(251,191,36,0.4); border-radius: 12px; background: #0b1320; overflow: hidden; }
+.parts-panel[hidden] { display: none; }
+.parts-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 14px; background: #111c2e; border-bottom: 1px solid var(--border); }
+.parts-head-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.parts-kpis { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 4px; }
+.parts-kpi { padding: 5px 9px; border-radius: 999px; background: #0f1b2e; border: 1px solid var(--border-hi); font-family: var(--mono); font-size: 11px; color: #e2e8f0; }
+.parts-kpi strong { color: #fde68a; }
+.parts-formula { margin: 4px 14px 8px; font-size: 10.5px; color: var(--muted); }
+.parts-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 9px; padding: 0 14px 14px; }
+.part-card { background: #0d1626; border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; }
+.part-card.over-max { border-color: #f43f5e; }
+.part-top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.part-pn { font-family: var(--mono); font-size: 11px; color: #fbbf24; font-weight: 700; }
+.part-name { font-size: 12.5px; color: #f8fafc; font-weight: 600; }
+.part-route { font-family: var(--mono); font-size: 10.5px; color: #94a3b8; }
+.part-bin-badge { font-family: var(--mono); font-size: 10.5px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.bins-1 { background: rgba(16,185,129,0.18); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.5); }
+.bins-2 { background: rgba(34,211,238,0.16); color: #67e8f9; border: 1px solid rgba(34,211,238,0.5); }
+.bins-3 { background: rgba(167,139,250,0.18); color: #c4b5fd; border: 1px solid rgba(167,139,250,0.5); }
+.bins-over { background: rgba(244,63,94,0.18); color: #fda4af; border: 1px solid rgba(244,63,94,0.55); }
+.part-inputs { display: flex; gap: 8px; flex-wrap: wrap; }
+.part-stepper { display: flex; align-items: center; gap: 3px; }
+.part-stepper label { font-size: 10.5px; color: var(--muted); margin-right: 3px; }
+.part-stepper input { width: 58px; min-height: 32px; text-align: center; background: #080e17; color: #f8fafc; border: 1px solid var(--border-hi); border-radius: 6px; font-family: var(--mono); font-size: 12px; }
+.part-step-btn { min-width: 32px; min-height: 32px; border-radius: 6px; border: 1px solid var(--border-hi); background: #14223a; color: #e2e8f0; font-weight: 700; cursor: pointer; }
+.part-bins { display: flex; flex-wrap: wrap; gap: 4px; }
+.part-bin-pill { font-family: var(--mono); font-size: 10.5px; padding: 3px 6px; border-radius: 5px; background: #09101b; border: 1px solid var(--border); color: #cbd5e1; }
+.part-bin-pill.st-DELIVERED { border-color: #10b981; color: #6ee7b7; }
+.part-bin-pill.st-IN_TRANSIT, .part-bin-pill.st-QUEUED { border-color: #f59e0b; color: #fcd34d; }
+.part-bin-pill.st-GHOST, .part-bin-pill.st-FAULTED { border-color: #f43f5e; color: #fda4af; }
+.part-progress { height: 7px; border-radius: 999px; background: #0a1019; border: 1px solid var(--border); overflow: hidden; }
+.part-progress-fill { height: 100%; background: linear-gradient(90deg, #10b981, #34d399); transition: width 0.3s; }
+.part-bottom { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.part-prog-text { font-family: var(--mono); font-size: 10.5px; color: #94a3b8; }
+.part-warn { font-size: 10.5px; color: #fda4af; }
+.field-part { grid-column: 1 / -1; }
+.wf-part-select-row { display: flex; align-items: center; gap: 8px; margin: 0 0 7px; flex-wrap: wrap; }
+.wf-part-select-row select { flex: 1; min-width: 160px; min-height: 34px; background: #080e17; color: #f8fafc; border: 1px solid var(--border-hi); border-radius: 6px; font-size: 12px; }
+@media (max-width: 640px) {
+  .parts-list { grid-template-columns: 1fr; }
+  .parts-head-actions .btn { flex: 1; }
+}

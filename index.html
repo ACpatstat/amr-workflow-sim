@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sonic T3L2 AMR Fleet Simulator v7 — Visual Node-and-Wire Flowchart &amp; Beginner Tutorial</title>
+  <title>Sonic T3L2 AMR Fleet Simulator v8 — 12-Part QPC Bin Catalog, Visual Flowchart &amp; Workflow Lab</title>
   <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -24,7 +24,7 @@
         <div>
           <div class="brand-row">
             <h1>Sonic T3L2 AMR Fleet Simulator</h1>
-            <span class="ver-badge">v7.0</span>
+            <span class="ver-badge">v8.0</span>
             <span class="model-badge">Sonic T3L2</span>
           </div>
           <p class="subtitle">Multi-AMR SCADA/HMI · Behavior Tree Workflow Builder, Debug Lab &amp; Sonic T3L2</p>
@@ -75,6 +75,9 @@
           <span class="sl-lamp sl-green"></span>
           <span id="stack-light-text" class="mono">ANDON OK</span>
         </div>
+        <button id="btn-open-parts" class="btn btn-parts" type="button" title="Open the 12-Part Manufacturing Catalog &amp; QPC Bin Engine">
+          &#128230; Parts &amp; QPC (12)
+        </button>
         <button id="btn-open-wf-lab" class="btn btn-wflab" type="button" title="Open Beginner Behavior Tree Builder &amp; Debug Lab">
           &#127795; Workflow Lab
         </button>
@@ -156,7 +159,7 @@
       <div class="panel wf-lab-panel">
         <div class="panel-header wf-lab-head">
           <div class="panel-title">
-            <span class="tag tag-wflab">WORKFLOW LAB · v7</span>
+            <span class="tag tag-wflab">WORKFLOW LAB · v8</span>
             Sonic T3L2 Behavior Tree Builder &amp; Beginner Debug Lab
           </div>
           <div class="wf-head-actions">
@@ -282,6 +285,12 @@
               <span>LIVE BLACKBOARD (T3L2-07 MEMORY)</span>
               <span class="mono small-muted">Updates every step</span>
             </div>
+            <label class="wf-part-select-row">
+              <span class="mono small-muted">&#128230; Part Load Selector</span>
+              <select id="wf-part-select" aria-label="Workflow Lab Part Load Selector">
+                <option value="" selected>Default Pallet (LPN-401)</option>
+              </select>
+            </label>
             <div id="wf-blackboard" class="wf-blackboard mono"></div>
 
             <div class="wf-subhead" style="margin-top:10px;">
@@ -297,6 +306,24 @@
     </section>
 
     <!-- MAIN WORKSPACE -->
+    <!-- v8.0: 12-PART MANUFACTURING CATALOG & QPC BIN ENGINE -->
+    <section id="parts-panel" class="parts-panel" hidden aria-label="Parts and Bin Catalog">
+      <div class="parts-head">
+        <div class="panel-title">
+          <span class="tag tag-parts">PARTS &amp; QPC · v8</span>
+          &#128230; Parts &amp; Bin Catalog — 12 Manufacturing Parts (1&ndash;3 Bins by Quantity Per Container)
+        </div>
+        <div class="parts-head-actions">
+          <button id="btn-dispatch-parts-wave" class="btn btn-primary btn-sm" type="button">&#9654; Dispatch 12-Part Wave</button>
+          <button id="btn-parts-reset" class="btn btn-ghost btn-sm" type="button">&#8634; Reset Defaults</button>
+          <button id="btn-close-parts" class="btn btn-ghost btn-sm" type="button">Hide &#10005;</button>
+        </div>
+      </div>
+      <div id="parts-kpis" class="parts-kpis"></div>
+      <p class="parts-formula mono">Bins Required = ceil(Order Qty &divide; QPC) &nbsp;·&nbsp; each bin holds up to QPC pieces &nbsp;·&nbsp; max 3 bins per part</p>
+      <div id="parts-list" class="parts-list"></div>
+    </section>
+
     <main class="workspace">
       <!-- LEFT COLUMN -->
       <section class="floor-column">
@@ -608,6 +635,12 @@
             <span class="mono small-muted" id="queue-count-label">0 queued</span>
           </div>
           <form id="dispatch-form" class="dispatch-form">
+            <label class="field field-part">
+              <span>Part (12-Part Catalog)</span>
+              <select id="disp-part">
+                <option value="" selected>Generic Pallet (no part)</option>
+              </select>
+            </label>
             <label class="field">
               <span>Origin</span>
               <select id="disp-origin"></select>
@@ -828,7 +861,7 @@
   <aside id="notes-drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
     <div class="drawer-header">
       <div>
-        <span class="tag">ARCHITECTURE BRIEF · v7 · SONIC T3L2</span>
+        <span class="tag">ARCHITECTURE BRIEF · v8 · SONIC T3L2</span>
         <h2 id="drawer-title">Why AMRs Lose Load State (And How to Fix It)</h2>
       </div>
       <button id="btn-close-notes" class="btn btn-ghost" type="button" aria-label="Close Engineering Notes">&times;</button>
@@ -997,6 +1030,7 @@
   <script src="andon.js"></script>
   <script src="workflows.js"></script>
   <script src="tree-canvas.js"></script>
+  <script src="parts.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
