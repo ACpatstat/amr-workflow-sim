@@ -174,7 +174,7 @@
   function highlightJson(obj) {
     const raw = JSON.stringify(obj, null, 2);
     return raw.replace(
-      /("(\u[a-zA-Z0-9]{4}|\[^u]|[^\"])*"(s*:)?|(true|false|null)|-?d+(?:.d*)?(?:[eE][+-]?d+)?)/g,
+      /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
       (match) => {
         let cls = "json-num";
         if (/^"/.test(match)) {
@@ -863,7 +863,7 @@
 
   el.speedSlider.addEventListener("input", (e) => {
     state.speed = Number(e.target.value);
-    el.speedLabel.textContent = `${state.speed.toFixed(2).replace(/.00$/, ".0")}x`;
+    el.speedLabel.textContent = `${state.speed.toFixed(2).replace(/\.00$/, ".0")}x`;
   });
 
   el.btnFaultEstop.addEventListener("click", () => injectFault("ESTOP"));
