@@ -8,27 +8,32 @@
   const PAD_X = 32;
   const PAD_Y = 26;
 
-  function measureSubtreeWidth(node) {
+  function visibleKids(node, collapsed) {
+    if (!node || (collapsed && collapsed[node.id])) return [];
+    return Array.isArray(node.children) ? node.children : [];
+  }
+
+  function measureSubtreeWidth(node, collapsed) {
     if (!node) return NODE_W;
-    const kids = Array.isArray(node.children) ? node.children : [];
+    const kids = visibleKids(node, collapsed);
     if (kids.length === 0) return NODE_W;
     let total = 0;
     for (let i = 0; i < kids.length; i++) {
-      total += measureSubtreeWidth(kids[i]);
+      total += measureSubtreeWidth(kids[i], collapsed);
       if (i > 0) total += H_GAP;
     }
     return Math.max(NODE_W, total);
   }
 
-  function computeLayout(root) {
+  function computeLayout(root, collapsed) {
     if (!root) return { width: 320, height: 160, nodes: [], edges: [] };
-    const totalW = measureSubtreeWidth(root);
+    const totalW = measureSubtreeWidth(root, collapsed);
     const nodes = [];
     const edges = [];
     let maxY = PAD_Y + NODE_H;
 
     function place(node, leftX, depth, isRoot) {
-      const subW = measureSubtreeWidth(node);
+      const subW = measureSubtreeWidth(node, collapsed);
       const cx = leftX + subW / 2;
       const cy = PAD_Y + depth * (NODE_H + V_GAP) + NODE_H / 2;
       if (cy + NODE_H / 2 > maxY) maxY = cy + NODE_H / 2;
@@ -44,11 +49,11 @@
         isRoot: isRoot,
       });
 
-      const kids = Array.isArray(node.children) ? node.children : [];
+      const kids = visibleKids(node, collapsed);
       if (kids.length > 0) {
         let kidsTotalW = 0;
         const kidWidths = kids.map((k) => {
-          const w = measureSubtreeWidth(k);
+          const w = measureSubtreeWidth(k, collapsed);
           kidsTotalW += w;
           return w;
         });
@@ -97,7 +102,8 @@
   function accentForNode(node, catalog) {
     if (node.type === "CLEAR_LOAD_LOCAL") return { bar: "#f43f5e", bg: "#1b1019", text: "#fda4af" };
     const def = catalog[node.type] || {};
-    if (def.category === "control") return { bar: "#a78bfa", bg: "#15162b", text: "#ddd6fe" };
+    if (def.category === "control" || def.category === "logic") return { bar: "#a78bfa", bg: "#15162b", text: "#ddd6fe" };
+    if (def.category === "plant") return { bar: "#38bdf8", bg: "#0c1a24", text: "#bae6fd" };
     if (def.category === "navigation") return { bar: "#22d3ee", bg: "#0f1c29", text: "#a5f3fc" };
     if (def.category === "plc") return { bar: "#f59e0b", bg: "#1d1810", text: "#fde68a" };
     if (def.category === "condition") return { bar: "#f472b6", bg: "#21101c", text: "#fbcfe8" };
@@ -115,6 +121,15 @@
       WAIT_PLC_READY: "PLC_READY",
       CHARGE_IF_LOW: "CHARGE_LOW",
       CHECK_PART_VAR: "CHECK_PART_VAR",
+      LOAD_AT_LINESIDE: "Lineside?",
+      LOAD_ON_ROBOT: "On Robot?",
+      IN_AUTOMATIC: "Automatic?",
+      NOT_GROUP: "No group?",
+      LOAD_AT_TOPHATT: "Tophatt?",
+      TOPHATT_VACANT: "Vacant?",
+      UPDATE_DELIVER: "Deliver",
+      ROBOT_READY: "Ready?",
+      TRACK_LOAD: "Track Load",
     };
     return map[type] || type;
   }
@@ -136,6 +151,7 @@
     const selectedParentId = o.selectedParentId || null;
     const activeNodeId = o.activeNodeId || null;
     const zoom = o.zoom || 1;
+    const collapsed = o.collapsed || {};
 
     svgEl.setAttribute("viewBox", "0 0 " + layout.width + " " + layout.height);
     svgEl.style.width = Math.round(layout.width * zoom) + "px";
@@ -213,6 +229,9 @@
 
         return (
           '<g class="vc-node" data-nid="' + n.id + '" data-isctrl="' + (def.isControl ? "1" : "0") + '" transform="translate(' + left.toFixed(1) + ',' + top.toFixed(1) + ')" style="cursor:pointer;">' +
+            (def.isControl
+              ? '<text class="vc-expand" x="' + (item.w - 18) + '" y="24" fill="#e6edf7" font-size="12" font-weight="700">' + (collapsed[n.id] ? "+" : "−") + "</text>"
+              : "") +
             (isSelected
               ? '<rect x="-4" y="-4" width="' + (item.w + 8) + '" height="' + (item.h + 8) + '" rx="12" fill="none" stroke="#22d3ee" stroke-width="2" stroke-dasharray="5 3" />'
               : "") +
@@ -244,6 +263,8 @@
 
   function buildTutorialHtml(catalog) {
     const groups = [
+      { key: "logic", title: "AND, OR, and IF" },
+      { key: "plant", title: "Plant workflow" },
       { key: "control", title: "Control Flow Nodes" },
       { key: "navigation", title: "Navigation Nodes" },
       { key: "load", title: "Load & Sensor Nodes" },

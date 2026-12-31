@@ -31,6 +31,150 @@
       desc: "Retries its child up to N times if it fails.",
       reads: "Child status", writes: "Retry loop",
     },
+    AND: {
+      type: "AND",
+      category: "logic",
+      isControl: true,
+      label: "AND",
+      icon: "&",
+      desc: "AND is 1 only when every child is 1. If any child is 0, AND is 0.",
+      reads: "Child results", writes: "AND result",
+    },
+    OR: {
+      type: "OR",
+      category: "logic",
+      isControl: true,
+      label: "OR",
+      icon: "|",
+      desc: "OR is 1 when at least one child is 1. OR is 0 only when every child is 0.",
+      reads: "Child results", writes: "OR result",
+    },
+    IF: {
+      type: "IF",
+      category: "logic",
+      isControl: true,
+      label: "IF",
+      icon: "?",
+      desc: "IF asks child 1. If that answer is 1, run child 2 (yes). If that answer is 0, run child 3 (no).",
+      reads: "Question result", writes: "Chosen path",
+    },
+    START: {
+      type: "START",
+      category: "plant",
+      isControl: false,
+      label: "Start",
+      icon: "▶",
+      desc: "Starts the plant workflow.",
+      reads: "None", writes: "plantStarted",
+    },
+    TRACK_LOAD: {
+      type: "TRACK_LOAD",
+      category: "plant",
+      isControl: false,
+      label: "Track Load",
+      icon: "🏷",
+      desc: "Tracks the load ID on the blackboard.",
+      reads: "trackedLoadId", writes: "tracking",
+    },
+    LOAD_AT_LINESIDE: {
+      type: "LOAD_AT_LINESIDE",
+      category: "plant",
+      isControl: false,
+      label: "Load at Lineside?",
+      icon: "?",
+      desc: "SUCCESS when the fleet record says the load is at lineside PICK-01.",
+      reads: "fleetLocation", writes: "None",
+    },
+    LOAD_ON_ROBOT: {
+      type: "LOAD_ON_ROBOT",
+      category: "plant",
+      isControl: false,
+      label: "Load on Robot?",
+      icon: "?",
+      desc: "SUCCESS only when HAS_LOAD is 1, the load ID matches, automatic mode is 1, and the robot is not in TEST or MAINTENANCE.",
+      reads: "hasLoad, robotLoadId, inAutomatic, groups", writes: "None",
+    },
+    HAS_LOAD: {
+      type: "HAS_LOAD",
+      category: "plant",
+      isControl: false,
+      label: "Load on deck?",
+      icon: "?",
+      desc: "SUCCESS when HAS_LOAD is 1.",
+      reads: "hasLoad", writes: "None",
+    },
+    ID_MATCH: {
+      type: "ID_MATCH",
+      category: "plant",
+      isControl: false,
+      label: "Load ID match?",
+      icon: "?",
+      desc: "SUCCESS when Robot.LOAD_ID matches CARRIER_ID or the tracked LOAD_ID.",
+      reads: "robotLoadId, carrierId, trackedLoadId", writes: "None",
+    },
+    IN_AUTOMATIC: {
+      type: "IN_AUTOMATIC",
+      category: "plant",
+      isControl: false,
+      label: "In automatic mode?",
+      icon: "?",
+      desc: "SUCCESS when the robot is in automatic mode.",
+      reads: "inAutomatic", writes: "None",
+    },
+    NOT_GROUP: {
+      type: "NOT_GROUP",
+      category: "plant",
+      isControl: false,
+      label: "Not in TEST or MAINTENANCE?",
+      icon: "?",
+      desc: "SUCCESS when both group flags are 0.",
+      reads: "groupTest, groupMaint", writes: "None",
+    },
+    ROBOT_READY: {
+      type: "ROBOT_READY",
+      category: "plant",
+      isControl: false,
+      label: "Robot Ready?",
+      icon: "?",
+      desc: "SUCCESS when position is initialized and the robot is in automatic mode.",
+      reads: "positionInitialized, inAutomatic", writes: "None",
+    },
+    LOAD_AT_TOPHATT: {
+      type: "LOAD_AT_TOPHATT",
+      category: "plant",
+      isControl: false,
+      label: "Load at Tophatt?",
+      icon: "?",
+      desc: "SUCCESS when the load record is at Tophatt.",
+      reads: "fleetLocation", writes: "None",
+    },
+    TOPHATT_VACANT: {
+      type: "TOPHATT_VACANT",
+      category: "plant",
+      isControl: false,
+      label: "Tophatt Vacant?",
+      icon: "?",
+      desc: "SUCCESS when Tophatt is vacant.",
+      reads: "tophattVacant", writes: "None",
+    },
+    UPDATE_PICK: {
+      type: "UPDATE_PICK",
+      category: "plant",
+      isControl: false,
+      label: "Update - PICK",
+      icon: "⬆",
+      desc: "Records the pick. The load is now on the robot.",
+      reads: "fleetLocation", writes: "fleetLocation, hasLoad",
+    },
+    UPDATE_DELIVER: {
+      type: "UPDATE_DELIVER",
+      category: "plant",
+      isControl: false,
+      label: "Update - Deliver",
+      icon: "⬇",
+      desc: "Records the delivery at Tophatt.",
+      reads: "fleetLocation", writes: "fleetLocation, deliveredCleanly",
+    },
 
     // Navigation
     MOVE_TO: {
@@ -334,6 +478,16 @@
           makeNode("RELEASE_LOAD_ON_ACK"),
         ]),
     },
+    {
+      id: "lab9",
+      level: "Level 9 · Plant workflow",
+      title: "Build the plant workflow",
+      brief:
+        "Build the workflow from the plant pictures. Click a node to expand it. Drag AND, OR, IF, and the plant steps onto the tree. Load on Robot? is an AND of load on deck, ID match, automatic mode, and group flags.",
+      hint:
+        "Put Start and Track Load first. Use IF for Load at Lineside?. Put Load on Robot? under an AND. If you jog the robot, automatic mode becomes 0 and that AND fails.",
+      buildStarterTree: () => makeNode("AND", {}, []),
+    },
   ];
 
   // === TREE EDITING HELPERS ===
@@ -373,6 +527,25 @@
     const info = findParent(root, id);
     if (!info) return false;
     info.parent.children.splice(info.index, 1);
+    return true;
+  }
+
+  function isDescendant(root, ancestorId, maybeChildId) {
+    const ancestor = findNode(root, ancestorId);
+    if (!ancestor) return false;
+    return Boolean(findNode(ancestor, maybeChildId)) && ancestorId !== maybeChildId;
+  }
+
+  function reparentNode(root, id, newParentId) {
+    if (!root || !id || id === root.id || id === newParentId) return false;
+    if (isDescendant(root, id, newParentId)) return false;
+    const parent = findNode(root, newParentId);
+    const def = parent && NODE_CATALOG[parent.type];
+    if (!parent || !def || !def.isControl || !Array.isArray(parent.children)) return false;
+    const info = findParent(root, id);
+    if (!info) return false;
+    const node = info.parent.children.splice(info.index, 1)[0];
+    parent.children.push(node);
     return true;
   }
 
@@ -427,6 +600,17 @@
       plcTransferCommitted: false,
       glitchInjected: false,
       checkedPartVars: [],
+      plantStarted: 0,
+      hasLoad: 1,
+      inAutomatic: 1,
+      robotLoadId: "LPN-401",
+      carrierId: "CART-401",
+      trackedLoadId: "LPN-401",
+      groupTest: 0,
+      groupMaint: 0,
+      fleetLocation: "ON_ROBOT",
+      tophattVacant: 1,
+      positionInitialized: 1,
     };
   }
 
@@ -595,6 +779,68 @@
         return res;
       }
 
+      case "START": {
+        bb.plantStarted = 1;
+        return { status: "SUCCESS", msg: "Plant workflow started.", level: "ok" };
+      }
+      case "TRACK_LOAD": {
+        return { status: "SUCCESS", msg: "Tracking " + (bb.trackedLoadId || "LPN-401") + ".", level: "ok" };
+      }
+      case "LOAD_AT_LINESIDE": {
+        const ok = bb.fleetLocation === "PICK-01";
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Load at Lineside? fleet location is " + bb.fleetLocation + ".", level: ok ? "ok" : "warn" };
+      }
+      case "HAS_LOAD": {
+        const ok = bb.hasLoad === 1;
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Load on deck? " + (ok ? "1" : "0") + ".", level: ok ? "ok" : "error" };
+      }
+      case "ID_MATCH": {
+        const ok = bb.robotLoadId && (bb.robotLoadId === bb.carrierId || bb.robotLoadId === bb.trackedLoadId);
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Load ID match? " + (ok ? "1" : "0") + ".", level: ok ? "ok" : "error" };
+      }
+      case "IN_AUTOMATIC": {
+        const ok = bb.inAutomatic === 1;
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "In automatic mode? " + (ok ? "1" : "0") + ".", level: ok ? "ok" : "error" };
+      }
+      case "NOT_GROUP": {
+        const ok = bb.groupTest !== 1 && bb.groupMaint !== 1;
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Not in TEST or MAINTENANCE? " + (ok ? "1" : "0") + ".", level: ok ? "ok" : "error" };
+      }
+      case "LOAD_ON_ROBOT": {
+        const idOk = bb.robotLoadId && (bb.robotLoadId === bb.carrierId || bb.robotLoadId === bb.trackedLoadId);
+        const ok = bb.hasLoad === 1 && idOk && bb.inAutomatic === 1 && bb.groupTest !== 1 && bb.groupMaint !== 1;
+        return {
+          status: ok ? "SUCCESS" : "FAILURE",
+          msg: "Load on Robot? HAS_LOAD=" + bb.hasLoad + " ID=" + (idOk ? "1" : "0") + " automatic=" + bb.inAutomatic + ".",
+          level: ok ? "ok" : "error",
+        };
+      }
+      case "ROBOT_READY": {
+        const ok = bb.positionInitialized === 1 && bb.inAutomatic === 1;
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Robot Ready? position initialized=" + bb.positionInitialized + " automatic=" + bb.inAutomatic + ".", level: ok ? "ok" : "error" };
+      }
+      case "LOAD_AT_TOPHATT": {
+        const ok = bb.fleetLocation === "TOPHATT";
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Load at Tophatt? " + (ok ? "1" : "0") + ".", level: ok ? "ok" : "warn" };
+      }
+      case "TOPHATT_VACANT": {
+        const ok = bb.tophattVacant === 1;
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Tophatt Vacant? " + (ok ? "1" : "0") + ".", level: ok ? "ok" : "error" };
+      }
+      case "UPDATE_PICK": {
+        bb.hasLoad = 1;
+        bb.fleetLocation = "ON_ROBOT";
+        bb.pickedAtPick01 = true;
+        return { status: "SUCCESS", msg: "Update - PICK. Load is on the robot.", level: "ok" };
+      }
+      case "UPDATE_DELIVER": {
+        bb.hasLoad = 0;
+        bb.fleetLocation = "TOPHATT";
+        bb.deliveredCleanly = true;
+        bb.deliveredStation = "TOPHATT";
+        return { status: "SUCCESS", msg: "Update - Deliver. Load is at Tophatt.", level: "ok" };
+      }
+
       case "CHARGE_IF_LOW": {
         if (bb.battery < 25) {
           bb.robotPos = "CHARGE";
@@ -619,7 +865,21 @@
     return { status: probeRunner.getStatus(), bb: probeRunner.getBlackboard() };
   }
 
+  function treeHasLogic(node) {
+    if (!node) return false;
+    if (node.type === "AND" || node.type === "OR" || node.type === "IF") return true;
+    return (node.children || []).some(treeHasLogic);
+  }
+
   function evaluateLabGoals(labId, bb, runStatus, tree, opts) {
+    if (labId === "lab9") {
+      const items = [
+        { text: "Start the plant workflow", done: bb.plantStarted === 1 },
+        { text: "Load on Robot? passed while automatic mode is 1", done: runStatus === "SUCCESS" && bb.inAutomatic === 1 },
+        { text: "Tree uses AND, OR, or IF", done: treeHasLogic(tree) },
+      ];
+      return { passed: items.every((i) => i.done), items: items };
+    }
     if (labId === "lab6") {
       const ran = runStatus === "SUCCESS" || runStatus === "FAILURE";
       const checkedPlasticsOnRun = Array.isArray(bb.checkedPartVars) && bb.checkedPartVars.some((c) => c.check === "material == Plastics");
@@ -724,6 +984,7 @@
   // v8.1: optional 3rd arg partContext = { part, bin } puts the selected part's material & handling variables on the Blackboard.
   function createRunner(tree, labId, partContext, opts) {
     const bb = createInitialBlackboard(labId);
+    if (opts && opts.jogged) bb.inAutomatic = 0;
     if (partContext && partContext.part) {
       const part = partContext.part;
       const bin = partContext.bin || {};
@@ -773,7 +1034,7 @@
       while (stack.length > 0) {
         const top = stack[stack.length - 1];
         const n = top.node;
-        if (n.type === "SEQUENCE") {
+        if (n.type === "SEQUENCE" || n.type === "AND") {
           if (childResult === "FAILURE") {
             nodeStatus[n.id] = "FAILURE";
             stack.pop();
@@ -788,7 +1049,7 @@
             continue;
           }
           return null; // more children to run
-        } else if (n.type === "FALLBACK") {
+        } else if (n.type === "FALLBACK" || n.type === "OR") {
           if (childResult === "SUCCESS") {
             nodeStatus[n.id] = "SUCCESS";
             stack.pop();
@@ -803,6 +1064,19 @@
             continue;
           }
           return null;
+        } else if (n.type === "IF") {
+          const kids = n.children || [];
+          if (top.ifPhase !== "branch") {
+            top.ifPhase = "branch";
+            top.childIdx = childResult === "SUCCESS" ? 1 : 2;
+            if (top.childIdx < kids.length) return null;
+            nodeStatus[n.id] = childResult;
+            stack.pop();
+            continue;
+          }
+          nodeStatus[n.id] = childResult;
+          stack.pop();
+          continue;
         } else if (n.type === "RETRY") {
           if (childResult === "SUCCESS") {
             nodeStatus[n.id] = "SUCCESS";
@@ -857,7 +1131,26 @@
             }
             continue;
           }
-          if (top.childIdx < kids.length) {
+          if (n.type === "IF") {
+            if (top.ifPhase !== "branch") top.childIdx = 0;
+            if (top.childIdx < kids.length && !(top.ifPhase === "branch" && top.childIdx >= kids.length)) {
+              const nextChild = kids[top.childIdx];
+              if (nextChild) {
+                stack.push({
+                  node: nextChild,
+                  childIdx: 0,
+                  attemptsLeft: (nextChild.params && nextChild.params.attempts) || 2,
+                });
+                continue;
+              }
+            }
+            const stuck = propagateResult("FAILURE");
+            if (stuck) {
+              status = stuck;
+              return { done: true, status: status };
+            }
+            continue;
+          } else if (top.childIdx < kids.length) {
             const nextChild = kids[top.childIdx];
             stack.push({
               node: nextChild,
@@ -936,6 +1229,7 @@
     addChildNode: addChildNode,
     deleteNode: deleteNode,
     moveNode: moveNode,
+    reparentNode: reparentNode,
     updateNodeParam: updateNodeParam,
     toggleBreakpoint: toggleBreakpoint,
     createRunner: createRunner,

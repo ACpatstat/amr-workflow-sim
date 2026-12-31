@@ -94,7 +94,10 @@
     hwConfig: Object.assign({}, DEFAULT_HW_CONFIG),
     wfLab: {
       open: false,
-      labId: "lab1",
+      collapsed: {},
+      expandedId: null,
+      labId: "lab9",
+      jogged: false,
       tree: null,
       selectedParentId: null,
       selectedNodeId: null,
@@ -346,6 +349,8 @@
     wfVisualSvg: document.getElementById("wf-visual-svg"),
     wfVisualFailBanner: document.getElementById("wf-visual-fail-banner"),
     wfSelectedBar: document.getElementById("wf-selected-bar"),
+    wfNodeExpand: document.getElementById("wf-node-expand"),
+    btnWfJog: document.getElementById("btn-wf-jog"),
     wfSelTitle: document.getElementById("wf-sel-title"),
     wfSelRw: document.getElementById("wf-sel-rw"),
     wfSelParam: document.getElementById("wf-sel-param"),
@@ -3073,7 +3078,7 @@
   function resetWfRunner() {
     if (!WF || !sim.wfLab.tree) return;
     stopWfRunTimer();
-    sim.wfLab.runner = WF.createRunner(sim.wfLab.tree, sim.wfLab.labId, getWfPartContext());
+    sim.wfLab.runner = WF.createRunner(sim.wfLab.tree, sim.wfLab.labId, getWfPartContext(), { jogged: Boolean(sim.wfLab.jogged) });
     syncFloorFromBlackboard(sim.wfLab.runner.getBlackboard());
     renderWfLab();
   }
@@ -3140,6 +3145,8 @@
   function renderWfPalette() {
     if (!WF || !el.wfPalette) return;
     const groups = [
+      { key: "logic", title: "AND, OR, IF" },
+      { key: "plant", title: "Plant workflow" },
       { key: "navigation", title: "Navigation" },
       { key: "load", title: "Load & Sensors" },
       { key: "condition", title: "Condition / Variable Check" },
@@ -3156,7 +3163,7 @@
               nodes
                 .map(
                   (n) =>
-                    '<button type="button" class="wf-pal-btn cat-' + n.category + '" data-ntype="' + n.type + '" title="' + n.desc + '">' +
+                    '<button type="button" draggable="true" class="wf-pal-btn cat-' + n.category + '" data-ntype="' + n.type + '" title="' + n.desc + '">' +
                       n.icon + ' ' + n.label +
                     '</button>'
                 )
@@ -3169,17 +3176,60 @@
 
     el.wfPalette.querySelectorAll(".wf-pal-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const added = WF.addChildNode(sim.wfLab.tree, sim.wfLab.selectedParentId, btn.dataset.ntype);
-        if (added) {
-          sim.wfLab.selectedNodeId = added.id;
-          if (WF.NODE_CATALOG[added.type].isControl) {
-            sim.wfLab.selectedParentId = added.id;
-          }
-          resetWfRunner();
-          showToast("Added " + added.type + " to tree");
-        }
+        addPaletteNode(btn.dataset.ntype, sim.wfLab.selectedParentId);
+      });
+      btn.addEventListener("dragstart", (e) => {
+        e.dataTransfer.setData("text/wf-type", btn.dataset.ntype);
+        e.dataTransfer.effectAllowed = "copy";
       });
     });
+  }
+
+  function addPaletteNode(type, parentId) {
+    const parent = WF.findNode(sim.wfLab.tree, parentId) || sim.wfLab.tree;
+    const targetId = WF.NODE_CATALOG[parent.type] && WF.NODE_CATALOG[parent.type].isControl ? parent.id : sim.wfLab.tree.id;
+    const added = WF.addChildNode(sim.wfLab.tree, targetId, type);
+    if (!added) return;
+    sim.wfLab.selectedNodeId = added.id;
+    sim.wfLab.expandedId = added.id;
+    if (WF.NODE_CATALOG[added.type].isControl) sim.wfLab.selectedParentId = added.id;
+    resetWfRunner();
+    showToast("Added " + (WF.NODE_CATALOG[added.type].label || added.type));
+  }
+
+  function selectAndExpand(nid) {
+    const node = WF.findNode(sim.wfLab.tree, nid);
+    if (!node) return;
+    sim.wfLab.selectedNodeId = node.id;
+    sim.wfLab.expandedId = sim.wfLab.expandedId === node.id ? null : node.id;
+    if (WF.NODE_CATALOG[node.type] && WF.NODE_CATALOG[node.type].isControl) {
+      sim.wfLab.selectedParentId = node.id;
+    }
+    renderWfLab();
+  }
+
+  function dropOnNode(targetId, dataTransfer) {
+    const type = dataTransfer.getData("text/wf-type");
+    const movingId = dataTransfer.getData("text/wf-node");
+    const target = WF.findNode(sim.wfLab.tree, targetId);
+    if (!target) return;
+    if (type) {
+      const parentId = WF.NODE_CATALOG[target.type] && WF.NODE_CATALOG[target.type].isControl
+        ? target.id
+        : (WF.findParent(sim.wfLab.tree, target.id) || { parent: sim.wfLab.tree }).parent.id;
+      addPaletteNode(type, parentId);
+      return;
+    }
+    if (movingId) {
+      const parentId = WF.NODE_CATALOG[target.type] && WF.NODE_CATALOG[target.type].isControl
+        ? target.id
+        : (WF.findParent(sim.wfLab.tree, target.id) || { parent: sim.wfLab.tree }).parent.id;
+      if (WF.reparentNode(sim.wfLab.tree, movingId, parentId)) {
+        sim.wfLab.selectedNodeId = movingId;
+        resetWfRunner();
+        showToast("Moved node");
+      }
+    }
   }
 
   function renderBtNodeHtml(node, depth, statuses, messages, isRoot) {
@@ -3248,6 +3298,33 @@
     return html;
   }
 
+  function renderNodeExpand() {
+    if (!el.wfNodeExpand) return;
+    const node = sim.wfLab.expandedId && WF ? WF.findNode(sim.wfLab.tree, sim.wfLab.expandedId) : null;
+    if (!node) {
+      el.wfNodeExpand.hidden = true;
+      el.wfNodeExpand.innerHTML = "";
+      return;
+    }
+    const def = WF.NODE_CATALOG[node.type] || { label: node.type, desc: "" };
+    const kids = Array.isArray(node.children) ? node.children.length : 0;
+    el.wfNodeExpand.hidden = false;
+    el.wfNodeExpand.innerHTML =
+      "<strong>" + (def.label || node.type) + "</strong>" +
+      "<p>" + (def.desc || "") + "</p>" +
+      (def.isControl
+        ? "<p>Children: " + kids + ". Drop a palette node here to add it. IF uses child 1 as the question, child 2 as yes, and child 3 as no.</p>"
+        : "<p>This is a step. Drop it onto an AND, OR, IF, or SEQUENCE node to place it.</p>") +
+      '<button type="button" class="btn btn-ghost btn-sm" data-wf-collapse="' + node.id + '">Collapse children</button>';
+    const collapseBtn = el.wfNodeExpand.querySelector("[data-wf-collapse]");
+    if (collapseBtn) {
+      collapseBtn.addEventListener("click", () => {
+        sim.wfLab.collapsed[node.id] = !sim.wfLab.collapsed[node.id];
+        renderWfLab();
+      });
+    }
+  }
+
   function renderWfLab() {
     if (!WF || !sim.wfLab.tree || !sim.wfLab.runner) return;
 
@@ -3283,6 +3360,8 @@
       .map((g) => '<li class="wf-goal-item ' + (g.done ? "done" : "") + '"><span>' + (g.done ? "✅" : "⬜") + '</span><span>' + g.text + '</span></li>')
       .join("");
 
+    if (el.btnWfJog) el.btnWfJog.hidden = sim.wfLab.labId !== "lab9";
+    renderNodeExpand();
     el.wfRunStatus.textContent = status;
     el.wfRunStatus.className = "sync-chip " + (status === "SUCCESS" ? "chip-ok" : status === "FAILURE" ? "chip-error" : status === "RUNNING" || status === "PAUSED_BP" ? "chip-warn" : "chip-neutral");
 
@@ -3307,7 +3386,7 @@
       const selNode = WF.findNode(sim.wfLab.tree, sim.wfLab.selectedNodeId) || sim.wfLab.tree;
       sim.wfLab.selectedNodeId = selNode.id;
 
-      const layout = TC.computeLayout(sim.wfLab.tree);
+      const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed);
       TC.renderSvg(el.wfVisualSvg, layout, {
         statuses: statuses,
         messages: messages,
@@ -3316,20 +3395,35 @@
         selectedParentId: sim.wfLab.selectedParentId,
         catalog: WF.NODE_CATALOG,
         zoom: sim.wfLab.zoom,
+        collapsed: sim.wfLab.collapsed,
       });
       el.vcZoomLabel.textContent = Math.round(sim.wfLab.zoom * 100) + "%";
 
       // Bind tap-to-select on SVG node boxes
       el.wfVisualSvg.querySelectorAll(".vc-node").forEach((g) => {
-        g.addEventListener("click", () => {
+        g.setAttribute("draggable", "true");
+        g.addEventListener("click", (e) => {
           const nid = g.getAttribute("data-nid");
-          const node = WF.findNode(sim.wfLab.tree, nid);
-          if (!node) return;
-          sim.wfLab.selectedNodeId = node.id;
-          if (WF.NODE_CATALOG[node.type] && WF.NODE_CATALOG[node.type].isControl) {
-            sim.wfLab.selectedParentId = node.id;
+          if (e.target.classList && e.target.classList.contains("vc-expand")) {
+            sim.wfLab.collapsed[nid] = !sim.wfLab.collapsed[nid];
+            renderWfLab();
+            return;
           }
-          renderWfLab();
+          selectAndExpand(nid);
+        });
+        g.addEventListener("dragstart", (e) => {
+          e.dataTransfer.setData("text/wf-node", g.getAttribute("data-nid"));
+          e.dataTransfer.effectAllowed = "move";
+        });
+        g.addEventListener("dragover", (e) => {
+          e.preventDefault();
+          g.classList.add("drop-target");
+        });
+        g.addEventListener("dragleave", () => g.classList.remove("drop-target"));
+        g.addEventListener("drop", (e) => {
+          e.preventDefault();
+          g.classList.remove("drop-target");
+          dropOnNode(g.getAttribute("data-nid"), e.dataTransfer);
         });
       });
 
@@ -3377,11 +3471,15 @@
     // List View (always synced when open)
     el.wfTreeView.innerHTML = renderBtNodeHtml(sim.wfLab.tree, 0, statuses, messages, true);
 
-    el.wfTreeView.querySelectorAll(".bt-row[data-isctrl='1']").forEach((row) => {
+    el.wfTreeView.querySelectorAll(".bt-row").forEach((row) => {
       row.addEventListener("click", (e) => {
         if (e.target.closest("button, select")) return;
-        sim.wfLab.selectedParentId = row.dataset.nid;
-        renderWfLab();
+        selectAndExpand(row.dataset.nid);
+      });
+      row.addEventListener("dragover", (e) => e.preventDefault());
+      row.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropOnNode(row.dataset.nid, e.dataTransfer);
       });
     });
     el.wfTreeView.querySelectorAll(".bt-bp-btn").forEach((btn) => {
@@ -3420,6 +3518,14 @@
       { k: "wmsLedgerLoadId", v: bb.wmsLedgerLoadId || "null", cls: bb.ghostLoad ? "bb-err" : bb.wmsLedgerLoadId ? "bb-ok" : "" },
       { k: "plcReady / plcAck", v: bb.plcReady + " / " + bb.plcAck, cls: bb.plcAck ? "bb-ok" : "" },
     ];
+    if (sim.wfLab.labId === "lab9") {
+      bbCards.push(
+        { k: "hasLoad", v: String(bb.hasLoad), cls: bb.hasLoad === 1 ? "bb-ok" : "bb-err" },
+        { k: "inAutomatic", v: String(bb.inAutomatic), cls: bb.inAutomatic === 1 ? "bb-ok" : "bb-err" },
+        { k: "robotLoadId", v: bb.robotLoadId || "null", cls: "" },
+        { k: "fleetLocation", v: bb.fleetLocation || "null", cls: "" }
+      );
+    }
     if (bb.partNumber) {
       bbCards.push(
         { k: "partNumber", v: bb.partNumber, cls: "" },
@@ -3474,7 +3580,7 @@
       sim.playing = false; // pause background wave so Alan can debug T3L2-07 cleanly
       if (!sim.wfLab.tree) {
         renderWfPalette();
-        loadWfLab("lab1", false);
+        loadWfLab("lab9", false);
       } else {
         renderWfLab();
       }
@@ -3487,6 +3593,14 @@
 
   el.btnOpenWfLab.addEventListener("click", () => toggleWfLab());
   el.btnCloseWfLab.addEventListener("click", () => toggleWfLab(false));
+  if (el.btnWfJog) {
+    el.btnWfJog.addEventListener("click", () => {
+      sim.wfLab.jogged = !sim.wfLab.jogged;
+      resetWfRunner();
+      showToast(sim.wfLab.jogged ? "Robot jogged. Automatic mode is 0." : "Robot returned to automatic mode.");
+    });
+  }
+  toggleWfLab(true);
   el.btnWfHint.addEventListener("click", () => { el.wfHintBox.hidden = !el.wfHintBox.hidden; });
   el.btnWfResetLab.addEventListener("click", () => {
     loadWfLab(sim.wfLab.labId, true);
@@ -4971,7 +5085,7 @@
   }
   if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => toggleRecoveryLab());
 
-  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v11.2 ready! Choose Beginner, Casual, or Advanced, then open a lab.");
+  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.1 ready. Build the tree: click a node to expand it, or drag a node onto the workflow.");
   renderAll();
   requestAnimationFrame(tick);
 })();
