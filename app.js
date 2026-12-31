@@ -4971,7 +4971,7 @@
   }
   if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => toggleRecoveryLab());
 
-  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v11.1.2 ready! Open Lost Load Recovery to practice a manual move, or try the 3-Agent Industrial Crew inside AI Dispatcher Lab.");
+  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v11.2 ready! Choose Beginner, Casual, or Advanced, then open a lab.");
   renderAll();
   requestAnimationFrame(tick);
 })();

@@ -1,3 +1,8 @@
+## What's New in v11.2
+- **Learning modes:** Beginner, Casual, and Advanced. Each mode explains the same sections at a different depth.
+- **Boolean logic:** a sectioned lesson on 1/0, AND, OR, NOT, and IF, with on/off switches you can try.
+- Includes the v11.1.2 Lost Load Recovery polish: 1/0 status questions, a VDA true/false legend, Supervisor confirm on escalate, Case G idle pause, one next-step line, and no-spoiler fix choices.
+
 ## What's New in v11.1.2
 - Lost Load Recovery polish: 1/0 status questions, a VDA true/false legend, Supervisor confirm on escalate, and Case G no longer pauses an idle robot.
 - One next-step line, the goal checklist at the top, and a collapsed How to debug panel.
