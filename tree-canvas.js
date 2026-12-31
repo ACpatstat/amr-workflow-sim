@@ -881,6 +881,17 @@
     const bareOnce = idsOf(WF.cloneTree(bare), []).join(",");
     const bareTwice = idsOf(WF.cloneTree(bare), []).join(",");
     if (bareOnce !== bareTwice) failures.push("id-less clone ids changed on re-import");
+    const leadTree = WF.cloneTree({ id: "n_2", type: "SEQUENCE", children: [{ type: "START" }] });
+    const leadAdded = WF.addChildNode(leadTree, leadTree.id, "TRACK_LOAD");
+    const leadIds = idsOf(leadTree, []);
+    if (!leadAdded || new Set(leadIds).size !== leadIds.length) failures.push("palette add after n_2 import reused an id");
+    if (leadIds.join(",") === "n_2,n_0_0,n_2") failures.push("palette add after n_2 import reused an id");
+    const marker = WF.makeNode("START");
+    const nextSeq = Number(String(marker.id).replace(/^n_/, "")) + 1;
+    const collideTree = WF.cloneTree({ id: "n_" + nextSeq, type: "SEQUENCE", children: [{ type: "START" }] });
+    const collideAdded = WF.addChildNode(collideTree, collideTree.id, "TRACK_LOAD");
+    const collideIds = idsOf(collideTree, []);
+    if (!collideAdded || new Set(collideIds).size !== collideIds.length) failures.push("palette add reused an id already in the tree");
     if (failures.length) {
       failures.forEach((line) => console.error(line));
       throw new Error("layout invariant check failed");

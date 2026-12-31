@@ -319,11 +319,35 @@
   const STATIONS = ["PICK-01", "BUF-02", "CONV-PLC", "DROP-04", "CHARGE"];
 
   let idSeq = 1;
-  function makeNode(type, params, children) {
+  function collectTreeIds(node, ids, seen) {
+    if (!node || seen.has(node)) return;
+    seen.add(node);
+    if (node.id) ids.add(node.id);
+    if (Array.isArray(node.children)) {
+      node.children.forEach((child) => collectTreeIds(child, ids, seen));
+    }
+  }
+
+  function claimUniqueId(base, ids) {
+    let id = base;
+    let suffix = 2;
+    while (ids.has(id)) {
+      id = base + "_" + suffix;
+      suffix += 1;
+    }
+    ids.add(id);
+    return id;
+  }
+
+  function makeNode(type, params, children, usedIds) {
     const def = NODE_CATALOG[type];
     const p = Object.assign({}, def && def.defaultParams ? def.defaultParams : {}, params || {});
+    const ids = usedIds instanceof Set ? usedIds : new Set();
+    if (Array.isArray(children)) {
+      children.forEach((child) => collectTreeIds(child, ids, new Set()));
+    }
     const node = {
-      id: "n_" + (idSeq++),
+      id: claimUniqueId("n_" + (idSeq++), ids),
       type: type,
       params: p,
       breakpoint: false,
@@ -334,33 +358,13 @@
     return node;
   }
 
-  function collectTreeIds(node, ids, seen) {
-    if (!node || seen.has(node)) return;
-    seen.add(node);
-    if (node.id) ids.add(node.id);
-    if (Array.isArray(node.children)) {
-      node.children.forEach((child) => collectTreeIds(child, ids, seen));
-    }
-  }
-
-  function uniquePathId(path, ids) {
-    let id = "n_" + path;
-    let suffix = 2;
-    while (ids.has(id)) {
-      id = "n_" + path + "_" + suffix;
-      suffix += 1;
-    }
-    ids.add(id);
-    return id;
-  }
-
   function cloneTree(node) {
     if (!node) return null;
     const ids = new Set();
     collectTreeIds(node, ids, new Set());
     function copyNode(src, path) {
       const copy = {
-        id: src.id || uniquePathId(path, ids),
+        id: src.id || claimUniqueId("n_" + path, ids),
         type: src.type,
         params: Object.assign({}, src.params || {}),
         breakpoint: Boolean(src.breakpoint),
@@ -554,7 +558,9 @@
     if (!NODE_CATALOG[nodeType]) return null;
     let target = findNode(root, parentId);
     if (!target || !Array.isArray(target.children)) target = root;
-    const child = makeNode(nodeType, customParams);
+    const ids = new Set();
+    collectTreeIds(root, ids, new Set());
+    const child = makeNode(nodeType, customParams, undefined, ids);
     target.children.push(child);
     return child;
   }
