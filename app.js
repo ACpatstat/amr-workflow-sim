@@ -3517,6 +3517,10 @@
       mini.addEventListener("pointerup", endDrag, { signal: ac.signal });
       mini.addEventListener("pointercancel", endDrag, { signal: ac.signal });
       mini.addEventListener("lostpointercapture", endDrag, { signal: ac.signal });
+      const onEsc = (ev) => {
+        if (ev.key === "Escape") endDrag();
+      };
+      window.addEventListener("keydown", onEsc, { signal: ac.signal });
     });
   }
 
@@ -3593,10 +3597,13 @@
             if (live) live.setAttribute("transform", "translate(" + nodeItemLive.x.toFixed(1) + "," + nodeItemLive.y.toFixed(1) + ")");
           });
           redrawEdges();
+          highlightDropTarget(nid, ev.clientX, ev.clientY);
         };
         const onUp = (ev) => {
           window.removeEventListener("pointermove", onMove);
           window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          clearDropHighlight();
           if (moved) {
             if ((sim.wfLab.treeLayout || "workflow") === "web" && TC.settleWeb) {
               const pinned = {};
@@ -3609,10 +3616,9 @@
               positions[nid] = { x: item.x, y: item.y };
             }
             writeTreePos(positions);
-            const target = document.elementFromPoint(ev.clientX, ev.clientY);
-            const dropNode = target && target.closest ? target.closest(".vc-node") : null;
-            if (dropNode && dropNode.getAttribute("data-nid") !== nid) {
-              dropOnNode(dropNode.getAttribute("data-nid"), { getData: (k) => (k === "text/wf-node" ? nid : "") });
+            const targetId = hitTestDropTarget(ev.clientX, ev.clientY, nid);
+            if (targetId) {
+              dropOnNode(targetId, { getData: (k) => (k === "text/wf-node" ? nid : "") });
             }
             return;
           }
@@ -3633,6 +3639,7 @@
         };
         window.addEventListener("pointermove", onMove);
         window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
       });
       g.addEventListener("dragover", (e) => {
         e.preventDefault();
@@ -3717,16 +3724,83 @@
       addPaletteNode(type, parentId);
       return;
     }
-    if (movingId) {
-      const parentId = WF.NODE_CATALOG[target.type] && WF.NODE_CATALOG[target.type].isControl
-        ? target.id
-        : (WF.findParent(sim.wfLab.tree, target.id) || { parent: sim.wfLab.tree }).parent.id;
-      if (WF.reparentNode(sim.wfLab.tree, movingId, parentId)) {
-        sim.wfLab.selectedNodeId = movingId;
-        resetWfRunner();
-        showToast("Moved node");
-      }
+    if (movingId) reparentOnto(movingId, targetId);
+  }
+
+  function subtreeIds(node, out) {
+    if (!node) return out;
+    out.add(node.id);
+    (node.children || []).forEach((child) => subtreeIds(child, out));
+    return out;
+  }
+
+  function reparentBlockReason(movingId, targetId) {
+    if (!movingId || !targetId || movingId === targetId) return "Drop onto a different card.";
+    if (movingId === sim.wfLab.tree.id) return "The root card stays where it is.";
+    const moving = WF.findNode(sim.wfLab.tree, movingId);
+    if (moving && WF.findNode(moving, targetId) && movingId !== targetId) return "Can't move a card into its own subtree.";
+    const target = WF.findNode(sim.wfLab.tree, targetId);
+    const def = target && WF.NODE_CATALOG[target.type];
+    if (!target || !def || !def.isControl) return "Drop onto a composite card such as OR or SEQUENCE.";
+    return "";
+  }
+
+  function reparentOnto(movingId, targetId) {
+    const reason = reparentBlockReason(movingId, targetId);
+    if (reason) {
+      showToast(reason);
+      return false;
     }
+    if (!WF.reparentNode(sim.wfLab.tree, movingId, targetId)) {
+      showToast("That card can't move there.");
+      return false;
+    }
+    const positions = readTreePos();
+    const moved = WF.findNode(sim.wfLab.tree, movingId);
+    subtreeIds(moved, new Set()).forEach((id) => { delete positions[id]; });
+    writeTreePos(positions);
+    sim.wfLab.selectedNodeId = movingId;
+    sim.wfLab.selectedParentId = targetId;
+    resetWfRunner();
+    showToast("Moved node");
+    return true;
+  }
+
+  function clearDropHighlight() {
+    document.querySelectorAll(".drop-target").forEach((el) => el.classList.remove("drop-target"));
+  }
+
+  function hitTestDropTarget(clientX, clientY, movingId) {
+    const skip = subtreeIds(WF.findNode(sim.wfLab.tree, movingId), new Set());
+    const stack = document.elementsFromPoint ? document.elementsFromPoint(clientX, clientY) : [];
+    for (let i = 0; i < stack.length; i++) {
+      const nodeEl = stack[i].closest ? stack[i].closest(".vc-node") : null;
+      if (!nodeEl) continue;
+      const id = nodeEl.getAttribute("data-nid");
+      if (!id || skip.has(id)) continue;
+      return id;
+    }
+    const layout = currentTreeLayout();
+    const svg = el.wfVisualSvg;
+    if (!layout || !svg) return null;
+    const box = svg.getBoundingClientRect();
+    const zoom = sim.wfLab.zoom || 1;
+    const x = (clientX - box.left) / zoom;
+    const y = (clientY - box.top) / zoom;
+    for (let i = layout.nodes.length - 1; i >= 0; i--) {
+      const item = layout.nodes[i];
+      if (skip.has(item.id)) continue;
+      if (x >= item.x && x <= item.x + item.w && y >= item.y && y <= item.y + item.h) return item.id;
+    }
+    return null;
+  }
+
+  function highlightDropTarget(movingId, clientX, clientY) {
+    clearDropHighlight();
+    const targetId = hitTestDropTarget(clientX, clientY, movingId);
+    if (!targetId || reparentBlockReason(movingId, targetId)) return;
+    const live = el.wfVisualSvg && el.wfVisualSvg.querySelector('.vc-node[data-nid="' + targetId + '"]');
+    if (live) live.classList.add("drop-target");
   }
 
   function renderBtNodeHtml(node, depth, statuses, messages, isRoot) {
@@ -3987,6 +4061,22 @@
       el.btnSelDel.disabled = isRoot;
       el.btnSelBp.disabled = Boolean(def.isControl);
       el.btnSelBp.classList.toggle("active", Boolean(selNode.breakpoint));
+      const moveSel = document.getElementById("wf-sel-move");
+      if (moveSel) {
+        const parents = [];
+        function collectParents(node) {
+          if (!node) return;
+          const nodeDef = WF.NODE_CATALOG[node.type];
+          if (nodeDef && nodeDef.isControl && !reparentBlockReason(selNode.id, node.id)) parents.push(node);
+          (node.children || []).forEach(collectParents);
+        }
+        if (!isRoot) collectParents(sim.wfLab.tree);
+        moveSel.hidden = parents.length === 0;
+        moveSel.innerHTML = '<option value="">Move to…</option>' + parents.map((node) => {
+          const nodeDef = WF.NODE_CATALOG[node.type] || {};
+          return '<option value="' + node.id + '">' + (nodeDef.label || node.type) + "</option>";
+        }).join("");
+      }
     } else {
       el.wfVisualFailBanner.hidden = true;
     }
@@ -3995,13 +4085,31 @@
     el.wfTreeView.innerHTML = renderBtNodeHtml(sim.wfLab.tree, 0, statuses, messages, true);
 
     el.wfTreeView.querySelectorAll(".bt-row").forEach((row) => {
+      row.draggable = row.dataset.nid !== sim.wfLab.tree.id;
       row.addEventListener("click", (e) => {
         if (e.target.closest("button, select")) return;
         selectAndExpand(row.dataset.nid);
       });
-      row.addEventListener("dragover", (e) => e.preventDefault());
+      row.addEventListener("dragstart", (e) => {
+        if (!row.draggable) return;
+        sim.wfLab.listDragId = row.dataset.nid;
+        e.dataTransfer.setData("text/wf-node", row.dataset.nid);
+        e.dataTransfer.effectAllowed = "move";
+      });
+      row.addEventListener("dragend", () => {
+        sim.wfLab.listDragId = null;
+        clearDropHighlight();
+      });
+      row.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        const movingId = sim.wfLab.listDragId;
+        clearDropHighlight();
+        if (movingId && !reparentBlockReason(movingId, row.dataset.nid)) row.classList.add("drop-target");
+      });
+      row.addEventListener("dragleave", () => row.classList.remove("drop-target"));
       row.addEventListener("drop", (e) => {
         e.preventDefault();
+        clearDropHighlight();
         dropOnNode(row.dataset.nid, e.dataTransfer);
       });
     });
@@ -4323,6 +4431,15 @@
   }
 
   // v7: Selected Node Inspector Bar actions
+  const moveSel = document.getElementById("wf-sel-move");
+  if (moveSel) {
+    moveSel.addEventListener("change", () => {
+      const targetId = moveSel.value;
+      moveSel.value = "";
+      if (!targetId || !sim.wfLab.selectedNodeId) return;
+      reparentOnto(sim.wfLab.selectedNodeId, targetId);
+    });
+  }
   el.wfSelParam.addEventListener("change", () => {
     if (!WF || !sim.wfLab.tree || !sim.wfLab.selectedNodeId) return;
     const pkey = el.wfSelParam.dataset.pkey;

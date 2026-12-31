@@ -2612,10 +2612,6 @@ html, body {
 }
 .wf-minimap.is-faded { opacity: 0.15; }
 .wf-map-toggle {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  z-index: 5;
   min-height: 32px;
   padding: 4px 10px;
   border-radius: 8px;
@@ -2626,6 +2622,9 @@ html, body {
   font-weight: 700;
   cursor: pointer;
 }
+.bt-row.drop-target,
+.vc-node.drop-target rect { stroke: #fbbf24; }
+.bt-row.drop-target { outline: 2px solid #fbbf24; }
 .hero-workbench .wf-visual-wrap {
   height: calc(100vh - 112px);
   min-height: 0;

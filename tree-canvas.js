@@ -1112,6 +1112,19 @@
         });
       });
     });
+    const root = WF.makeNode("SEQUENCE", {}, [
+      WF.makeNode("OR", {}, []),
+      WF.makeNode("HAS_LOAD"),
+    ]);
+    const orId = root.children[0].id;
+    const leafId = root.children[1].id;
+    if (!WF.reparentNode(root, leafId, orId)) failures.push("reparent onto composite failed");
+    if (root.children.length !== 1 || root.children[0].children[0].id !== leafId) failures.push("reparent did not keep the subtree");
+    const leafTarget = WF.makeNode("SEQUENCE", {}, [WF.makeNode("HAS_LOAD"), WF.makeNode("TRACK_LOAD")]);
+    if (WF.reparentNode(leafTarget, leafTarget.children[1].id, leafTarget.children[0].id)) failures.push("reparent onto a leaf succeeded");
+    const cycle = WF.makeNode("SEQUENCE", {}, [WF.makeNode("OR", {}, [WF.makeNode("AND", {}, [])])]);
+    if (WF.reparentNode(cycle, cycle.children[0].id, cycle.children[0].children[0].id)) failures.push("reparent cycle succeeded");
+    if (cycle.children[0].children[0].type !== "AND") failures.push("cycle reject did not preserve the subtree");
     const appSrc = require("fs").readFileSync(require("path").join(__dirname, "app.js"), "utf8");
     if (appSrc.indexOf("new AbortController()") === -1 || appSrc.indexOf("pointercancel") === -1 || appSrc.indexOf("lostpointercapture") === -1) {
       failures.push("minimap drag does not abort on cancel");

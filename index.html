@@ -263,6 +263,7 @@
                 <button id="btn-vc-zoom-in" class="bt-act-btn" type="button" title="Zoom In">+</button>
                 <button id="btn-vc-fit" class="btn btn-ghost btn-sm" type="button" style="padding:3px 7px;font-size:10.5px;">Fit View</button>
                 <button id="btn-vc-relayout" class="btn btn-ghost btn-sm" type="button" style="padding:3px 7px;font-size:10.5px;">Re-layout</button>
+                <button type="button" id="wf-map-toggle" class="wf-map-toggle" hidden>Map</button>
               </div>
               <span id="wf-parent-label" class="mono small-muted">Target parent: SEQUENCE (Root)</span>
             </div>
@@ -277,7 +278,6 @@
               <div class="wf-edge-fade wf-edge-fade-right" hidden></div>
               <div class="wf-edge-fade wf-edge-fade-top" hidden></div>
               <div class="wf-edge-fade wf-edge-fade-bottom" hidden></div>
-              <button type="button" id="wf-map-toggle" class="wf-map-toggle" hidden>Map</button>
               <canvas id="wf-minimap" class="wf-minimap" width="148" height="96" hidden aria-label="Workflow minimap"></canvas>
             </div>
             <div id="wf-visual-fail-banner" class="bt-fail-callout" hidden style="margin:6px 0 0;"></div>
@@ -291,6 +291,7 @@
               </div>
               <div class="wf-sel-actions">
                 <select id="wf-sel-param" class="bt-param-select" hidden aria-label="Node Parameter"></select>
+                <select id="wf-sel-move" class="bt-param-select" hidden aria-label="Move to"></select>
                 <button id="btn-sel-left" class="bt-act-btn" type="button" title="Move Left / Earlier">&larr;</button>
                 <button id="btn-sel-right" class="bt-act-btn" type="button" title="Move Right / Later">&rarr;</button>
                 <button id="btn-sel-bp" class="bt-act-btn" type="button" title="Toggle Breakpoint">&#9679;</button>
