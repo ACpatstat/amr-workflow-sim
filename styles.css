@@ -2088,6 +2088,31 @@ html, body {
 .rl-first-zero {
   outline: 2px solid #e6edf7;
 }
+.rl-next {
+  font-weight: 700;
+}
+.rl-actions .btn.rl-dim {
+  opacity: 0.45;
+}
+.rl-actions .btn.rl-current {
+  outline: 2px solid #e6edf7;
+}
+.rl-leaf {
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.rl-vda-legend {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  margin: 8px 0;
+}
+.rl-terms span {
+  cursor: help;
+  border-bottom: 1px dotted #8ea1bd;
+}
 .rl-node small, .rl-leaf em {
   width: 100%;
   color: var(--muted);
