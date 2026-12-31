@@ -1,3 +1,8 @@
+## What's New in v11.2.1
+- The Workflow Lab opens first. Click a node to expand it, drag palette nodes onto the tree, and build with AND, OR, and IF.
+- Level 9 is the plant workflow from the pictures: Start, Track Load, Load on Robot?, Robot Ready?, and the Tophatt steps.
+- Learning modes stay available in a collapsed panel under the floor.
+
 ## What's New in v11.2
 - **Learning modes:** Beginner, Casual, and Advanced. Each mode explains the same sections at a different depth.
 - **Boolean logic:** a sectioned lesson on 1/0, AND, OR, NOT, and IF, with on/off switches you can try.

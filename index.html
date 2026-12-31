@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sonic T3L2 AMR Fleet Simulator v11.2 — Beginner, Casual, and Advanced learning modes</title>
+  <title>Sonic T3L2 AMR Workflow Simulator v11.2.1</title>
   <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
   <link rel="icon" href="data:," />
@@ -25,10 +25,10 @@
         <div>
           <div class="brand-row">
             <h1>Sonic T3L2 AMR Fleet Simulator</h1>
-            <span class="ver-badge">v11.2</span>
+            <span class="ver-badge">v11.2.1</span>
             <span class="model-badge">Sonic T3L2</span>
           </div>
-          <p class="subtitle">Multi-AMR SCADA/HMI · Manual Move Lost Load Recovery, 3-Agent Industrial Crew &amp; 8-Level Workflow Lab</p>
+          <p class="subtitle">Workflow simulator · 8-level Workflow Lab, Lost Load Recovery, and fleet handoff</p>
         </div>
       </div>
 
@@ -76,14 +76,14 @@
           <span class="sl-lamp sl-green"></span>
           <span id="stack-light-text" class="mono">ANDON OK</span>
         </div>
+        <button id="btn-open-wf-lab" class="btn btn-wflab active" type="button" title="Open the workflow tree builder and debug lab">
+          &#127795; Workflow Lab
+        </button>
         <button id="btn-open-ai-lab" class="btn btn-ailab" type="button" title="Open AI Dispatcher Lab — Test System Prompts, Tool Schemas &amp; Guardrails on the Sonic T3L2 Fleet">
           &#129302; AI Dispatcher Lab
         </button>
         <button id="btn-open-parts" class="btn btn-parts" type="button" title="Open the 12-Part Manufacturing Catalog &amp; QPC Bin Engine">
           &#128230; Parts &amp; QPC (12)
-        </button>
-        <button id="btn-open-wf-lab" class="btn btn-wflab" type="button" title="Open Beginner Behavior Tree Builder &amp; Debug Lab">
-          &#127795; Workflow Lab
         </button>
         <button id="btn-open-recovery-lab" class="btn btn-recovery" type="button" title="Open Manual Move to Lost Load Recovery Lab">
           Lost Load Recovery
@@ -161,17 +161,12 @@
     </section>
 
 
-    <!-- LEARNING MODES AND BOOLEAN LOGIC -->
-    <section id="learn-modes-section" class="learn-modes-section" aria-label="Learning modes and boolean logic">
-      <div id="learn-modes-root" class="panel learn-modes-panel"></div>
-    </section>
-
     <!-- WORKFLOW TREE BUILDER & BEGINNER DEBUG LAB (v6) -->
-    <section id="wf-lab-section" class="wf-lab-section" hidden aria-label="Workflow Tree Builder and Beginner Debug Lab">
+    <section id="wf-lab-section" class="wf-lab-section" aria-label="Workflow Tree Builder and Beginner Debug Lab">
       <div class="panel wf-lab-panel">
         <div class="panel-header wf-lab-head">
           <div class="panel-title">
-            <span class="tag tag-wflab">WORKFLOW LAB · v10.0 · 8 LABS</span>
+            <span class="tag tag-wflab">WORKFLOW LAB · 9 LABS</span>
             Sonic T3L2 Behavior Tree Builder &amp; Beginner Debug Lab
           </div>
           <div class="wf-head-actions">
@@ -234,6 +229,7 @@
             <button id="btn-wf-step" class="btn btn-secondary btn-sm" type="button">&#9197; Step Next</button>
             <button id="btn-wf-pause" class="btn btn-warn btn-sm" type="button" disabled>&#10074;&#10074; Pause</button>
             <button id="btn-wf-reset-run" class="btn btn-ghost btn-sm" type="button">&#8634; Reset Run</button>
+            <button id="btn-wf-jog" class="btn btn-warn btn-sm" type="button" hidden>Jog robot</button>
           </div>
           <div class="wf-debug-status">
             <span class="small-muted">Tap any <strong style="color:#fda4af;">●</strong> dot to set a breakpoint · Drives <strong>T3L2-07</strong> live on the floor below!</span>
@@ -266,6 +262,7 @@
             <div id="wf-visual-fail-banner" class="bt-fail-callout" hidden style="margin:6px 0 0;"></div>
 
             <!-- SELECTED NODE INSPECTOR BAR (TAP-FRIENDLY EDITING) -->
+            <div id="wf-node-expand" class="wf-node-expand" hidden></div>
             <div id="wf-selected-bar" class="wf-selected-bar">
               <div class="wf-sel-info">
                 <strong id="wf-sel-title" class="mono">SEQUENCE (Root)</strong>
@@ -285,8 +282,8 @@
 
             <div class="wf-palette-wrap">
               <div class="wf-subhead">
-                <span>+ ADD NODE TO SELECTED CONTROL NODE</span>
-                <span class="small-muted">Tap to insert</span>
+                <span>+ ADD NODE TO THE WORKFLOW</span>
+                <span class="small-muted">Click a node to expand it. Drag a palette node onto the tree, or tap to insert.</span>
               </div>
               <div id="wf-palette" class="wf-palette"></div>
             </div>
@@ -1224,6 +1221,12 @@
         </div>
       </aside>
     </main>
+
+    <details class="learn-modes-section" id="learn-modes-section">
+      <summary>Learning modes and boolean logic</summary>
+      <div id="learn-modes-root" class="panel learn-modes-panel"></div>
+    </details>
+
   </div>
 
   <!-- TOAST NOTIFICATION -->
