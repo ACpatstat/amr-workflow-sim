@@ -2573,6 +2573,11 @@ html, body {
   min-height: 560px;
   max-height: none;
 }
+@media (min-width: 1920px) {
+  .hero-workbench [data-panel="wf-tree"] > .panel-body > .wf-visual-wrap {
+    grid-row: 2 / span 6;
+  }
+}
 @media (min-width: 1600px) {
   .hero-workbench [data-panel="wf-tree"] > .panel-body {
     display: grid;

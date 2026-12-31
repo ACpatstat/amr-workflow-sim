@@ -52,37 +52,49 @@
     return polyPath(head) + " Q " + cx.toFixed(1) + " " + cy.toFixed(1) + " " + end.x.toFixed(1) + " " + end.y.toFixed(1);
   }
 
-  function workflowTrunkPath(from, to, port, nodes, edges) {
+  function workflowTrunkX(from, port, nodes, edges) {
     const fail = port === "fail";
     const siblings = (edges || [])
       .filter((edge) => edge.fromId === from.id)
       .map((edge) => (nodes || []).find((node) => node.id === edge.toId))
       .filter(Boolean);
-    const left = siblings.length ? Math.min.apply(null, siblings.map((node) => node.x)) : to.x;
-    let trunkX = left - (fail ? 54 : 30);
+    const left = siblings.length ? Math.min.apply(null, siblings.map((node) => node.x)) : from.x;
+    return left - (fail ? 42 : 26);
+  }
+
+  function workflowTrunkPath(from, to, port, nodes, edges) {
+    const fail = port === "fail";
+    const trunkX = workflowTrunkX(from, port, nodes, edges);
     const start = portPoint(from, fail ? "fail" : "success");
     const end = portPoint(to, "in");
     const dropY = from.y + from.h + 16;
     const joinY = Math.max(dropY + 8, to.y - 18);
-    for (let guard = 0; guard < 8; guard++) {
-      const points = [
-        start,
-        { x: start.x, y: dropY },
-        { x: trunkX, y: dropY },
-        { x: trunkX, y: joinY },
-        { x: end.x - 16, y: joinY },
-        end,
-      ];
-      if (!pathHitsCards(points, nodes || [], from.id, to.id)) return curveInto(points);
-      trunkX -= 18;
-    }
     return curveInto([
       start,
       { x: start.x, y: dropY },
       { x: trunkX, y: dropY },
       { x: trunkX, y: joinY },
+      { x: Math.min(end.x - 14, to.x - 8), y: joinY },
       end,
     ]);
+  }
+
+  function cardWidthFor(node, catalog, order) {
+    const def = (catalog && catalog[node.type]) || {};
+    const title = String(def.label || node.type || "");
+    const icon = String(def.icon || "");
+    const text = icon + "  " + title;
+    const need = 28 + (order ? 24 : 0) + Math.ceil(text.length * 9.4) + 16;
+    return Math.max(248, Math.min(320, need));
+  }
+
+  function titleLines(title, width, order) {
+    const avail = width - (order ? 50 : 26);
+    const maxChars = Math.max(8, Math.floor(avail / 9.2));
+    if (title.length <= maxChars) return [title];
+    let split = title.lastIndexOf("_", maxChars);
+    if (split < 4) split = maxChars;
+    return [title.slice(0, split), title.slice(split).replace(/^_/, "")];
   }
 
   function routeAround(from, to, nodes, prefer) {
@@ -189,7 +201,7 @@
     function place(node, depth, cursorY) {
       const kids = visibleKids(node, collapsed);
       const item = byId[node.id];
-      item.x = PAD + depth * (NODE_W + colGap);
+      item.x = PAD + depth * (320 + colGap);
       if (!kids.length) {
         item.y = cursorY;
         return cursorY + NODE_H + rowGap;
@@ -306,6 +318,10 @@
     const edges = [];
     const byId = {};
     collectTree(root, collapsed, nodes, edges, byId);
+    const catalog = (opts && opts.catalog) || {};
+    nodes.forEach((item) => {
+      item.w = cardWidthFor(item.node, catalog, item.order);
+    });
     if (layoutMode === "bracket" && orient === "down") placeBracketDown(root, collapsed, byId);
     else if (layoutMode === "bracket") placeBracket(root, collapsed, byId);
     else if (layoutMode === "web") placeWeb(root, collapsed, nodes, edges, byId);
@@ -350,7 +366,16 @@
       minX = Math.min(minX, item.x);
       minY = Math.min(minY, item.y);
     });
-    const shiftX = minX < PAD ? PAD - minX : 0;
+    if (layoutMode === "workflow") {
+      edges.forEach((edge) => {
+        const from = byId[edge.fromId];
+        if (!from) return;
+        minX = Math.min(minX, workflowTrunkX(from, "success", nodes, edges), workflowTrunkX(from, "fail", nodes, edges));
+      });
+    }
+    const gutter = layoutMode === "workflow" ? 40 : PAD;
+    const anyLocked = nodes.some((item) => item.locked);
+    const shiftX = !anyLocked && minX < gutter ? gutter - minX : 0;
     const shiftY = minY < PAD ? PAD - minY : 0;
     if (shiftX || shiftY) {
       nodes.forEach((item) => {
@@ -363,7 +388,7 @@
     let maxY = 220;
     nodes.forEach((item) => {
       maxX = Math.max(maxX, item.x + item.w + PAD);
-      maxY = Math.max(maxY, item.y + item.h + PAD);
+      maxY = Math.max(maxY, item.y + item.h + 44);
     });
 
     edges.forEach((edge) => {
@@ -454,13 +479,33 @@
         const port = childSt === "FAILURE" ? "fail" : "success";
         const d = from && to ? edgePath(from, to, port, layout.mode || o.layoutMode || "workflow", layout.nodes, layout.edges, layout.orient) : e.d;
         const taken = childSt === "SUCCESS" || childSt === "FAILURE" || childSt === "RUNNING" || e.toId === activeNodeId;
-        const stroke = childSt === "SUCCESS" ? "#10b981" : childSt === "FAILURE" ? "#f43f5e" : childSt === "RUNNING" ? "#22d3ee" : "#64748b";
-        const marker = childSt === "SUCCESS" ? "url(#arrow-ok)" : childSt === "FAILURE" ? "url(#arrow-fail)" : "url(#arrow-idle)";
+        const workflow = (layout.mode || o.layoutMode || "workflow") === "workflow";
+        const stroke = port === "fail" && workflow
+          ? "#f43f5e"
+          : childSt === "SUCCESS" ? "#10b981" : childSt === "FAILURE" ? "#f43f5e" : childSt === "RUNNING" ? "#22d3ee" : (workflow ? "#34d399" : "#64748b");
+        const marker = childSt === "SUCCESS" ? "url(#arrow-ok)" : childSt === "FAILURE" || (workflow && port === "fail") ? "url(#arrow-fail)" : "url(#arrow-idle)";
+        const dash = workflow && port === "fail" ? ' stroke-dasharray="6 4"' : "";
         return (
-          '<path class="vc-wire" data-from="' + e.fromId + '" data-to="' + e.toId + '" data-port="' + port + '" d="' + d + '" fill="none" stroke="' + stroke + '" stroke-width="' + (taken ? "2.6" : "2") + '" marker-end="' + marker + '" />'
+          '<path class="vc-wire" data-from="' + e.fromId + '" data-to="' + e.toId + '" data-port="' + port + '" d="' + d + '" fill="none" stroke="' + stroke + '" stroke-width="' + (taken ? "2.6" : "2") + '"' + dash + ' marker-end="' + marker + '" />'
         );
       })
       .join("");
+
+    const failTrunkHtml = (layout.mode || o.layoutMode) === "workflow"
+      ? layout.nodes.map((item) => {
+          const kids = layout.edges.filter((edge) => edge.fromId === item.id);
+          if (!kids.length) return "";
+          const trunkX = workflowTrunkX(item, "fail", layout.nodes, layout.edges);
+          const start = portPoint(item, "fail");
+          const last = byId[kids[kids.length - 1].toId];
+          const endY = last ? last.y - 18 : start.y + 24;
+          const d = "M " + start.x.toFixed(1) + " " + start.y.toFixed(1) +
+            " L " + start.x.toFixed(1) + " " + (item.y + item.h + 16).toFixed(1) +
+            " L " + trunkX.toFixed(1) + " " + (item.y + item.h + 16).toFixed(1) +
+            " L " + trunkX.toFixed(1) + " " + endY.toFixed(1);
+          return '<path class="vc-fail-trunk" d="' + d + '" fill="none" stroke="#f43f5e" stroke-width="1.8" stroke-dasharray="6 4" />';
+        }).join("")
+      : "";
 
     const nodeHtml = layout.nodes
       .map((item) => {
@@ -481,8 +526,11 @@
             (item.order
               ? '<g class="vc-order"><circle cx="22" cy="22" r="11" fill="#0f172a" stroke="#67e8f9" /><text x="22" y="26" text-anchor="middle" fill="#e0f2fe" font-size="12" font-weight="700">' + item.order + "</text></g>"
               : "") +
-            '<text x="' + (item.order ? 42 : 18) + '" y="50" fill="#f8fafc" font-size="16" font-weight="700">' + escapeXml((def.icon || "") + "  " + title) + '</text>' +
-            '<text x="18" y="70" fill="#94a3b8" font-size="12" font-weight="600">' + escapeXml(n.type) + (item.isRoot ? " · ROOT" : "") + '</text>' +
+            titleLines((def.icon || "") + "  " + title, item.w, item.order).map((line, lineIndex) =>
+              '<text x="' + (item.order ? 42 : 18) + '" y="' + (lineIndex ? 68 : 50) + '" fill="#f8fafc" font-size="16" font-weight="700">' + escapeXml(line) + "</text>"
+            ).join("") +
+            (titleLines((def.icon || "") + "  " + title, item.w, item.order).length > 1 ? "" : "") +
+            '<text x="18" y="' + (titleLines((def.icon || "") + "  " + title, item.w, item.order).length > 1 ? 86 : 70) + '" fill="#94a3b8" font-size="12" font-weight="600">' + escapeXml(n.type) + (item.isRoot ? " · ROOT" : "") + '</text>' +
             (def.isControl
               ? '<text class="vc-expand" x="' + (item.w - 52) + '" y="96" fill="#e6edf7" font-size="16" font-weight="700">' + (collapsed[n.id] ? "+" : "−") + "</text>"
               : "") +
@@ -507,14 +555,14 @@
             '<circle class="vc-port vc-port-fail" cx="' + (item.w * 0.72) + '" cy="' + item.h + '" r="6" fill="#3f1219" stroke="#f43f5e" stroke-width="1.6" />' +
             '<text x="' + (item.w * 0.72) + '" y="' + (item.h - 12) + '" text-anchor="middle" fill="#fda4af" font-size="12" font-weight="700">FAIL</text>' +
             (isTargetParent
-              ? '<text x="' + (item.w / 2) + '" y="' + (item.h + 18) + '" text-anchor="middle" fill="#a5f3fc" font-size="11" font-weight="700">Add child here</text>'
+              ? '<text x="' + (item.w + 10) + '" y="28" text-anchor="start" fill="#a5f3fc" font-size="12" font-weight="700">Add child here</text>'
               : "") +
           '</g>'
         );
       })
       .join("");
 
-    svgEl.innerHTML = defs + edgeHtml + nodeHtml;
+    svgEl.innerHTML = defs + edgeHtml + failTrunkHtml + nodeHtml;
   }
 
   function buildTutorialHtml(catalog) {
