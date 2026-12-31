@@ -11,7 +11,7 @@
     { id: "wf-trace", title: "Debugger trace", tag: "TRACE", open: false },
     { id: "floor", title: "Floor HMI", tag: "FLOOR-01", openDesktop: true, openMobile: false },
     { id: "timeline", title: "Timeline Replay", tag: "TIMELINE", open: false },
-    { id: "state-cards", title: "State Cards", tag: "LEDGER", openDesktop: true, openMobile: false },
+    { id: "state-cards", title: "State Cards", tag: "LEDGER", open: false },
     { id: "fleet", title: "Fleet", tag: "FLEET", open: false },
     { id: "andon", title: "Andon board", tag: "ANDON", open: false },
     { id: "plc", title: "Conveyor PLC", tag: "PLC", open: false },
@@ -68,9 +68,12 @@
     if (body) body.hidden = !open;
     if (id === "state-cards") {
       const line = document.getElementById("ledger-line");
-      if (line) line.hidden = open;
+      if (line) line.hidden = true;
+      const summary = document.getElementById("ledger-summary");
+      if (summary) summary.hidden = open;
     }
     if (persist !== false) writeOpen(id, open);
+    root.dispatchEvent(new CustomEvent("amr-panel-toggle", { bubbles: true, detail: { id: id, open: open } }));
   }
 
   function isOpen(id) {
@@ -92,8 +95,8 @@
     btn.setAttribute("aria-controls", body.id);
     btn.innerHTML =
       '<span class="panel-chevron" aria-hidden="true"></span>' +
-      '<span class="tag panel-tag">' + panel.tag + "</span>" +
       '<span class="panel-toggle-title">' + panel.title + "</span>" +
+      (panel.id === "state-cards" ? '<span class="panel-summary" id="ledger-summary"></span>' : "") +
       '<span class="panel-badge" hidden>0</span>' +
       '<span class="panel-actions"></span>';
     const actions = root.getAttribute("data-panel-actions");
@@ -109,6 +112,11 @@
     root.appendChild(body);
     root.dataset.panelReady = "1";
     setOpen(panel.id, readOpen(panel), false);
+    if (panel.id === "state-cards") {
+      const line = document.getElementById("ledger-line");
+      const summary = document.getElementById("ledger-summary");
+      if (line && summary && line.textContent) summary.textContent = line.textContent;
+    }
   }
 
   function setBadge(id, count, alarm) {
@@ -160,6 +168,8 @@
       btn.classList.toggle("active", next);
       btn.setAttribute("aria-pressed", next ? "true" : "false");
     }
+    const exitBtn = document.getElementById("btn-exit-focus");
+    if (exitBtn) exitBtn.hidden = !next;
   }
 
   function open(id) {
@@ -177,7 +187,7 @@
     const andonText = (document.getElementById("andon-active-count") || {}).textContent || "0";
     const alarms = parseInt(andonText, 10) || 0;
     setBadge("andon", alarms, true);
-    if (alarms > 0 && !isOpen("andon")) open("andon");
+    if (alarms > 0 && !isOpen("andon") && !document.body.classList.contains("focus-mode")) open("andon");
   }
 
   function mount() {
@@ -188,6 +198,11 @@
     if (collapseBtn) collapseBtn.addEventListener("click", collapseAll);
     if (expandBtn) expandBtn.addEventListener("click", expandAll);
     if (focusBtn) focusBtn.addEventListener("click", () => focusMode(!document.body.classList.contains("focus-mode")));
+    const exitBtn = document.getElementById("btn-exit-focus");
+    if (exitBtn) exitBtn.addEventListener("click", () => focusMode(false));
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && document.body.classList.contains("focus-mode")) focusMode(false);
+    });
     refreshBadges();
   }
 

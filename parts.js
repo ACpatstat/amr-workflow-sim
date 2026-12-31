@@ -222,10 +222,10 @@
     { value: "material == Electronics", label: "material == Electronics", kind: "material", expect: "Electronics" },
     { value: "material == Elastomers", label: "material == Elastomers", kind: "material", expect: "Elastomers" },
     { value: "material == Thermal", label: "material == Thermal", kind: "material", expect: "Thermal" },
-    { value: "esdSensitive == true", label: "esdSensitive == true", kind: "flag", key: "esdSensitive" },
-    { value: "fragile == true", label: "fragile == true", kind: "flag", key: "fragile" },
-    { value: "stackable == true", label: "stackable == true", kind: "flag", key: "stackable" },
-    { value: "recyclable == true", label: "recyclable == true", kind: "flag", key: "recyclable" },
+    { value: "esdSensitive == true", label: "esdSensitive is True (1)", kind: "flag", key: "esdSensitive" },
+    { value: "fragile == true", label: "fragile is True (1)", kind: "flag", key: "fragile" },
+    { value: "stackable == true", label: "stackable is True (1)", kind: "flag", key: "stackable" },
+    { value: "recyclable == true", label: "recyclable is True (1)", kind: "flag", key: "recyclable" },
   ];
 
   function evaluatePartVarCheck(check, part) {

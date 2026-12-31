@@ -340,6 +340,11 @@
     wfTutorialBody: document.getElementById("wf-tutorial-body"),
     btnWfViewVisual: document.getElementById("btn-wf-view-visual"),
     btnWfViewList: document.getElementById("btn-wf-view-list"),
+    btnWfViewPython: document.getElementById("btn-wf-view-python"),
+    wfPythonView: document.getElementById("wf-python-view"),
+    wfPythonCode: document.getElementById("wf-python-code"),
+    btnWfCopyPython: document.getElementById("btn-wf-copy-python"),
+    btnWfDownloadPython: document.getElementById("btn-wf-download-python"),
     wfZoomControls: document.getElementById("wf-zoom-controls"),
     btnVcZoomOut: document.getElementById("btn-vc-zoom-out"),
     btnVcZoomIn: document.getElementById("btn-vc-zoom-in"),
@@ -709,7 +714,7 @@
       errors.push({
         errorType: "LOAD_STATE_DESYNC",
         errorLevel: "FATAL",
-        errorDescription: "Deck photo-eye 1 (" + robot.physicalLoad + ") while Fleet loadId is none.",
+        errorDescription: "Deck photo-eye True (1) (" + robot.physicalLoad + ") while Fleet loadId is None.",
       });
     }
     if (robot.pathBlocked) {
@@ -2328,13 +2333,13 @@
     el.chipPhysical.textContent = r.desync ? "GHOST LOAD" : r.physicalLoad ? "OCCUPIED" : "CLEAR";
     const physPart = r.physicalLoad ? findPartInfoForLpn(r.physicalLoad) : null;
     el.valPhysical.textContent = r.physicalLoad ? r.physicalLoad + " on lift deck" + (physPart ? " · " + physPart.partNumber + " " + physPart.partName + " " + physPart.binLabel + " (" + physPart.binQty + " pcs)" + (physPart.materialGroup ? " · " + partMaterialText(physPart) + " · " + PARTS.handlingFlagsLabel(physPart) : "") : "") : "No physical load";
-    el.metaPhysical.textContent = "Photo-eye: " + (r.physicalLoad ? "1" : "0") + " · " + sensorTxt;
+    el.metaPhysical.innerHTML = "Photo-eye: " + (window.PyLabels ? window.PyLabels.boolHtml(r.physicalLoad ? 1 : 0) : (r.physicalLoad ? "True (1)" : "False (0)")) + " · " + sensorTxt;
 
     el.cardFleet.className = "sync-card" + (r.desync ? " state-error" : r.fleetLoadId ? " state-ok" : "");
     el.chipFleet.className = "sync-chip " + (r.desync ? "chip-error" : r.fleetLoadId ? "chip-ok" : "chip-neutral");
     el.chipFleet.textContent = r.desync ? "DESYNC / none" : r.fleetLoadId ? "TRACKED" : "IDLE";
     const fleetPart = r.fleetLoadId ? findPartInfoForLpn(r.fleetLoadId) : null;
-    el.valFleet.textContent = r.fleetLoadId ? "loadId: " + r.fleetLoadId + (fleetPart ? " · " + fleetPart.partNumber + " " + fleetPart.binLabel + (fleetPart.materialGroup ? " · " + fleetPart.materialGroup + " · " + fleetPart.binWeightKg + " kg" : "") : "") : "loadId: none";
+    el.valFleet.textContent = r.fleetLoadId ? "loadId: " + r.fleetLoadId + (fleetPart ? " · " + fleetPart.partNumber + " " + fleetPart.binLabel + (fleetPart.materialGroup ? " · " + fleetPart.materialGroup + " · " + fleetPart.binWeightKg + " kg" : "") : "") : "loadId: None";
     el.metaFleet.textContent = mode === "persistent"
       ? "Scope: Persistent Vehicle Asset Ledger"
       : "Scope: Mission-scoped (ephemeral)";
@@ -2347,7 +2352,12 @@
     el.metaWms.textContent = "ACKs: pick=" + (r.acks.pick ? "OK" : "—") + " · transit=" + (r.acks.transit ? "OK" : "—") + " · drop=" + (r.acks.drop ? "OK" : "—");
     const ledger = document.getElementById("ledger-line");
     if (ledger) {
-      ledger.textContent = "Deck: " + (r.physicalLoad ? "loaded" : "empty") + " · Fleet: " + (r.fleetLoadId ? "tracked" : "idle") + " · WMS: " + (r.wmsLocation || "DOCK");
+      const fleetSummary = r.desync ? "DESYNC / none" : r.fleetLoadId ? "tracked" : "idle";
+      const wmsSummary = r.desync ? "EXCEPTION" : (r.wmsLocation || "DOCK");
+      const summary = "Deck: " + (r.physicalLoad ? "loaded" : "no load") + " · Fleet: " + fleetSummary + " · WMS: " + wmsSummary;
+      ledger.textContent = summary;
+      const headerSummary = document.getElementById("ledger-summary");
+      if (headerSummary) headerSummary.textContent = summary;
     }
 
     if (sim.jsonView === "factsheet" && BROKER) {
@@ -2573,13 +2583,13 @@
       if (needsRender) {
         renderRobotsSvg();
         renderZones();
-        if (uiAccum > 0.25) {
-          uiAccum = 0;
-          renderKpis();
-          renderFleetCards();
-          renderSelectedInspector();
-          renderCopilot();
-        }
+      }
+      if (uiAccum > 0.25) {
+        uiAccum = 0;
+        renderKpis();
+        renderFleetCards();
+        renderSelectedInspector();
+        renderCopilot();
       }
     }
 
@@ -3197,7 +3207,7 @@
               nodes
                 .map(
                   (n) =>
-                    '<button type="button" draggable="true" class="wf-pal-btn cat-' + n.category + '" data-ntype="' + n.type + '" title="' + n.desc + '">' +
+                    '<button type="button" draggable="true" class="wf-pal-btn cat-' + n.category + (String(n.label).length > 14 ? " wide" : "") + '" data-ntype="' + n.type + '" title="' + n.desc + '">' +
                       n.label +
                     '</button>'
                 )
@@ -3391,7 +3401,7 @@
     const goals = runner.getGoals();
     el.wfPassBanner.hidden = !goals.passed;
     el.wfGoalList.innerHTML = goals.items
-      .map((g) => '<li class="wf-goal-item ' + (g.done ? "done" : "") + '"><span>' + (g.done ? "✅" : "⬜") + '</span><span>' + g.text + '</span></li>')
+      .map((g) => '<li class="wf-goal-item ' + (g.done ? "done" : "") + '"><span>' + (g.done ? "✅" : "⬜") + '</span><span>' + g.text + '</span><span class="mono">' + (window.PyLabels ? window.PyLabels.boolHtml(g.done ? 1 : 0) : (g.done ? "True (1)" : "False (0)")) + '</span></li>')
       .join("");
 
     if (el.btnWfJog) el.btnWfJog.hidden = sim.wfLab.labId !== "lab9";
@@ -3406,14 +3416,20 @@
 
     // 4. Visual Tree vs List View (100% synced to sim.wfLab.tree)
     const isVisual = sim.wfLab.viewMode === "visual";
+    const isPython = sim.wfLab.viewMode === "python";
     el.btnWfViewVisual.classList.toggle("active", isVisual);
-    el.btnWfViewList.classList.toggle("active", !isVisual);
+    el.btnWfViewList.classList.toggle("active", sim.wfLab.viewMode === "list");
+    if (el.btnWfViewPython) el.btnWfViewPython.classList.toggle("active", isPython);
     el.wfVisualWrap.hidden = !isVisual;
     const treeKids = sim.wfLab.tree && Array.isArray(sim.wfLab.tree.children) ? sim.wfLab.tree.children.length : 0;
     el.wfVisualWrap.classList.toggle("is-empty", treeKids === 0);
     el.wfZoomControls.hidden = !isVisual;
     el.wfSelectedBar.hidden = !isVisual;
-    el.wfTreeView.hidden = isVisual;
+    el.wfTreeView.hidden = sim.wfLab.viewMode !== "list";
+    if (el.wfPythonView) el.wfPythonView.hidden = !isPython;
+    if (isPython && el.wfPythonCode && window.AMRTreePython) {
+      el.wfPythonCode.textContent = window.AMRTreePython.render(sim.wfLab.tree, runner.getBlackboard());
+    }
 
     const statuses = runner.getNodeStatus();
     const messages = runner.getNodeMessages();
@@ -3547,9 +3563,10 @@
     // 5. Blackboard Inspector
     const bb = runner.getBlackboard();
     function fmtBb(v) {
-      if (v === true || v === "true") return "1";
-      if (v === false || v === "false") return "0";
-      if (v == null || v === "" || v === "null") return "none";
+      if (window.PyLabels) return window.PyLabels.valueHtml(v);
+      if (v === true || v === "true" || v === 1 || v === "1") return "True (1)";
+      if (v === false || v === "false" || v === 0 || v === "0") return "False (0)";
+      if (v == null || v === "" || v === "null") return "None";
       return String(v);
     }
     if (!sim.wfLab.prevBb) sim.wfLab.prevBb = {};
@@ -3563,8 +3580,8 @@
     ];
     if (sim.wfLab.labId === "lab9") {
       bbCards.push(
-        { k: "hasLoad", v: fmtBb(bb.hasLoad), cls: bb.hasLoad === 1 ? "bb-ok" : "bb-err" },
-        { k: "inAutomatic", v: fmtBb(bb.inAutomatic), cls: bb.inAutomatic === 1 ? "bb-ok" : "bb-err" },
+        { k: "hasLoad", v: fmtBb(bb.hasLoad === 1), cls: bb.hasLoad === 1 ? "bb-ok" : "bb-err" },
+        { k: "inAutomatic", v: fmtBb(bb.inAutomatic === 1), cls: bb.inAutomatic === 1 ? "bb-ok" : "bb-err" },
         { k: "robotLoadId", v: fmtBb(bb.robotLoadId), cls: "" },
         { k: "fleetLocation", v: fmtBb(bb.fleetLocation), cls: "" }
       );
@@ -3646,10 +3663,20 @@
     toggleAiLab(id === "ai");
     togglePartsPanel(id === "parts");
     toggleRecoveryLab(id === "recovery");
-    if (el.btnOpenWfLab) el.btnOpenWfLab.classList.toggle("active", id === "workflow");
-    if (el.btnOpenAiLab) el.btnOpenAiLab.classList.toggle("active", id === "ai");
-    if (el.btnOpenParts) el.btnOpenParts.classList.toggle("active", id === "parts");
-    if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.classList.toggle("active", id === "recovery");
+    const tabs = [
+      { el: el.btnOpenWfLab, on: id === "workflow" },
+      { el: el.btnOpenAiLab, on: id === "ai" },
+      { el: el.btnOpenParts, on: id === "parts" },
+      { el: el.btnOpenRecoveryLab, on: id === "recovery" },
+    ];
+    tabs.forEach((tab) => {
+      if (!tab.el) return;
+      tab.el.classList.toggle("active", tab.on);
+      if (tab.el.getAttribute("role") === "tab") {
+        tab.el.setAttribute("aria-selected", tab.on ? "true" : "false");
+        tab.el.tabIndex = tab.on ? 0 : -1;
+      }
+    });
   }
   el.btnOpenWfLab.addEventListener("click", () => showLab("workflow"));
   el.btnCloseWfLab.addEventListener("click", () => showLab("workflow"));
@@ -3657,7 +3684,7 @@
     el.btnWfJog.addEventListener("click", () => {
       sim.wfLab.jogged = !sim.wfLab.jogged;
       resetWfRunner();
-      showToast(sim.wfLab.jogged ? "Robot jogged. Automatic mode is 0." : "Robot returned to automatic mode.");
+      showToast(sim.wfLab.jogged ? "Robot jogged. Automatic mode is False (0)." : "Robot returned to automatic mode.");
     });
   }
   toggleWfLab(true, { skipScroll: true });
@@ -3684,6 +3711,36 @@
     sim.wfLab.viewMode = "list";
     renderWfLab();
   });
+  if (el.btnWfViewPython) {
+    el.btnWfViewPython.addEventListener("click", () => {
+      sim.wfLab.viewMode = "python";
+      renderWfLab();
+    });
+  }
+  function currentPythonCode() {
+    if (!window.AMRTreePython || !sim.wfLab.tree || !sim.wfLab.runner) return "";
+    return window.AMRTreePython.render(sim.wfLab.tree, sim.wfLab.runner.getBlackboard());
+  }
+  if (el.btnWfCopyPython) {
+    el.btnWfCopyPython.addEventListener("click", () => {
+      const code = currentPythonCode();
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code);
+      showToast("Copied Python");
+    });
+  }
+  if (el.btnWfDownloadPython) {
+    el.btnWfDownloadPython.addEventListener("click", () => {
+      const blob = new Blob([currentPythonCode()], { type: "text/x-python" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "workflow.py";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+  }
 
   // v7: Visual Canvas Zoom & Fit View
   el.btnVcZoomOut.addEventListener("click", () => {
@@ -4815,7 +4872,7 @@
       recoverySteps: [
         "Hold Asset LPN in 2PC PENDING_COMMIT (zero stateless loadId purge)",
         "Verify Sonic T3L2 deck presence & clear PLC safety interlock fault latch",
-        "Re-pulse CONV-PLC TRANSFER_REQ and verify 6/6 PLC LEDs (TRANSFER_ACK=1)",
+        "Re-pulse CONV-PLC TRANSFER_REQ and verify 6/6 PLC LEDs (TRANSFER_ACK=True (1))",
         "Commit Persistent Asset Ledger handoff & resume T3L2 mission cleanly",
       ],
     },
@@ -5141,10 +5198,19 @@
     }
   }
   if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => showLab("recovery"));
-  const overflow = document.getElementById("sim-overflow");
-  if (overflow) overflow.open = false;
+  document.addEventListener("amr-panel-toggle", (e) => {
+    if (!e.detail || e.detail.id !== "floor" || !e.detail.open) return;
+    requestAnimationFrame(() => {
+      const svg = document.getElementById("floor-svg");
+      if (svg) {
+        svg.style.width = "100%";
+        svg.style.height = "auto";
+      }
+      renderAll();
+    });
+  });
 
-  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.4 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
+  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.5 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
   renderAll();
   requestAnimationFrame(tick);
 })();

@@ -58,21 +58,22 @@
       id: "logic",
       title: "4. Boolean logic, AND, and IF",
       beginner: [
-        "Boolean logic uses only two values: 1 and 0. 1 means yes, on, or true. 0 means no, off, or false.",
-        "AND means every input must be 1. If any input is 0, the AND result is 0.",
-        "OR means at least one input must be 1. The OR result is 0 only when every input is 0.",
-        "NOT flips the value. NOT 1 = 0. NOT 0 = 1.",
-        "IF asks a question. IF the question is 1, do the yes path. IF the question is 0, do the no path.",
-        "Worked example: IF the load is on the deck AND the robot is in automatic mode, the check can pass. If either value is 0, the check fails.",
+        "Boolean logic uses only two values: True (1) and False (0). True (1) means yes or on. False (0) means no or off.",
+        "Python writes True/False with a capital letter, True equals 1 and False equals 0, and AND/OR/NOT are written and, or, not.",
+        "AND means every input must be True (1). If any input is False (0), the AND result is False (0).",
+        "OR means at least one input must be True (1). The OR result is False (0) only when every input is False (0).",
+        "NOT flips the value. not True (1) = False (0). not False (0) = True (1).",
+        "IF asks a question. IF the question is True (1), do the yes path. IF the question is False (0), do the no path.",
+        "Worked example: IF the load is on the deck AND the robot is in automatic mode, the check can pass. If either value is False (0), the check fails.",
       ],
       casual: [
-        "AND needs every input at 1. OR needs one input at 1. IF sends the workflow down the yes path or the no path.",
-        "When a check fails, find the first input that is 0. That is usually the useful clue.",
+        "AND needs every input at True (1). OR needs one input at True (1). IF sends the workflow down the yes path or the no path.",
+        "When a check fails, find the first input that is False (0). That is usually the useful clue.",
       ],
       advanced: [
-        "A mixed check such as HAS_LOAD AND ID match AND automatic mode fails when any term is 0, even if the load is physically present.",
+        "A mixed check such as HAS_LOAD AND ID match AND automatic mode fails when any term is False (0), even if the load is physically present.",
         "IF is a branch. AND and OR are the tests inside that branch. Keep load questions and robot-ready questions in separate checks when you can.",
-        "Short-circuit thinking: in an AND, stop at the first 0. In an OR, stop at the first 1.",
+        "Short-circuit thinking: in an AND, stop at the first False (0). In an OR, stop at the first True (1).",
       ],
     },
     {
@@ -150,29 +151,30 @@
     const either = orBit(a, b);
     const flipped = notBit(a);
     const ifText = both === 1
-      ? "IF result is 1, so the yes path runs."
-      : "IF result is 0, so the no path runs. Look at which input is 0.";
+      ? "IF result is True (1), so the yes path runs."
+      : "IF result is False (0), so the no path runs. Look at which input is False (0).";
     return (
       '<div class="logic-play" id="logic-play">' +
         "<h4>Try AND and IF</h4>" +
-        '<p>Set each switch to on or off. On = 1. Off = 0. Then read the results.</p>' +
+        '<p>Set each switch to on or off. On = True (1). Off = False (0). Then read the results.</p>' +
+        '<p>Python writes True/False with a capital letter, True equals 1 and False equals 0, and AND/OR/NOT are written and, or, not.</p>' +
         '<div class="logic-switches">' +
-          '<button type="button" class="btn btn-sm" data-logic="load">Load on deck: ' + (a ? "on" : "off") + " (" + a + ")</button>" +
-          '<button type="button" class="btn btn-sm" data-logic="auto">Robot in automatic mode: ' + (b ? "on" : "off") + " (" + b + ")</button>" +
+          '<button type="button" class="btn btn-sm" data-logic="load">Load on deck: ' + (a ? "on" : "off") + " (" + (window.PyLabels ? window.PyLabels.boolText(a) : a) + ")</button>" +
+          '<button type="button" class="btn btn-sm" data-logic="auto">Robot in automatic mode: ' + (b ? "on" : "off") + " (" + (window.PyLabels ? window.PyLabels.boolText(b) : b) + ")</button>" +
         "</div>" +
         '<ol class="logic-results">' +
-          "<li>Load on deck = " + a + "</li>" +
-          "<li>Automatic mode = " + b + "</li>" +
-          "<li>Load AND automatic = " + both + ". AND is 1 only when both inputs are 1.</li>" +
-          "<li>Load OR automatic = " + either + ". OR is 1 when at least one input is 1.</li>" +
-          "<li>NOT load = " + flipped + ". NOT flips 1 to 0 and 0 to 1.</li>" +
+          "<li>Load on deck = " + (window.PyLabels ? window.PyLabels.boolHtml(a) : a) + "</li>" +
+          "<li>Automatic mode = " + (window.PyLabels ? window.PyLabels.boolHtml(b) : b) + "</li>" +
+          "<li>Load AND automatic = " + (window.PyLabels ? window.PyLabels.boolHtml(both) : both) + ". AND is True only when both inputs are True.</li>" +
+          "<li>Load OR automatic = " + (window.PyLabels ? window.PyLabels.boolHtml(either) : either) + ". OR is True when at least one input is True.</li>" +
+          "<li>NOT load = " + (window.PyLabels ? window.PyLabels.boolHtml(flipped) : flipped) + ". NOT flips True to False and False to True.</li>" +
           "<li>IF (load AND automatic) THEN yes path ELSE no path. " + ifText + "</li>" +
         "</ol>" +
         (mode === "beginner"
-          ? "<p>Numbered steps: 1. Read the two inputs. 2. Compute AND. 3. Use that 1 or 0 as the IF question.</p>"
+          ? "<p>Numbered steps: 1. Read the two inputs. 2. Compute AND. 3. Use that True (1) or False (0) as the IF question.</p>"
           : "") +
         (mode === "advanced"
-          ? "<p>Truth table for AND: 1 AND 1 = 1. 1 AND 0 = 0. 0 AND 1 = 0. 0 AND 0 = 0. IF does not compute a new logic value by itself. It chooses a path from a 1 or 0.</p>"
+          ? "<p>Truth table for AND: True (1) and True (1) = True (1). True (1) and False (0) = False (0). False (0) and True (1) = False (0). False (0) and False (0) = False (0). IF does not compute a new logic value by itself. It chooses a path from True (1) or False (0).</p>"
           : "") +
       "</div>"
     );

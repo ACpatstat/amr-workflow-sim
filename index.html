@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sonic T3L2 AMR Workflow Simulator v11.2.4</title>
+  <title>Sonic T3L2 AMR Workflow Simulator v11.2.5</title>
   <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
   <link rel="icon" href="data:," />
@@ -25,12 +25,11 @@
         <div>
           <div class="brand-row">
             <h1>Sonic T3L2 AMR Fleet Simulator</h1>
-            <span class="ver-badge">v11.2.4</span>
+            <span class="ver-badge">v11.2.5</span>
             <span class="model-badge">Sonic T3L2</span>
           </div>
         </div>
       </div>
-
       <!-- ARCHITECTURE + SENSOR TOGGLES -->
       <div class="topbar-toggles">
         <div class="toggle-group" role="group" aria-label="Architecture Mode">
@@ -67,6 +66,7 @@
           </button>
         </div>
       </div>
+      <button id="btn-exit-focus" class="btn btn-secondary btn-sm" type="button" hidden>Exit focus</button>
 
     </header>
 
@@ -89,10 +89,10 @@
 
     <div class="lab-toolbar" id="lab-toolbar">
       <div class="lab-tabs" role="tablist" aria-label="Labs">
-        <button id="btn-open-wf-lab" class="lab-tab active" type="button" role="tab" aria-selected="true">Workflow</button>
-        <button id="btn-open-ai-lab" class="lab-tab" type="button" role="tab" aria-selected="false">AI Dispatcher</button>
-        <button id="btn-open-parts" class="lab-tab" type="button" role="tab" aria-selected="false">Parts &amp; QPC</button>
-        <button id="btn-open-recovery-lab" class="lab-tab" type="button" role="tab" aria-selected="false">Manual Move</button>
+        <button id="btn-open-wf-lab" class="lab-tab active" type="button" role="tab" aria-selected="true" tabindex="0">Workflow</button>
+        <button id="btn-open-ai-lab" class="lab-tab" type="button" role="tab" aria-selected="false" tabindex="-1">AI Dispatcher</button>
+        <button id="btn-open-parts" class="lab-tab" type="button" role="tab" aria-selected="false" tabindex="-1">Parts &amp; QPC</button>
+        <button id="btn-open-recovery-lab" class="lab-tab" type="button" role="tab" aria-selected="false" tabindex="-1">Manual Move</button>
         <button id="btn-open-config" class="lab-tab" type="button">T3L2 Config</button>
         <button id="btn-open-benchmark" class="lab-tab" type="button">Run A/B</button>
       </div>
@@ -242,6 +242,7 @@
               <div class="wf-view-switch" role="group" aria-label="Tree View Mode">
                 <button id="btn-wf-view-visual" class="wf-view-btn active" type="button">Visual Tree</button>
                 <button id="btn-wf-view-list" class="wf-view-btn" type="button">List View</button>
+                <button id="btn-wf-view-python" class="wf-view-btn" type="button">Python</button>
               </div>
               <div class="wf-zoom-controls" id="wf-zoom-controls">
                 <button id="btn-vc-zoom-out" class="bt-act-btn" type="button" title="Zoom Out">&minus;</button>
@@ -277,6 +278,15 @@
 
             <!-- LIST VIEW (ALTERNATE) -->
             <div id="wf-tree-view" class="wf-tree-view" hidden></div>
+
+            <!-- PYTHON VIEW -->
+            <div id="wf-python-view" class="wf-python-view" hidden>
+              <div class="wf-python-actions">
+                <button id="btn-wf-copy-python" class="btn btn-secondary btn-sm" type="button">Copy</button>
+                <button id="btn-wf-download-python" class="btn btn-ghost btn-sm" type="button">Download .py</button>
+              </div>
+              <pre id="wf-python-code" class="wf-python-code mono" aria-label="Python view of the current workflow"></pre>
+            </div>
 
           </div>
 
@@ -755,6 +765,55 @@
             </svg>
           </div>
 
+        <!-- CONTROLS PANEL -->
+          <div class="fleet-sim-label">Fleet simulation</div>
+        <div class="fleet-sim-toolbar" id="sim-controls-bar" aria-label="Fleet simulation">
+          <div class="controls-row">
+            <div class="control-group">
+              <span class="group-label">PLAYBACK &amp; WORKLOAD</span>
+              <div class="btn-row">
+                <button id="btn-play" class="btn btn-primary" type="button">&#9654; Play Fleet</button>
+                <button id="btn-demo-wave" class="btn btn-secondary" type="button">+ Demo Wave</button>
+                <button id="btn-stress-test" class="btn btn-warn" type="button">+6 Stress Test</button>
+                <button id="btn-reset" class="btn btn-ghost" type="button">&#8634; Reset</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <span class="group-label">SPEED <strong class="mono" id="speed-label">1.0x</strong></span>
+              <div class="speed-btns" role="group" aria-label="Playback Speed">
+                <button class="speed-btn" data-speed="0.5" type="button">0.5x</button>
+                <button class="speed-btn active" data-speed="1" type="button">1x</button>
+                <button class="speed-btn" data-speed="2" type="button">2x</button>
+                <button class="speed-btn" data-speed="4" type="button">4x</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <span class="group-label">A* FLOOR OBSTACLES</span>
+              <div class="btn-row">
+                <button id="btn-drop-forklift" class="btn btn-warn" type="button">Drop Forklift Blockage</button>
+                <button id="btn-clear-obstacles" class="btn btn-ghost" type="button">Clear Obstacles</button>
+              </div>
+            </div>
+          </div>
+
+                    <div class="controls-row controls-row-divider">
+            <div class="control-group fault-group">
+              <span class="group-label">FAULT INJECTION (<span id="fault-target-label">T3L2-07</span>)</span>
+              <div class="btn-row">
+                <button id="btn-fault-estop" class="btn btn-danger" type="button">E-Stop</button>
+                <button id="btn-fault-wifi" class="btn btn-warn" type="button">Wi-Fi Drop</button>
+                <button id="btn-fault-abort" class="btn btn-danger" type="button">Mission Abort</button>
+                <button id="btn-fault-plc" class="btn btn-danger" type="button">PLC Handshake Timeout</button>
+                <button id="btn-drain-bat" class="btn btn-warn" type="button">Low Battery</button>
+                <button id="btn-recover" class="btn btn-success" type="button" disabled>Recover T3L2</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        </div>
+
           <!-- SHIFT TIMELINE SCRUBBER & INCIDENT REPLAY BAR -->
           <div id="timeline-panel" class="timeline-bar" data-panel="timeline" aria-label="Shift Timeline Scrubber and Incident Replay">
             <div class="timeline-top">
@@ -776,7 +835,7 @@
           </div>
 
           <!-- 3-WAY SOURCE OF TRUTH SYNC BAR -->
-          <p id="ledger-line" class="ledger-line">Deck: empty · Fleet: idle · WMS: DOCK</p>
+          <p id="ledger-line" class="ledger-line">Deck: no load · Fleet: idle · WMS: DOCK</p>
           <div class="sync-grid" data-panel="state-cards" aria-label="Three-Way State Synchronization for Selected Sonic T3L2">
             <div class="sync-card" id="card-physical">
               <div class="sync-head">
@@ -784,7 +843,7 @@
                 <span class="sync-chip chip-neutral" id="chip-physical">CLEAR</span>
               </div>
               <div class="sync-value mono" id="val-physical">No physical load</div>
-              <div class="sync-meta" id="meta-physical">Photo-eye: 0 · Sensor: Photo-Eye Only</div>
+              <div class="sync-meta" id="meta-physical">Photo-eye: False (0) · Sensor: Photo-Eye Only</div>
             </div>
 
             <div class="sync-card" id="card-fleet">
@@ -792,7 +851,7 @@
                 <span>2. FLEET MANAGER STATE</span>
                 <span class="sync-chip chip-neutral" id="chip-fleet">IDLE</span>
               </div>
-              <div class="sync-value mono" id="val-fleet">loadId: none</div>
+              <div class="sync-value mono" id="val-fleet">loadId: None</div>
               <div class="sync-meta" id="meta-fleet">Scope: Mission-scoped (ephemeral)</div>
             </div>
 
@@ -805,7 +864,6 @@
               <div class="sync-meta" id="meta-wms">ACKs: awaiting mission</div>
             </div>
           </div>
-        </div>
 
         <!-- FLEET SELECTOR STRIP -->
         <div class="panel fleet-strip-panel" data-panel="fleet">
@@ -1175,59 +1233,6 @@
 
   </div>
 
-        <!-- CONTROLS PANEL -->
-        <div class="panel controls-panel" id="sim-controls-bar">
-          <div class="controls-row">
-            <div class="control-group">
-              <span class="group-label">PLAYBACK &amp; WORKLOAD</span>
-              <div class="btn-row">
-                <button id="btn-play" class="btn btn-primary" type="button">&#9654; Play Fleet</button>
-                <button id="btn-demo-wave" class="btn btn-secondary" type="button">+ Demo Wave</button>
-                <button id="btn-stress-test" class="btn btn-warn" type="button">+6 Stress Test</button>
-                <button id="btn-reset" class="btn btn-ghost" type="button">&#8634; Reset</button>
-              </div>
-            </div>
-
-            <div class="control-group">
-              <span class="group-label">SPEED <strong class="mono" id="speed-label">1.0x</strong></span>
-              <div class="speed-btns" role="group" aria-label="Playback Speed">
-                <button class="speed-btn" data-speed="0.5" type="button">0.5x</button>
-                <button class="speed-btn active" data-speed="1" type="button">1x</button>
-                <button class="speed-btn" data-speed="2" type="button">2x</button>
-                <button class="speed-btn" data-speed="4" type="button">4x</button>
-              </div>
-            </div>
-
-            <div class="control-group">
-              <span class="group-label">A* FLOOR OBSTACLES</span>
-              <div class="btn-row">
-                <button id="btn-drop-forklift" class="btn btn-warn" type="button">Drop Forklift Blockage</button>
-                <button id="btn-clear-obstacles" class="btn btn-ghost" type="button">Clear Obstacles</button>
-              </div>
-            </div>
-          </div>
-
-          <details class="sim-overflow" id="sim-overflow">
-            <summary>More</summary>
-            <div class="sim-overflow-body">
-          <div class="controls-row controls-row-divider">
-            <div class="control-group fault-group">
-              <span class="group-label">FAULT INJECTION (<span id="fault-target-label">T3L2-07</span>)</span>
-              <div class="btn-row">
-                <button id="btn-fault-estop" class="btn btn-danger" type="button">E-Stop</button>
-                <button id="btn-fault-wifi" class="btn btn-warn" type="button">Wi-Fi Drop</button>
-                <button id="btn-fault-abort" class="btn btn-danger" type="button">Mission Abort</button>
-                <button id="btn-fault-plc" class="btn btn-danger" type="button">PLC Handshake Timeout</button>
-                <button id="btn-drain-bat" class="btn btn-warn" type="button">Low Battery</button>
-                <button id="btn-recover" class="btn btn-success" type="button" disabled>Recover T3L2</button>
-              </div>
-            </div>
-          </div>
-            </div>
-          </details>
-        </div>
-
-
   <!-- TOAST NOTIFICATION -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
@@ -1236,7 +1241,7 @@
   <aside id="notes-drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
     <div class="drawer-header">
       <div>
-        <span class="tag">ARCHITECTURE BRIEF · v11.2.4 · SONIC T3L2</span>
+        <span class="tag">ARCHITECTURE BRIEF · v11.2.5 · SONIC T3L2</span>
         <h2 id="drawer-title">Factory faults a workflow can hit</h2>
       </div>
       <button id="btn-close-notes" class="btn btn-ghost" type="button" aria-label="Close Engineering Notes">&times;</button>
@@ -1253,7 +1258,7 @@
         <div class="note-num">01</div>
         <div>
           <h4>One possible bug: mission-scoped load state</h4>
-          <p>Attaching <code>loadId</code> to an ephemeral Mission object instead of the Vehicle can reset <code>loadId: null</code> at a handoff while the physical pallet stays on deck. That is one load-record bug among several possible faults.</p>
+          <p>Attaching <code>loadId</code> to an ephemeral Mission object instead of the Vehicle can reset <code>loadId</code> to None at a handoff while the physical pallet stays on deck. That is one load-record bug among several possible faults.</p>
         </div>
       </div>
 
@@ -1269,7 +1274,7 @@
         <div class="note-num">03</div>
         <div>
           <h4>Presence-Only Sensing (Boolean &ne; Identity)</h4>
-          <p>A photo-eye only reports <code>occupied: true/false</code>. Pairing it with <strong>RFID/Barcode auto-verification</strong> lets the Sonic T3L2 re-bind the physical LPN against the WMS ledger on pick, handoff, and fault recovery.</p>
+          <p>A photo-eye only reports <code>occupied: True (1) / False (0)</code>. Pairing it with <strong>RFID/Barcode auto-verification</strong> lets the Sonic T3L2 re-bind the physical LPN against the WMS ledger on pick, handoff, and fault recovery.</p>
         </div>
       </div>
 
@@ -1403,7 +1408,9 @@
   <script src="heatmap.js"></script>
   <script src="benchmark.js"></script>
   <script src="andon.js"></script>
+  <script src="py-labels.js"></script>
   <script src="workflows.js"></script>
+  <script src="tree-python.js"></script>
   <script src="tree-canvas.js"></script>
   <script src="parts.js"></script>
   <script src="ai-dispatcher.js"></script>

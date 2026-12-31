@@ -316,7 +316,7 @@
           '<table class="tut-table mono">' +
             '<tr><th>Key</th><th>What It Tracks</th></tr>' +
             '<tr><td>robotPos</td><td>Current station on the factory floor</td></tr>' +
-            '<tr><td>deckOccupied</td><td>Physical photo-eye sensor (true = pallet on deck)</td></tr>' +
+            '<tr><td>deckOccupied</td><td>Physical photo-eye sensor (True (1) = pallet on deck)</td></tr>' +
             '<tr><td>scannedLpn</td><td>Pallet barcode/RFID tag read by the scanner</td></tr>' +
             '<tr><td>boundLoadId</td><td>Load ID stored in the robot&apos;s Fleet Controller</td></tr>' +
             '<tr><td>wmsLedgerLoadId</td><td>Load ID recorded in the warehouse WMS database</td></tr>' +
