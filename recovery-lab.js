@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  // Sonic T3L2 AMR Fleet Simulator v11.1.1
+  // Sonic T3L2 AMR Fleet Simulator v11.1.2
   // Lab: Manual Move → Lost Load Recovery
   // Follows the signed-off workflow (10 steps, decisions D1–D5) and VDA 5050 2.1.0.
 
@@ -574,11 +574,14 @@
       rescanDifferentCarrier: spec.plantFault === "carrier_rescan" ? 1 : 0,
       pauseInsteadOfCancel: 0,
       pendingSupervisor: 0,
+      foundFirstZero: 0,
+      fixPick: {},
       waitRetryFix: 0,
       runCancelled: 0,
       cancelSource: spec.plantFault === "cancel_operator" ? "operator" : spec.plantFault === "cancel_timeout" ? "timeout" : "",
       cancelAnswer: null,
       cancelFound: 0,
+      fixFeedback: "",
       cancelFeedback: "",
       plantEval: null,
       loadConfirmState: "confirmed",
@@ -920,8 +923,12 @@
     audit(state.role, "D1 choice: " + choice);
 
     if (state.caseId === "G") {
+      state.paused = 0;
+      state.orderPresent = 0;
+      state.missionState = "NONE";
+      state.driving = 0;
       setFeedback(
-        "T3L2-07 has no active mission, so pause and cancel do not change an order. Next, inject the cart move. The robot stays at BAY-1. Then check where the cart really is."
+        "T3L2-07 has no mission and no order. Pause, cancel, and e-stop do not mark this idle robot paused, and they do not create a mission. Next, inject the cart move. The robot stays at BAY-1. Then check where the cart really is."
       );
       state.phase = "inject";
       state.step = 2;
@@ -1019,11 +1026,15 @@
       state.fleetLoad
     );
 
-    if (state.d1 === "pause") {
+    if (state.caseId === "G") {
+      state.paused = 0;
+      state.orderPresent = 0;
+      state.missionState = "NONE";
+      logWms("WMS still shows " + LOAD_ID + " at " + locLabel(state.wmsLoad) + " after the cart moved.", state.wmsLoad);
+      logFleet("No mission was active. The idle robot was not marked paused and no order was created. Fleet record stays " + locLabel(state.fleetLoad) + ".", state.fleetLoad);
+    } else if (state.d1 === "pause") {
       logWms("WMS still shows " + LOAD_ID + " at " + locLabel(state.wmsLoad) + " after the push. No cancel was sent.", state.wmsLoad);
       logFleet("Pause held the mission. Fleet record stays " + locLabel(state.fleetLoad) + ". The run was not cancelled and the record was not rolled back.", state.fleetLoad);
-    } else if (state.caseId === "G") {
-      logWms("WMS still shows " + LOAD_ID + " at " + locLabel(state.wmsLoad) + " after the cart moved.", state.wmsLoad);
     }
 
     if (state.exception === "sensor_mismatch") {
@@ -1033,7 +1044,9 @@
     state.step = 3;
     state.phase = "after_move";
     let msg = "Step 2–4 happened. ";
-    if (state.caseId !== "G") {
+    if (state.caseId === "G") {
+      msg += "The robot stayed idle at BAY-1. There was no mission, so Pause did not mark the robot paused and did not create an order. paused is 0 and order present is 0. ";
+    } else {
       msg += "operatingMode is now " + state.operatingMode + ". ";
       if (state.d1 === "pause") {
         msg += "The mission is still paused. paused is " + state.paused + " and the order is still on the robot. ";
@@ -1041,9 +1054,9 @@
         msg += "Entering MANUAL cleared the order. paused is now " + state.paused + ". ";
       }
     }
-    if (state.d1 === "cancel") {
+    if (state.caseId !== "G" && state.d1 === "cancel") {
       msg += "Because the mission was cancelled, the load record rolled back to " + LINESIDE + ". Compare that record with the payload sensor. ";
-    } else if (state.d1 === "pause") {
+    } else if (state.caseId !== "G" && state.d1 === "pause") {
       msg += "Because you paused, the load record did not roll back. Do the fleet and WMS records still match the floor? ";
     }
     msg += "Next decision: is the robot lost on the map?";
@@ -1414,18 +1427,22 @@
       : "(omitted — load state unknown)";
     return (
       '<div class="rl-status-grid">' +
-        '<div class="rl-stat"><span>operatingMode</span><strong class="mono">' + esc(state.operatingMode) + "</strong></div>" +
-        '<div class="rl-stat"><span>paused</span><strong class="mono">' + state.paused + "</strong></div>" +
-        '<div class="rl-stat"><span>eStop</span><strong class="mono">' + esc(state.eStop) + "</strong></div>" +
-        '<div class="rl-stat"><span>order present</span><strong class="mono">' + state.orderPresent + "</strong></div>" +
-        '<div class="rl-stat"><span>positionInitialized</span><strong class="mono">' + state.positionInitialized + "</strong></div>" +
+        '<div class="rl-stat"><span>automatic mode?</span><strong class="mono">' + (state.operatingMode === "AUTOMATIC" ? "1" : "0") + "</strong></div>" +
+        '<div class="rl-stat"><span>paused?</span><strong class="mono">' + state.paused + "</strong></div>" +
+        '<div class="rl-stat"><span>eStop pressed?</span><strong class="mono">' + (state.eStop === "NONE" ? "0" : "1") + "</strong></div>" +
+        '<div class="rl-stat"><span>order present?</span><strong class="mono">' + state.orderPresent + "</strong></div>" +
+        '<div class="rl-stat"><span>position initialized?</span><strong class="mono">' + state.positionInitialized + "</strong></div>" +
         '<div class="rl-stat"><span>localizationScore (info only)</span><strong class="mono">' + Number(state.localizationScore).toFixed(2) + "</strong></div>" +
-        '<div class="rl-stat"><span>payload sensor</span><strong class="mono">' + esc(state.payload) + "</strong></div>" +
-        '<div class="rl-stat"><span>cart scan</span><strong class="mono">' + esc(state.cartScan) + "</strong></div>" +
+        '<div class="rl-stat"><span>payload sensor?</span><strong class="mono">' + (state.payload === "on" ? "1" : "0") + "</strong></div>" +
+        '<div class="rl-stat"><span>cart scanned?</span><strong class="mono">' + (state.cartScan === CART_ID ? "1" : "0") + "</strong></div>" +
         '<div class="rl-stat"><span>robot floor / map</span><strong class="mono">' + esc(state.robotFloor) + " / " + esc(state.robotMap) + "</strong></div>" +
-        '<div class="rl-stat"><span>release blocked</span><strong class="mono">' + state.blocked + "</strong></div>" +
+        '<div class="rl-stat"><span>release blocked?</span><strong class="mono">' + state.blocked + "</strong></div>" +
       "</div>" +
-      '<p class="small-muted">VDA JSON snapshot uses true and false. In that snapshot, true = 1 and false = 0. Learner-facing logic uses 1/0.</p>' +
+      '<div class="rl-vda-legend" id="rl-vda-legend">' +
+        "<strong>VDA JSON beside this reading</strong>" +
+        "<p>paused? " + (vda.paused ? "1" : "0") + " · driving? " + (vda.driving ? "1" : "0") + " · position initialized? " + (vda.agvPosition.positionInitialized ? "1" : "0") + "</p>" +
+        "<p>Legend: true = 1, false = 0. The JSON snapshot may still print true or false. Read those as 1 or 0.</p>" +
+      "</div>" +
       '<details class="rl-vda"><summary>VDA 5050 2.1.0 state snapshot for ' + ROBOT_ID + "</summary>" +
         '<p class="small-muted">loads[]: ' + esc(loadsText) + "</p>" +
         "<pre class=\"rl-pre mono\">" + esc(JSON.stringify(vda, null, 2)) + "</pre>" +
@@ -1471,19 +1488,19 @@
       '<div class="rl-debug" id="rl-debug-view">' +
         "<h4>Debug view: fleet mission log next to WMS transactions</h4>" +
         '<p class="small-muted">Both logs use load ID ' + LOAD_ID + " and correlation ID CORR-" + LOAD_ID + ". Clocks in this lab match. Tap the first row where the two systems disagree about where the load is. The lab will not mark that row in advance.</p>" +
-        '<ol class="rl-debug-steps">' +
-          "<li>Reproduce with one robot and one load. Write down the time of the push, the re-localize, and each operator action.</li>" +
-          "<li>Read the fleet mission log and the robot state log for that window.</li>" +
-          "<li>Read the WMS transaction log for the same load ID.</li>" +
-          "<li>Line them up by time and by load or correlation ID. Check that the clocks agree.</li>" +
-          "<li>Find the first moment the two disagree about where the load is.</li>" +
-          "<li>Look for timing collisions: a cancel that beat a late confirmation, a retry from lineside, a stale overwrite after re-localize, or WMS resetting the load on its own.</li>" +
-          "<li>Check settings: does MANUAL cancel or pause? Does recovery restart from the source? Is there a manual load-location override?</li>" +
-          "<li>Re-run after the fix: load record, map position, and sensor must agree, or an alarm must block work.</li>" +
-        "</ol>" +
+        '<details class="rl-howto-debug"><summary>How to debug</summary>' +
+          "<p>Reproduce with one robot and one load. Write down the time of the push, the re-localize, and each operator action.</p>" +
+          "<p>Read the fleet mission log and the robot state log for that window.</p>" +
+          "<p>Read the WMS transaction log for the same load ID.</p>" +
+          "<p>Line them up by time and by load or correlation ID. Check that the clocks agree.</p>" +
+          "<p>Find the first moment the two disagree about where the load is.</p>" +
+          "<p>Look for timing collisions: a cancel that beat a late confirmation, a retry from lineside, a stale overwrite after re-localize, or WMS resetting the load on its own.</p>" +
+          "<p>Check settings: does MANUAL cancel or pause? Does recovery restart from the source? Is there a manual load-location override?</p>" +
+          "<p>Re-run after the fix: load record, map position, and sensor must agree, or an alarm must block work.</p>" +
+        "</details>" +
         '<div class="rl-debug-head"><span>Time</span><span>Fleet log</span><span>WMS log</span></div>' +
         '<div class="rl-debug-list">' + (body || '<div class="empty-state">Start a scenario to fill the logs.</div>') + "</div>" +
-        '<div class="rl-actions"><button type="button" class="btn btn-ghost btn-sm" data-rl="debug-none">Fleet and WMS never split</button></div>' +
+        '<p class="small-muted">Mark the first row where they disagree. Tap that row in the logs.</p>' +
         (state.debugFound ? '<p class="rl-feedback">Debug check recorded: done=1.</p>' : "") +
       "</div>"
     );
@@ -1506,7 +1523,7 @@
 
   function renderActions() {
     const p = state.phase;
-    let html = '<div class="rl-actions">';
+    let html = '<div class="rl-actions rl-step-actions">';
     if (p === "brief" || p === "d1") {
       html += '<button type="button" class="btn btn-warn btn-sm" data-rl="d1-pause">Pause mission (startPause)</button>';
       html += '<button type="button" class="btn btn-danger btn-sm" data-rl="d1-cancel">Cancel / manual (cancelOrder)</button>';
@@ -1597,13 +1614,13 @@
     const loadCheck = hasLoad && idOr ? 1 : 0;
     const mixed = hasLoad && idOr && auto && notTest && notMaint ? 1 : 0;
     const leaves = [
-      { id: "HAS_LOAD", label: "HAS_LOAD = 1", value: hasLoad },
-      { id: "ID_CARRIER", label: "Robot.LOAD_ID == CARRIER_ID", value: eqCarrier },
-      { id: "ID_LOAD", label: "Robot.LOAD_ID == LOAD_ID", value: eqLoad },
-      { id: "ID_OR", label: "ID match OR", value: idOr },
-      { id: "AUTO", label: "IN_AUTOMATIC_OP_MODE = 1", value: auto },
-      { id: "NOT_TEST", label: "NOT HAS_GROUP_ID TEST", value: notTest },
-      { id: "NOT_MAINT", label: "NOT HAS_GROUP_ID MAINTENANCE", value: notMaint },
+      { id: "HAS_LOAD", label: "Load on deck?", value: hasLoad },
+      { id: "ID_CARRIER", label: "Robot load ID matches carrier?", value: eqCarrier },
+      { id: "ID_LOAD", label: "Robot load ID matches job load?", value: eqLoad },
+      { id: "ID_OR", label: "Any ID match?", value: idOr },
+      { id: "AUTO", label: "In automatic mode?", value: auto },
+      { id: "NOT_TEST", label: "Not in TEST group?", value: notTest },
+      { id: "NOT_MAINT", label: "Not in MAINTENANCE group?", value: notMaint },
     ];
     let firstZero = null;
     for (let i = 0; i < leaves.length; i++) {
@@ -1746,7 +1763,15 @@
   function applyPlantAfterJog() {
     state.plantJogged = 1;
     state.inAutomatic = state.operatingMode === "AUTOMATIC" ? 1 : 0;
-    if (state.pauseInsteadOfCancel || state.d1 === "pause" || state.caseId === "REC") {
+    if (state.caseId === "G") {
+      state.runCancelled = 0;
+      state.cancelSource = "";
+      state.paused = 0;
+      state.orderPresent = 0;
+      state.missionState = "NONE";
+      logFleet("No active mission. The idle robot was not marked paused and no order was created. Load stays " + locLabel(state.fleetLoad) + ".", state.fleetLoad);
+      logWms("WMS kept last tracked location " + locLabel(state.wmsLoad) + ". The cart move did not create a robot mission.", state.wmsLoad);
+    } else if (state.pauseInsteadOfCancel || state.d1 === "pause" || state.caseId === "REC") {
       state.runCancelled = 0;
       state.cancelSource = "";
       if (state.d1 === "pause" || state.pauseInsteadOfCancel) {
@@ -1780,6 +1805,75 @@
     runPlantWorkflow();
   }
 
+  function renderFixChoices() {
+    const unlocked = state.foundFirstZero === 1 && state.cancelFound === 1;
+    if (!unlocked) {
+      return '<div class="rl-fix" id="rl-fix-view"><h5>Fix-it exercise</h5><p>The fix choices stay hidden until you mark the first 0 in the constraint and answer who cancelled the run.</p></div>';
+    }
+    function choice(group, id, label) {
+      return '<button type="button" class="btn btn-sm" data-rl-fixchoice="' + group + '" data-choice="' + id + '">' + label + "</button>";
+    }
+    return (
+      '<div class="rl-fix" id="rl-fix-view">' +
+        "<h5>Fix-it exercise</h5>" +
+        "<p>Pick one choice in each group, then re-run. Read the feedback. The lab will not mark the useful choice in advance.</p>" +
+        "<p>What should a manual move do to the workflow?</p>" +
+        '<div class="rl-actions">' +
+          choice("move", "pause", "Suspend the workflow and keep the order") +
+          choice("move", "cancel", "Cancel the run and send the load record to lineside") +
+          choice("move", "ignore", "Leave the workflow running as if nothing happened") +
+        "</div>" +
+        "<p>What should Load on Robot? check?</p>" +
+        '<div class="rl-actions">' +
+          choice("split", "load", "Only whether the load is on the deck and the ID matches") +
+          choice("split", "mixed", "Load, ID, automatic mode, and group flags in one check") +
+          choice("split", "battery", "Only the battery level") +
+        "</div>" +
+        "<p>If the robot is not ready, what should the ready check do?</p>" +
+        '<div class="rl-actions">' +
+          choice("wait", "retry", "Wait and retry until position initialized is 1 and the robot is automatic") +
+          choice("wait", "fail", "Fail once and stop") +
+          choice("wait", "skip", "Skip the ready check") +
+        "</div>" +
+        "<p>If Load on Robot? fails, where should the load record go?</p>" +
+        '<div class="rl-actions">' +
+          choice("hold", "hold", "A hold that a Supervisor clears") +
+          choice("hold", "lineside", "Back to lineside") +
+          choice("hold", "delete", "Delete the load record") +
+        "</div>" +
+        (state.fixFeedback ? '<p class="rl-feedback">' + esc(state.fixFeedback) + "</p>" : "") +
+        '<button type="button" class="btn btn-primary btn-sm" data-rl="plant-rerun">Re-run after edits</button>' +
+      "</div>"
+    );
+  }
+
+  function applyFixChoice(group, choice) {
+    state.fixPick = state.fixPick || {};
+    state.fixPick[group] = choice;
+    if (group === "move") {
+      state.pauseInsteadOfCancel = choice === "pause" ? 1 : 0;
+      state.fixFeedback = choice === "pause"
+        ? "The workflow stayed suspended. Check the load record after the re-run."
+        : "That choice changes the run. Compare the load record after you re-run.";
+    } else if (group === "split") {
+      state.splitFix = choice === "load" ? 1 : 0;
+      state.fixFeedback = choice === "load"
+        ? "Load on Robot? now asks only the load question. What still belongs on a separate ready check?"
+        : "That check still mixes questions. Read Load on Robot? after the re-run.";
+    } else if (group === "wait") {
+      state.waitRetryFix = choice === "retry" ? 1 : 0;
+      state.fixFeedback = choice === "retry"
+        ? "The ready check will wait. Return the robot to AUTOMATIC and read the result."
+        : "Watch Robot Ready? after the re-run. Did it fail once, or keep waiting?";
+    } else if (group === "hold") {
+      state.holdFix = choice === "hold" ? 1 : 0;
+      state.fixFeedback = choice === "hold"
+        ? "A failed load check now holds the record. Who is allowed to clear that hold?"
+        : "Watch where the load record goes after the re-run.";
+    }
+    render();
+  }
+
   function renderPlant() {
     const c = state.plantEval || evalPlantConstraint();
     const nodes = state.plantNodes || [];
@@ -1792,21 +1886,21 @@
       "</div>"
     ).join("");
     const leafHtml = c.leaves.map((lf) => {
-      const first = c.firstZero === lf.id ? " rl-first-zero" : "";
-      return '<div class="rl-leaf' + first + '"><span>' + esc(lf.label) + '</span><strong class="mono">' + lf.value + "</strong>" +
-        (c.firstZero === lf.id ? '<em>first 0</em>' : "") + "</div>";
+      const first = state.foundFirstZero && c.firstZero === lf.id ? " rl-first-zero" : "";
+      const found = state.foundFirstZero && c.firstZero === lf.id ? '<em>you marked this 0</em>' : "";
+      return '<button type="button" class="rl-leaf' + first + '" data-rl-leaf="' + esc(lf.id) + '"><span>' + esc(lf.label) + '</span><strong class="mono">' + lf.value + "</strong>" + found + "</button>";
     }).join("");
     const listHtml =
       '<pre class="rl-pre mono">AND\n' +
-      "  HAS_LOAD = 1                    → " + c.hasLoad + "\n" +
+      "  Load on deck? " + c.hasLoad + "\n" +
       "  AND\n" +
       "    OR\n" +
-      "      Robot.LOAD_ID == CARRIER_ID → " + c.eqCarrier + "\n" +
-      "      Robot.LOAD_ID == LOAD_ID    → " + c.eqLoad + "   (LOAD_ID binding: " + esc(state.idBinding) + ")\n" +
-      "    IN_AUTOMATIC_OP_MODE = 1      → " + c.auto + "\n" +
+      "      Robot load ID matches carrier? " + c.eqCarrier + "\n" +
+      "      Robot load ID matches job load? " + c.eqLoad + "   (LOAD_ID binding: " + esc(state.idBinding) + ")\n" +
+      "    In automatic mode? " + c.auto + "\n" +
       "  AND\n" +
-      "    NOT HAS_GROUP_ID TEST         → " + c.notTest + "\n" +
-      "    NOT HAS_GROUP_ID MAINTENANCE  → " + c.notMaint + "\n" +
+      "    Not in TEST group? " + c.notTest + "\n" +
+      "    Not in MAINTENANCE group? " + c.notMaint + "\n" +
       "Load on Robot? mixed result       → " + c.mixed + "\n" +
       "Eval mode                         → " + (c.snapshot ? "snapshot (once)" : "wait-and-retry") +
       "</pre>";
@@ -1842,16 +1936,7 @@
             "</p>" +
           "</div>" +
         "</div>" +
-        '<div class="rl-fix" id="rl-fix-view">' +
-          "<h5>Fix-it exercise</h5>" +
-          '<p class="small-muted">Edit the tree, then re-run the same jog. The re-run is the proof. Hints only.</p>' +
-          '<label class="rl-role"><input type="checkbox" data-rl-fix="pause"' + (state.pauseInsteadOfCancel ? " checked" : "") + " /> Manual move pauses the workflow instead of cancelling it</label>" +
-          '<label class="rl-role"><input type="checkbox" data-rl-fix="split"' + (state.splitFix ? " checked" : "") + " /> Split Load on Robot? from Robot Ready?</label>" +
-          '<label class="rl-role"><input type="checkbox" data-rl-fix="wait"' + (state.waitRetryFix ? " checked" : "") + " /> Robot Ready? waits and retries until positionInitialized is 1</label>" +
-          '<label class="rl-role"><input type="checkbox" data-rl-fix="hold"' + (state.holdFix ? " checked" : "") + " /> Load on Robot? FAIL goes to a Supervisor-cleared hold, never to lineside</label>" +
-          '<label class="rl-role"><input type="checkbox" data-rl-fix="trackid"' + (state.tautologyFix ? " checked" : "") + " /> Compare Robot.LOAD_ID against the tracked load ID</label>" +
-          '<button type="button" class="btn btn-primary btn-sm" data-rl="plant-rerun">Re-run after edits</button>' +
-        "</div>" +
+        renderFixChoices() +
         '<div class="rl-faults">' +
           "<h5>Fault scenario toggles</h5>" +
           '<label class="rl-role">Scenario <select data-rl="plant-fault">' +
@@ -2068,6 +2153,36 @@
   }
 
 
+  function nextLine() {
+    if (/^W|^FIX$|^REC$/.test(state.caseId) && !state.plantJogged) {
+      return "Next: Step 2 of 10. Click Jog robot and re-run, then watch operatingMode.";
+    }
+    if (/^W|^FIX$|^REC$/.test(state.caseId) && state.plantJogged && !state.foundFirstZero) {
+      return "Next: tap the first constraint row whose value is 0.";
+    }
+    if (/^W|^FIX$|^REC$/.test(state.caseId) && state.foundFirstZero && !state.cancelFound) {
+      return "Next: answer who cancelled the run.";
+    }
+    if (state.caseId === "FIX" && state.foundFirstZero && state.cancelFound && !state.plantFixProved) {
+      return "Next: pick a fix choice, then re-run. The re-run is the proof.";
+    }
+    if (state.phase === "d1" || state.phase === "brief") return "Next: Step 1 of 10. Choose how to stop the mission, then watch the status tiles.";
+    if (state.phase === "inject") return state.caseId === "G"
+      ? "Next: Step 2 of 10. Click Inject cart move, then watch where the cart is."
+      : "Next: Step 2 of 10. Click Inject push / jog, then watch operatingMode.";
+    if (state.phase === "after_move" || state.phase === "d2_retry") return "Next: Step 5 of 10. Decide whether the robot is lost.";
+    if (state.phase === "relocalize") return "Next: Step 6 of 10. Re-localize, then watch position initialized.";
+    if (state.phase === "d3") return "Next: Step 7 of 10. Read the payload sensor and scan the cart.";
+    if (state.phase === "d4" || state.phase === "record_drop") return "Next: Step 8 of 10. Put the cart back or record the real location in both records.";
+    if (state.phase === "reconcile") return "Next: Step 9 of 10. Compare the three records, then try release.";
+    if (state.phase === "d5") return state.caseId === "G"
+      ? "Next: Step 10 of 10. There was no paused order. Dispatch a fresh mission from where the cart really is."
+      : "Next: Step 10 of 10. Resume only if the paused order is still on the robot. Otherwise dispatch a fresh mission.";
+    if (state.phase === "done") return "Next: use the debug view and tap the first row where fleet and WMS disagree.";
+    if (state.phase === "escalate") return "Next: escalate, then confirm the Supervisor role if you are practicing that role.";
+    return "Next: Step " + state.step + " of 10.";
+  }
+
   function render() {
     if (!root) return;
     const spec = CASES[state.caseId];
@@ -2075,7 +2190,7 @@
     const hint = HINTS[state.hintKey] || HINTS.start;
     root.innerHTML =
       '<div class="rl-head">' +
-        '<div><span class="tag tag-cyan">v11.1.1 · RECOVERY LAB</span> <strong>Manual Move → Lost Load Recovery</strong></div>' +
+        '<div><span class="tag tag-cyan">v11.1.2 · RECOVERY LAB</span> <strong>Manual Move → Lost Load Recovery</strong></div>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-rl="close">Hide ×</button>' +
       "</div>" +
       '<p class="rl-lead">An ' + "AMR" + " is a robot that moves carts by itself. " + esc(GLOSSARY.AMR) + " This lab walks a lost-load recovery after a manual move. Terms are explained the first time they appear. Logic uses 1/0 or on/off.</p>" +
@@ -2095,8 +2210,12 @@
         '<button type="button" class="btn btn-warn btn-sm" data-rl="hint">Need a Hint?</button>' +
       "</div>" +
       (state.hintOpen ? '<div class="rl-hint">Hint: ' + esc(hint) + "</div>" : "") +
+      '<div class="rl-goals"><h4>Goal checklist</h4><ul>' +
+        goals.map((g) => "<li>" + esc(g.label) + " · done=" + bit(g.ok) + "</li>").join("") +
+      "</ul></div>" +
       '<div class="rl-brief">' +
         "<h3>Case " + esc(spec.id) + " · " + esc(spec.title) + "</h3>" +
+        '<p class="rl-next" id="rl-next">' + esc(nextLine()) + "</p>" +
         "<p>" + esc(spec.brief) + "</p>" +
         explainOnce("mission") +
         explainOnce("fleet") +
@@ -2107,6 +2226,16 @@
         explainOnce("payload") +
         explainOnce("positionInitialized") +
         explainOnce("localizationScore") +
+        '<p class="rl-terms">' +
+          '<span title="Tophatt is the drop station name used in this workflow.">Tophatt</span> · ' +
+          '<span title="Lineside is the pickup spot next to the line. In this lab that spot is PICK-01.">Lineside</span> · ' +
+          '<span title="LPN means license plate number, the load ID on the cart.">LPN</span> · ' +
+          '<span title="CARRIER_ID is the cart ID on the job.">CARRIER_ID</span> · ' +
+          '<span title="HAS_GROUP_ID is a 1/0 flag that says whether the robot belongs to a named group.">HAS_GROUP_ID</span> · ' +
+          '<span title="WMS means warehouse management system, the software that records where loads are.">WMS</span> · ' +
+          '<span title="Jog means moving the robot by hand.">jog</span> · ' +
+          '<span title="VDA 5050 is the message format robots and fleet software use to talk to each other.">VDA 5050</span>' +
+        "</p>" +
       "</div>" +
       '<div class="rl-steps"><span>Current step: ' + state.step + " of 10</span><span>Phase: " + esc(state.phase) + "</span><span class=\"mono\">clock " + esc(state.clock) + "</span></div>" +
       renderStatus() +
@@ -2116,9 +2245,6 @@
       (state.feedback ? '<div class="rl-feedback" id="rl-feedback">' + esc(state.feedback) + "</div>" : "") +
       renderRecon() +
       renderDebug() +
-      '<div class="rl-goals"><h4>Goal checklist</h4><ul>' +
-        goals.map((g) => "<li>" + esc(g.label) + ' · done=' + bit(g.ok) + "</li>").join("") +
-      "</ul></div>" +
       '<details class="rl-flow-wrap"><summary>Workflow steps and flow</summary>' +
         "<ol>" +
           "<li>If the move is planned, pause first. If it is an emergency, hit e-stop.</li>" +
@@ -2144,6 +2270,31 @@
           (state.audit.length ? "<ul>" + state.audit.map((a) => "<li class=\"mono\">" + esc(a.t) + " · " + esc(a.who) + " · " + esc(a.what) + "</li>").join("") + "</ul>" : "<p class=\"small-muted\">No operator actions yet.</p>") +
         "</div>" +
       "</details>";
+    highlightNextButton();
+  }
+
+  function highlightNextButton() {
+    if (!root) return;
+    const map = {
+      d1: '[data-rl="d1-pause"]',
+      inject: '[data-rl="inject"]',
+      after_move: '[data-rl="d2-ok"]',
+      d2_retry: '[data-rl="d2-lost"]',
+      relocalize: '[data-rl="initpos"]',
+      d3: '[data-rl="read-sensor"]',
+      d4: '[data-rl="d4-drop"]',
+      record_drop: '[data-rl="drop-both-real"]',
+      reconcile: '[data-rl="release"]',
+      d5: (state.d1 === "pause" && state.caseId !== "G") ? '[data-rl="d5-resume"]' : '[data-rl="d5-redispatch"]',
+      escalate: '[data-rl="to-supervisor"]',
+    };
+    let sel = map[state.phase] || (state.phase === "brief" ? '[data-rl="d1-pause"]' : "");
+    if (/^W|^FIX$|^REC$/.test(state.caseId) && !state.plantJogged) sel = '[data-rl="plant-jog"]';
+    root.querySelectorAll(".rl-step-actions .btn, [data-rl=\"plant-jog\"]").forEach((btn) => {
+      const current = sel && btn.matches(sel);
+      btn.classList.toggle("rl-current", Boolean(current));
+      btn.classList.toggle("rl-dim", Boolean(sel) && !current);
+    });
   }
 
   function onClick(e) {
@@ -2160,6 +2311,25 @@
     const cancelQ = e.target.closest("[data-rl-cancelq]");
     if (cancelQ) {
       answerCancelQuestion(cancelQ.getAttribute("data-rl-cancelq"));
+      return;
+    }
+    const leafBtn = e.target.closest("[data-rl-leaf]");
+    if (leafBtn) {
+      const id = leafBtn.getAttribute("data-rl-leaf");
+      const c = state.plantEval || evalPlantConstraint();
+      if (c.firstZero && id === c.firstZero) {
+        state.foundFirstZero = 1;
+        setFeedback("You marked a 0. Check whether any earlier condition is also 0. The fix choices stay hidden until the cancel source is answered too.");
+      } else {
+        state.foundFirstZero = 0;
+        setFeedback("That condition is not the first 0. Read the constraint from the top and tap the first condition whose value is 0.");
+      }
+      render();
+      return;
+    }
+    const fixChoice = e.target.closest("[data-rl-fixchoice]");
+    if (fixChoice) {
+      applyFixChoice(fixChoice.getAttribute("data-rl-fixchoice"), fixChoice.getAttribute("data-choice"));
       return;
     }
     const btn = e.target.closest("[data-rl]");
@@ -2220,8 +2390,8 @@
     if (act === "d5-resume") return chooseD5("resume");
     if (act === "d5-redispatch") return chooseD5("redispatch");
     if (act === "to-supervisor") {
-      state.role = "supervisor";
-      setFeedback("Escalated. Role is now Supervisor. Handover should include robot ID, load ID, timestamps, and screenshots of fleet and WMS. A Supervisor may override a load record.");
+      state.pendingSupervisor = 1;
+      setFeedback("Escalated. Confirm the Supervisor role in the training simulation before a Supervisor action.");
       render();
       return;
     }

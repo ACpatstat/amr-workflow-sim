@@ -1,3 +1,8 @@
+## What's New in v11.1.2
+- Lost Load Recovery polish: 1/0 status questions, a VDA true/false legend, Supervisor confirm on escalate, and Case G no longer pauses an idle robot.
+- One next-step line, the goal checklist at the top, and a collapsed How to debug panel.
+- Fix choices stay hidden until the learner marks the first 0 and the cancel source.
+
 ## What's New in v11.1.1
 - Pause/recover keeps a paused mission held and resumable after a manual move. The workflow suspends instead of cancelling, and records do not roll back to lineside.
 - REC holds the load as on robot, unconfirmed. Cart scan waits until `positionInitialized` is 1, then the confirmed scan reconciles WMS.
