@@ -3571,7 +3571,7 @@
     }
   }
 
-  function toggleWfLab(forceOpen) {
+  function toggleWfLab(forceOpen, opts) {
     const next = forceOpen !== undefined ? forceOpen : !sim.wfLab.open;
     sim.wfLab.open = next;
     el.wfLabSection.hidden = !next;
@@ -3584,7 +3584,10 @@
       } else {
         renderWfLab();
       }
-      el.wfLabSection.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (!(opts && opts.skipScroll)) {
+        const hero = document.getElementById("hero-workbench") || el.wfLabSection;
+        hero.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
     } else {
       stopWfRunTimer();
     }
@@ -3600,7 +3603,7 @@
       showToast(sim.wfLab.jogged ? "Robot jogged. Automatic mode is 0." : "Robot returned to automatic mode.");
     });
   }
-  toggleWfLab(true);
+  toggleWfLab(true, { skipScroll: true });
   el.btnWfHint.addEventListener("click", () => { el.wfHintBox.hidden = !el.wfHintBox.hidden; });
   el.btnWfResetLab.addEventListener("click", () => {
     loadWfLab(sim.wfLab.labId, true);
@@ -5085,7 +5088,7 @@
   }
   if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => toggleRecoveryLab());
 
-  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.1 ready. Build the tree: click a node to expand it, or drag a node onto the workflow.");
+  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.2 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
   renderAll();
   requestAnimationFrame(tick);
 })();

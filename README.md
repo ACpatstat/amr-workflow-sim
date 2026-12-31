@@ -1,3 +1,8 @@
+## What's New in v11.2.2
+- The Workflow Lab and the live factory floor sit together at the top. On a wide screen they sit side by side. On a phone they stack, lab first, then the floor.
+- Running a workflow still drives T3L2-07 on the floor, so you can build a tree and watch the robot and loads react.
+- Learning modes stay available in a collapsed panel under the floor.
+
 ## What's New in v11.2.1
 - The Workflow Lab opens first. Click a node to expand it, drag palette nodes onto the tree, and build with AND, OR, and IF.
 - Level 9 is the plant workflow from the pictures: Start, Track Load, Load on Robot?, Robot Ready?, and the Tophatt steps.

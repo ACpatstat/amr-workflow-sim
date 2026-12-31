@@ -9,8 +9,8 @@
       id: "floor",
       title: "1. Fleet floor",
       beginner: [
-        "The fleet floor is the map of the factory. A robot is a machine that drives itself and carries a load.",
-        "Start here: pick one robot, read its card, and watch where the software says the load is.",
+        "The fleet floor is the map of the factory. It sits beside the Workflow Lab so you can watch the robot while you build.",
+        "A robot is a machine that drives itself and carries a load. Pick one robot, read its card, and watch where the software says the load is.",
         "A load ID is the name of one cart or pallet, such as LPN-401. LPN means license plate number.",
       ],
       casual: [
@@ -26,7 +26,7 @@
       title: "2. Workflow Lab",
       beginner: [
         "A workflow is a list of steps the robot follows. A Behavior Tree is one way to write that list.",
-        "Step 1: open Workflow Lab. Step 2: read the brief. Step 3: tap Step Next and watch the blackboard.",
+        "Step 1: open Workflow Lab. Step 2: read the brief. Step 3: tap Step Next and watch the blackboard and the factory floor beside the lab.",
         "The blackboard is the robot's memory for this run. If a value stays empty, the next step may fail.",
       ],
       casual: [
