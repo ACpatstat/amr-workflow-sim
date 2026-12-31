@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sonic T3L2 AMR Workflow Simulator v11.2.3</title>
+  <title>Sonic T3L2 AMR Workflow Simulator v11.2.4</title>
   <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
   <link rel="icon" href="data:," />
@@ -25,10 +25,9 @@
         <div>
           <div class="brand-row">
             <h1>Sonic T3L2 AMR Fleet Simulator</h1>
-            <span class="ver-badge">v11.2.3</span>
+            <span class="ver-badge">v11.2.4</span>
             <span class="model-badge">Sonic T3L2</span>
           </div>
-          <p class="subtitle">Workflow simulator · build a tree, watch the floor, and debug many possible faults</p>
         </div>
       </div>
 
@@ -69,51 +68,6 @@
         </div>
       </div>
 
-      <div class="topbar-actions">
-        <div id="stack-light-pill" class="stack-light-pill state-green" title="ISA-18.2 Andon Stack Light">
-          <span class="sl-lamp sl-red"></span>
-          <span class="sl-lamp sl-amber"></span>
-          <span class="sl-lamp sl-green"></span>
-          <span id="stack-light-text" class="mono">ANDON OK</span>
-        </div>
-        <button id="btn-open-wf-lab" class="btn btn-wflab active" type="button" title="Open the workflow tree builder and debug lab">
-          &#127795; Workflow Lab
-        </button>
-        <button id="btn-open-ai-lab" class="btn btn-ailab" type="button" title="Open AI Dispatcher Lab — Test System Prompts, Tool Schemas &amp; Guardrails on the Sonic T3L2 Fleet">
-          &#129302; AI Dispatcher Lab
-        </button>
-        <button id="btn-open-parts" class="btn btn-parts" type="button" title="Open the 12-Part Manufacturing Catalog &amp; QPC Bin Engine">
-          &#128230; Parts &amp; QPC (12)
-        </button>
-        <button id="btn-open-recovery-lab" class="btn btn-recovery" type="button" title="Open one recovery lab: a manual move can leave the load record wrong">
-          Manual Move Lab
-        </button>
-        <button id="btn-open-config" class="btn btn-config" type="button" title="Customize Sonic T3L2 Hardware, Top Module & Fleet Size">
-          T3L2 Config
-        </button>
-        <button id="btn-open-benchmark" class="btn btn-bench" type="button" title="Run Automated Mode A vs. Mode B 12-Mission Benchmark">
-          Run A/B Benchmark
-        </button>
-        <div id="global-status-pill" class="status-pill status-idle">
-          <span class="pulse-dot"></span>
-          <span id="global-status-text">FLEET IDLE</span>
-        </div>
-        <button id="btn-start-demo" class="btn btn-demo" type="button" title="Run 4-Stage Guided Demo Walkthrough">
-          &#9654; Demo Walkthrough
-        </button>
-        <button id="btn-download-factsheet" class="btn btn-secondary" type="button" title="Download Sonic T3L2 VDA 5050 Factsheet JSON">
-          Download Factsheet JSON
-        </button>
-        <button id="btn-export-json" class="btn btn-secondary" type="button" title="Download VDA 5050 Incident Report JSON">
-          Export Incident JSON
-        </button>
-        <button id="btn-copy-summary" class="btn btn-ghost" type="button" title="Copy Shift Summary to Clipboard">
-          Copy Summary
-        </button>
-        <button id="btn-open-notes" class="btn btn-outline" type="button">
-          Engineering Notes
-        </button>
-      </div>
     </header>
 
     <!-- GUIDED DEMO WALKTHROUGH BANNER -->
@@ -132,8 +86,45 @@
       </div>
     </section>
 
+
+    <div class="lab-toolbar" id="lab-toolbar">
+      <div class="lab-tabs" role="tablist" aria-label="Labs">
+        <button id="btn-open-wf-lab" class="lab-tab active" type="button" role="tab" aria-selected="true">Workflow</button>
+        <button id="btn-open-ai-lab" class="lab-tab" type="button" role="tab" aria-selected="false">AI Dispatcher</button>
+        <button id="btn-open-parts" class="lab-tab" type="button" role="tab" aria-selected="false">Parts &amp; QPC</button>
+        <button id="btn-open-recovery-lab" class="lab-tab" type="button" role="tab" aria-selected="false">Manual Move</button>
+        <button id="btn-open-config" class="lab-tab" type="button">T3L2 Config</button>
+        <button id="btn-open-benchmark" class="lab-tab" type="button">Run A/B</button>
+      </div>
+      <div class="lab-toolbar-right">
+        <div id="stack-light-pill" class="stack-light-pill state-green" title="ISA-18.2 Andon Stack Light">
+          <span class="sl-lamp sl-red"></span>
+          <span class="sl-lamp sl-amber"></span>
+          <span class="sl-lamp sl-green"></span>
+          <span id="stack-light-text" class="mono">ANDON OK</span>
+        </div>
+        <div id="global-status-pill" class="status-pill status-idle">
+          <span class="pulse-dot"></span>
+          <span id="global-status-text">FLEET IDLE</span>
+        </div>
+        <button id="btn-collapse-all" class="btn btn-ghost btn-sm" type="button">Collapse all</button>
+        <button id="btn-focus-mode" class="btn btn-ghost btn-sm" type="button">Focus mode</button>
+        <details class="actions-menu">
+          <summary>Actions</summary>
+          <div class="actions-menu-list">
+            <button id="btn-start-demo" class="btn btn-demo btn-sm" type="button">Demo Walkthrough</button>
+            <button id="btn-download-factsheet" class="btn btn-secondary btn-sm" type="button">Factsheet JSON</button>
+            <button id="btn-export-json" class="btn btn-secondary btn-sm" type="button">Incident JSON</button>
+            <button id="btn-copy-summary" class="btn btn-ghost btn-sm" type="button">Copy Summary</button>
+            <button id="btn-open-notes" class="btn btn-outline btn-sm" type="button">Engineering Notes</button>
+          </div>
+        </details>
+      </div>
+    </div>
+    <p id="kpi-line" class="kpi-line">0 missions · 0 faults · 100% data integrity</p>
+
     <!-- SHIFT KPI STRIP -->
-    <section class="kpi-strip" aria-label="Shift Performance KPIs">
+    <section class="kpi-strip" id="kpi-strip" hidden aria-label="Shift Performance KPIs">
       <div class="kpi-card">
         <span class="kpi-label">MISSIONS COMPLETED</span>
         <strong class="kpi-val mono" id="kpi-completed">0</strong>
@@ -179,12 +170,12 @@
             <button id="btn-wf-export-tree" class="btn btn-ghost btn-sm" type="button">Export JSON</button>
             <button id="btn-wf-import-tree" class="btn btn-ghost btn-sm" type="button">Import JSON</button>
             <input id="wf-import-file" type="file" accept=".json,application/json" hidden />
-            <button id="btn-close-wf-lab" class="btn btn-outline btn-sm" type="button">Close Lab &times;</button>
+            <button id="btn-close-wf-lab" class="btn btn-outline btn-sm" type="button" hidden>Close Lab &times;</button>
           </div>
         </div>
 
         <!-- 8 PROGRESSIVE LAB PICKER (v10.0) -->
-        <div id="wf-lab-tabs" class="wf-lab-tabs" role="tablist" aria-label="Debug Labs"></div>
+        <label class="wf-level-picker">Level <select id="wf-lab-tabs" aria-label="Debug Labs"></select></label>
 
         <!-- SPOILER-FREE BEGINNER TUTORIAL GUIDE (v7) -->
         <div id="wf-tutorial-panel" class="wf-tutorial-panel" hidden>
@@ -199,7 +190,7 @@
         </div>
 
         <!-- MISSION BRIEF & GOAL CHECKLIST -->
-        <div class="wf-brief-grid">
+        <div class="wf-brief-grid" data-panel="wf-brief">
           <div class="wf-brief-card">
             <div class="wf-brief-top">
               <div>
@@ -241,8 +232,11 @@
 
         <!-- MAIN 2-COLUMN BUILDER + BLACKBOARD -->
         <div class="wf-workspace-grid">
-          <!-- LEFT: TREE EDITOR + ADD NODE PALETTE -->
-          <div class="wf-editor-col">
+          <div class="wf-palette-wrap" data-panel="wf-palette">
+            <div id="wf-palette" class="wf-palette"></div>
+          </div>
+          <!-- TREE -->
+          <div class="wf-editor-col" data-panel="wf-tree">
             <div class="wf-subhead wf-editor-toolbar">
               <div class="wf-view-switch" role="group" aria-label="Tree View Mode">
                 <button id="btn-wf-view-visual" class="wf-view-btn active" type="button">Visual Tree</button>
@@ -259,6 +253,7 @@
 
             <!-- VISUAL NODE-AND-WIRE FLOWCHART CANVAS (DEFAULT) -->
             <div id="wf-visual-wrap" class="wf-visual-wrap">
+              <div id="wf-canvas-placeholder" class="wf-canvas-placeholder">Drag a step here</div>
               <svg id="wf-visual-svg" class="wf-visual-svg" role="img" aria-label="Visual Behavior Tree Node and Wire Flowchart"></svg>
             </div>
             <div id="wf-visual-fail-banner" class="bt-fail-callout" hidden style="margin:6px 0 0;"></div>
@@ -282,236 +277,30 @@
             <!-- LIST VIEW (ALTERNATE) -->
             <div id="wf-tree-view" class="wf-tree-view" hidden></div>
 
-            <div class="wf-palette-wrap">
-              <div class="wf-subhead">
-                <span>+ ADD NODE TO THE WORKFLOW</span>
-                <span class="small-muted">Click a node to expand it. Drag a palette node onto the tree, or tap to insert.</span>
-              </div>
-              <div id="wf-palette" class="wf-palette"></div>
-            </div>
           </div>
 
           <!-- RIGHT: LIVE BLACKBOARD + EXECUTION TRACE -->
           <div class="wf-inspector-col">
-            <div class="wf-subhead">
-              <span>LIVE BLACKBOARD (T3L2-07 MEMORY)</span>
-              <span class="mono small-muted">Updates every step</span>
-            </div>
-            <label class="wf-part-select-row">
-              <span class="mono small-muted">&#128230; Part Load Selector</span>
+            <div class="wf-blackboard-panel" data-panel="wf-blackboard" data-panel-actions="#wf-part-select-row">
+            <label class="wf-part-select-row" id="wf-part-select-row">
+              <span class="mono small-muted">Load preset</span>
               <select id="wf-part-select" aria-label="Workflow Lab Part Load Selector">
                 <option value="" selected>Default Pallet (LPN-401)</option>
               </select>
             </label>
             <div id="wf-blackboard" class="wf-blackboard mono"></div>
-
-            <div class="wf-subhead" style="margin-top:10px;">
-              <span>STEP-BY-STEP EXECUTION TRACE</span>
-              <span class="small-muted">Plain-English debugger log</span>
             </div>
+
+            <div class="wf-trace-panel" data-panel="wf-trace">
             <div id="wf-trace-log" class="wf-trace-log">
-              <div class="empty-state">Click <strong>&#9654; Run Tree</strong> or <strong>&#9197; Step Next</strong> to trace your Behavior Tree step-by-step.</div>
+              <div class="empty-state">No trace yet.</div>
+            </div>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="floor-hero" id="floor-hero" aria-label="Live factory floor">
-        <!-- 2D FACTORY FLOOR HMI -->
-        <div class="panel floor-panel">
-          <div class="panel-header floor-header-wrap">
-            <div class="panel-title">
-              <span class="tag">FLOOR-01</span>
-              Sonic T3L2 Floor HMI · Click Nodes to Block A*
-            </div>
-            <div class="floor-toolbar-right">
-              <button id="btn-layout-editor" class="btn btn-layout btn-sm" type="button">Layout Editor</button>
-              <button id="btn-toggle-heatmap" class="btn btn-heat btn-sm" type="button">Heatmap</button>
-              <button id="btn-clear-heatmap" class="btn btn-ghost btn-sm" type="button" title="Clear Traffic Heatmap">Clear</button>
-              <span id="heatmap-hotspot-pill" class="zone-pill zone-free">Hotspot: —</span>
-              <div class="floor-metrics">
-                <span>UNIT: <strong class="mono" id="hud-selected">T3L2-07</strong></span>
-                <span>BAT: <strong class="mono" id="hud-battery">92%</strong></span>
-                <span>POS: <strong class="mono" id="hud-pos">(6.9, 5.0)</strong></span>
-                <span>ORDER: <strong class="mono" id="hud-mission">IDLE</strong></span>
-              </div>
-            </div>
-          </div>
-
-          <!-- INTERACTIVE FLOOR LAYOUT EDITOR BAR -->
-          <div id="layout-editor-bar" class="layout-editor-bar" hidden>
-            <div class="layout-editor-info">
-              <span class="tag tag-cyan">LAYOUT EDITOR</span>
-              <span id="layout-editor-hint" class="small-muted">Click any station to move it, then click an open grid node. Or add a new station:</span>
-            </div>
-            <div class="layout-editor-controls">
-              <select id="add-station-type" aria-label="New Station Type">
-                <option value="PICK">PICK</option>
-                <option value="BUFFER">BUFFER</option>
-                <option value="DROP">DROP</option>
-                <option value="CHARGE">CHARGE</option>
-              </select>
-              <button id="btn-add-station" class="btn btn-primary btn-sm" type="button">+ Add Station</button>
-              <button id="btn-save-layout" class="btn btn-success btn-sm" type="button">Save Layout</button>
-              <button id="btn-reset-layout" class="btn btn-ghost btn-sm" type="button">Reset Default Layout</button>
-            </div>
-          </div>
-
-          <div class="floor-canvas-wrap">
-            <svg id="floor-svg" viewBox="0 0 920 460" preserveAspectRatio="xMidYMid meet" role="img" aria-label="2D Factory Floor Grid with Sonic T3L2 AMRs, Layout Editor, A* Obstacles, and Traffic Zones">
-              <defs>
-                <pattern id="grid-small" width="30" height="30" patternUnits="userSpaceOnUse">
-                  <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#182336" stroke-width="1" />
-                </pattern>
-                <pattern id="grid-large" width="150" height="150" patternUnits="userSpaceOnUse">
-                  <rect width="150" height="150" fill="url(#grid-small)" />
-                  <path d="M 150 0 L 0 0 0 150" fill="none" stroke="#22314c" stroke-width="1.2" />
-                </pattern>
-                <filter id="glow-sel" x="-40%" y="-40%" width="180%" height="180%">
-                  <feGaussianBlur stdDeviation="4" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-              </defs>
-
-              <!-- Background Grid -->
-              <rect width="920" height="460" fill="#0b111b" />
-              <rect width="920" height="460" fill="url(#grid-large)" />
-
-              <!-- Work Zones -->
-              <rect x="20" y="20" width="210" height="210" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
-              <text x="32" y="40" class="zone-label">INBOUND ZONE</text>
-
-              <rect x="295" y="20" width="330" height="210" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
-              <text x="307" y="40" class="zone-label">STAGING &amp; PLC INTERLOCK ZONE</text>
-
-              <rect x="690" y="20" width="210" height="210" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
-              <text x="702" y="40" class="zone-label">OUTBOUND RECEIPT ZONE</text>
-
-              <rect x="20" y="315" width="340" height="128" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
-              <text x="32" y="335" class="zone-label">SONIC T3L2 · 48V FAST CHARGE BAY</text>
-
-              <!-- Guideway / Aisle Loop + Mid Bypass A* Detour Lanes -->
-              <path d="M 125 370 L 125 170 L 795 170 L 795 370 L 125 370" fill="none" stroke="#1b2940" stroke-width="22" stroke-linejoin="round" stroke-linecap="round" />
-              <path d="M 125 270 L 795 270" fill="none" stroke="#182438" stroke-width="18" stroke-linecap="round" />
-              <path d="M 375 170 L 375 370 M 460 170 L 460 370 M 545 170 L 545 270" fill="none" stroke="#182438" stroke-width="16" stroke-linecap="round" />
-
-              <!-- Centerlines -->
-              <path d="M 125 370 L 125 170 L 795 170 L 795 370 L 125 370" fill="none" stroke="#2f476b" stroke-width="2" stroke-dasharray="8 8" stroke-linejoin="round" />
-              <path d="M 125 270 L 795 270 M 375 170 L 375 370 M 460 170 L 460 370 M 545 170 L 545 270" fill="none" stroke="#263b5c" stroke-width="1.6" stroke-dasharray="6 6" />
-              <text x="665" y="256" class="bypass-label">A* MID-BYPASS AISLE</text>
-
-              <!-- TRAFFIC INTERSECTION ZONES -->
-              <g id="svg-zone-a" transform="translate(262, 170)">
-                <rect id="zone-a-box" x="-38" y="-30" width="76" height="60" rx="8" fill="#10b981" fill-opacity="0.12" stroke="#10b981" stroke-width="1.8" stroke-dasharray="5 3" />
-                <text x="0" y="-13" text-anchor="middle" class="tz-title" id="zone-a-title">ZONE-A</text>
-                <text x="0" y="24" text-anchor="middle" class="tz-sub" id="zone-a-sub">FREE</text>
-              </g>
-
-              <g id="svg-zone-b" transform="translate(658, 170)">
-                <rect id="zone-b-box" x="-38" y="-30" width="76" height="60" rx="8" fill="#10b981" fill-opacity="0.12" stroke="#10b981" stroke-width="1.8" stroke-dasharray="5 3" />
-                <text x="0" y="-13" text-anchor="middle" class="tz-title" id="zone-b-title">ZONE-B</text>
-                <text x="0" y="24" text-anchor="middle" class="tz-sub" id="zone-b-sub">FREE</text>
-              </g>
-
-              <!-- MQTT Broker Banner -->
-              <g transform="translate(635, 322)">
-                <rect x="-125" y="-20" width="250" height="40" rx="6" fill="#0f1726" stroke="#22314c" />
-                <text x="0" y="-3" text-anchor="middle" class="zone-label" id="floor-banner-title">VDA 5050 MQTT · SONIC T3L2</text>
-                <text x="0" y="12" text-anchor="middle" class="station-sub" id="floor-banner-sub">3 T3L2 UNITS · 0 OBSTACLES</text>
-              </g>
-
-              <!-- Toggleable Traffic & Bottleneck Heatmap Layer -->
-              <g id="heatmap-layer"></g>
-
-              <!-- Dynamic Stations Layer (Interactive in Layout Editor) -->
-              <g id="stations-layer"></g>
-
-              <!-- Planned A* Path Polylines per Active AMR -->
-              <g id="astar-paths-layer"></g>
-
-              <!-- Clickable Floor Obstacle / Layout Grid Nodes Layer -->
-              <g id="obstacle-nodes-layer"></g>
-
-              <!-- Dynamic Route Line for Selected AMR -->
-              <path id="selected-route-path" d="" fill="none" stroke="#22d3ee" stroke-width="3" stroke-dasharray="6 4" opacity="0.85" />
-
-              <!-- SONIC T3L2 AMR LAYER -->
-              <g id="amr-layer"></g>
-            </svg>
-          </div>
-
-          <!-- SHIFT TIMELINE SCRUBBER & INCIDENT REPLAY BAR -->
-          <div id="timeline-panel" class="timeline-bar" aria-label="Shift Timeline Scrubber and Incident Replay">
-            <div class="timeline-top">
-              <div class="timeline-title-group">
-                <span class="tag tag-cyan">TIMELINE REPLAY</span>
-                <span id="timeline-mode-badge" class="timeline-live-badge is-live">&#9679; LIVE</span>
-                <span id="timeline-label" class="mono small-muted">Capturing live shift telemetry...</span>
-              </div>
-              <div class="timeline-btns">
-                <button id="btn-timeline-prev" class="btn btn-ghost btn-sm" type="button">&#9664; Prev Incident</button>
-                <button id="btn-timeline-next" class="btn btn-ghost btn-sm" type="button">Next Incident &#9654;</button>
-                <button id="btn-timeline-live" class="btn btn-success btn-sm" type="button" hidden>&#8617; Return to Live</button>
-              </div>
-            </div>
-            <div class="timeline-track-wrap">
-              <div id="timeline-ticks" class="timeline-ticks" aria-hidden="true"></div>
-              <input id="timeline-scrubber" type="range" min="0" max="0" value="0" aria-label="Scrub Shift Timeline History" />
-            </div>
-          </div>
-
-          <!-- 3-WAY SOURCE OF TRUTH SYNC BAR -->
-          <div class="sync-grid" aria-label="Three-Way State Synchronization for Selected Sonic T3L2">
-            <div class="sync-card" id="card-physical">
-              <div class="sync-head">
-                <span>1. PHYSICAL DECK (<span id="lbl-phys-amr">T3L2-07</span>)</span>
-                <span class="sync-chip chip-neutral" id="chip-physical">CLEAR</span>
-              </div>
-              <div class="sync-value mono" id="val-physical">No physical load</div>
-              <div class="sync-meta" id="meta-physical">Photo-eye: FALSE · Sensor: Photo-Eye Only</div>
-            </div>
-
-            <div class="sync-card" id="card-fleet">
-              <div class="sync-head">
-                <span>2. FLEET MANAGER STATE</span>
-                <span class="sync-chip chip-neutral" id="chip-fleet">IDLE</span>
-              </div>
-              <div class="sync-value mono" id="val-fleet">loadId: null</div>
-              <div class="sync-meta" id="meta-fleet">Scope: Mission-scoped (ephemeral)</div>
-            </div>
-
-            <div class="sync-card" id="card-wms">
-              <div class="sync-head">
-                <span>3. WMS INVENTORY LEDGER</span>
-                <span class="sync-chip chip-ok" id="chip-wms">SYNCED</span>
-              </div>
-              <div class="sync-value mono" id="val-wms">Ready for dispatch</div>
-              <div class="sync-meta" id="meta-wms">ACKs: awaiting mission</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- FLEET SELECTOR STRIP -->
-        <div class="panel fleet-strip-panel">
-          <div class="fleet-strip-head">
-            <span class="group-label">ACTIVE SONIC T3L2 FLEET (TAP ROBOT TO INSPECT)</span>
-            <div class="zone-badges">
-              <span id="zone-a-pill" class="zone-pill zone-free">ZONE-A: FREE</span>
-              <span id="zone-b-pill" class="zone-pill zone-free">ZONE-B: FREE</span>
-              <span id="obstacle-count" class="zone-pill zone-free">OBSTACLES: 0</span>
-            </div>
-          </div>
-          <div class="fleet-cards" id="fleet-cards"></div>
-        </div>
-
-    </section>
-    </div>
-
-    <!-- MAIN WORKSPACE -->
     <!-- v8.0: 12-PART MANUFACTURING CATALOG & QPC BIN ENGINE -->
     <section id="parts-panel" class="parts-panel" hidden aria-label="Parts and Bin Catalog">
       <div class="parts-head">
@@ -838,58 +627,226 @@
       </div>
     </section>
 
-    <main class="workspace">
-      <!-- LEFT COLUMN -->
-      <section class="floor-column">
-        <!-- CONTROLS PANEL -->
-        <div class="panel controls-panel">
-          <div class="controls-row">
-            <div class="control-group">
-              <span class="group-label">PLAYBACK &amp; WORKLOAD</span>
-              <div class="btn-row">
-                <button id="btn-play" class="btn btn-primary" type="button">&#9654; Play Fleet</button>
-                <button id="btn-demo-wave" class="btn btn-secondary" type="button">+ Demo Wave</button>
-                <button id="btn-stress-test" class="btn btn-warn" type="button">+6 Stress Test</button>
-                <button id="btn-reset" class="btn btn-ghost" type="button">&#8634; Reset</button>
-              </div>
+    <section class="floor-hero" id="floor-hero" aria-label="Live factory floor">
+        <!-- 2D FACTORY FLOOR HMI -->
+        <div class="panel floor-panel" data-panel="floor">
+          <div class="panel-header floor-header-wrap">
+            <div class="panel-title">
+              <span class="tag">FLOOR-01</span>
+              Sonic T3L2 Floor HMI · Click Nodes to Block A*
             </div>
-
-            <div class="control-group">
-              <span class="group-label">SPEED <strong class="mono" id="speed-label">1.0x</strong></span>
-              <div class="speed-btns" role="group" aria-label="Playback Speed">
-                <button class="speed-btn" data-speed="0.5" type="button">0.5x</button>
-                <button class="speed-btn active" data-speed="1" type="button">1x</button>
-                <button class="speed-btn" data-speed="2" type="button">2x</button>
-                <button class="speed-btn" data-speed="4" type="button">4x</button>
-              </div>
-            </div>
-
-            <div class="control-group">
-              <span class="group-label">A* FLOOR OBSTACLES</span>
-              <div class="btn-row">
-                <button id="btn-drop-forklift" class="btn btn-warn" type="button">Drop Forklift Blockage</button>
-                <button id="btn-clear-obstacles" class="btn btn-ghost" type="button">Clear Obstacles</button>
+            <div class="floor-toolbar-right">
+              <button id="btn-layout-editor" class="btn btn-layout btn-sm" type="button">Layout Editor</button>
+              <button id="btn-toggle-heatmap" class="btn btn-heat btn-sm" type="button">Heatmap</button>
+              <button id="btn-clear-heatmap" class="btn btn-ghost btn-sm" type="button" title="Clear Traffic Heatmap">Clear</button>
+              <span id="heatmap-hotspot-pill" class="zone-pill zone-free">Hotspot: —</span>
+              <div class="floor-metrics">
+                <span>UNIT: <strong class="mono" id="hud-selected">T3L2-07</strong></span>
+                <span>BAT: <strong class="mono" id="hud-battery">92%</strong></span>
+                <span>POS: <strong class="mono" id="hud-pos">(6.9, 5.0)</strong></span>
+                <span>ORDER: <strong class="mono" id="hud-mission">IDLE</strong></span>
               </div>
             </div>
           </div>
 
-          <div class="controls-row controls-row-divider">
-            <div class="control-group fault-group">
-              <span class="group-label">FAULT INJECTION (<span id="fault-target-label">T3L2-07</span>)</span>
-              <div class="btn-row">
-                <button id="btn-fault-estop" class="btn btn-danger" type="button">E-Stop</button>
-                <button id="btn-fault-wifi" class="btn btn-warn" type="button">Wi-Fi Drop</button>
-                <button id="btn-fault-abort" class="btn btn-danger" type="button">Mission Abort</button>
-                <button id="btn-fault-plc" class="btn btn-danger" type="button">PLC Handshake Timeout</button>
-                <button id="btn-drain-bat" class="btn btn-warn" type="button">Low Battery</button>
-                <button id="btn-recover" class="btn btn-success" type="button" disabled>Recover T3L2</button>
+          <!-- INTERACTIVE FLOOR LAYOUT EDITOR BAR -->
+          <div id="layout-editor-bar" class="layout-editor-bar" hidden>
+            <div class="layout-editor-info">
+              <span class="tag tag-cyan">LAYOUT EDITOR</span>
+              <span id="layout-editor-hint" class="small-muted">Click any station to move it, then click an open grid node. Or add a new station:</span>
+            </div>
+            <div class="layout-editor-controls">
+              <select id="add-station-type" aria-label="New Station Type">
+                <option value="PICK">PICK</option>
+                <option value="BUFFER">BUFFER</option>
+                <option value="DROP">DROP</option>
+                <option value="CHARGE">CHARGE</option>
+              </select>
+              <button id="btn-add-station" class="btn btn-primary btn-sm" type="button">+ Add Station</button>
+              <button id="btn-save-layout" class="btn btn-success btn-sm" type="button">Save Layout</button>
+              <button id="btn-reset-layout" class="btn btn-ghost btn-sm" type="button">Reset Default Layout</button>
+            </div>
+          </div>
+
+          <div class="floor-canvas-wrap">
+            <svg id="floor-svg" viewBox="0 0 920 460" preserveAspectRatio="xMidYMid meet" role="img" aria-label="2D Factory Floor Grid with Sonic T3L2 AMRs, Layout Editor, A* Obstacles, and Traffic Zones">
+              <defs>
+                <pattern id="grid-small" width="30" height="30" patternUnits="userSpaceOnUse">
+                  <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#182336" stroke-width="1" />
+                </pattern>
+                <pattern id="grid-large" width="150" height="150" patternUnits="userSpaceOnUse">
+                  <rect width="150" height="150" fill="url(#grid-small)" />
+                  <path d="M 150 0 L 0 0 0 150" fill="none" stroke="#22314c" stroke-width="1.2" />
+                </pattern>
+                <filter id="glow-sel" x="-40%" y="-40%" width="180%" height="180%">
+                  <feGaussianBlur stdDeviation="4" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+
+              <!-- Background Grid -->
+              <rect width="920" height="460" fill="#0b111b" />
+              <rect width="920" height="460" fill="url(#grid-large)" />
+
+              <!-- Work Zones -->
+              <rect x="20" y="20" width="210" height="210" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
+              <text x="32" y="40" class="zone-label">INBOUND ZONE</text>
+
+              <rect x="295" y="20" width="330" height="210" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
+              <text x="307" y="40" class="zone-label">STAGING &amp; PLC INTERLOCK ZONE</text>
+
+              <rect x="690" y="20" width="210" height="210" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
+              <text x="702" y="40" class="zone-label">OUTBOUND RECEIPT ZONE</text>
+
+              <rect x="20" y="315" width="340" height="128" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
+              <text x="32" y="335" class="zone-label">SONIC T3L2 · 48V FAST CHARGE BAY</text>
+
+              <!-- Guideway / Aisle Loop + Mid Bypass A* Detour Lanes -->
+              <path d="M 125 370 L 125 170 L 795 170 L 795 370 L 125 370" fill="none" stroke="#1b2940" stroke-width="22" stroke-linejoin="round" stroke-linecap="round" />
+              <path d="M 125 270 L 795 270" fill="none" stroke="#182438" stroke-width="18" stroke-linecap="round" />
+              <path d="M 375 170 L 375 370 M 460 170 L 460 370 M 545 170 L 545 270" fill="none" stroke="#182438" stroke-width="16" stroke-linecap="round" />
+
+              <!-- Centerlines -->
+              <path d="M 125 370 L 125 170 L 795 170 L 795 370 L 125 370" fill="none" stroke="#2f476b" stroke-width="2" stroke-dasharray="8 8" stroke-linejoin="round" />
+              <path d="M 125 270 L 795 270 M 375 170 L 375 370 M 460 170 L 460 370 M 545 170 L 545 270" fill="none" stroke="#263b5c" stroke-width="1.6" stroke-dasharray="6 6" />
+              <text x="665" y="256" class="bypass-label">A* MID-BYPASS AISLE</text>
+
+              <!-- TRAFFIC INTERSECTION ZONES -->
+              <g id="svg-zone-a" transform="translate(262, 170)">
+                <rect id="zone-a-box" x="-38" y="-30" width="76" height="60" rx="8" fill="#10b981" fill-opacity="0.12" stroke="#10b981" stroke-width="1.8" stroke-dasharray="5 3" />
+                <text x="0" y="-13" text-anchor="middle" class="tz-title" id="zone-a-title">ZONE-A</text>
+                <text x="0" y="24" text-anchor="middle" class="tz-sub" id="zone-a-sub">FREE</text>
+              </g>
+
+              <g id="svg-zone-b" transform="translate(658, 170)">
+                <rect id="zone-b-box" x="-38" y="-30" width="76" height="60" rx="8" fill="#10b981" fill-opacity="0.12" stroke="#10b981" stroke-width="1.8" stroke-dasharray="5 3" />
+                <text x="0" y="-13" text-anchor="middle" class="tz-title" id="zone-b-title">ZONE-B</text>
+                <text x="0" y="24" text-anchor="middle" class="tz-sub" id="zone-b-sub">FREE</text>
+              </g>
+
+              <!-- MQTT Broker Banner -->
+              <g transform="translate(635, 322)">
+                <rect x="-125" y="-20" width="250" height="40" rx="6" fill="#0f1726" stroke="#22314c" />
+                <text x="0" y="-3" text-anchor="middle" class="zone-label" id="floor-banner-title">VDA 5050 MQTT · SONIC T3L2</text>
+                <text x="0" y="12" text-anchor="middle" class="station-sub" id="floor-banner-sub">3 T3L2 UNITS · 0 OBSTACLES</text>
+              </g>
+
+              <!-- Toggleable Traffic & Bottleneck Heatmap Layer -->
+              <g id="heatmap-layer"></g>
+
+              <!-- Dynamic Stations Layer (Interactive in Layout Editor) -->
+              <g id="stations-layer"></g>
+
+              <!-- Planned A* Path Polylines per Active AMR -->
+              <g id="astar-paths-layer"></g>
+
+              <!-- Clickable Floor Obstacle / Layout Grid Nodes Layer -->
+              <g id="obstacle-nodes-layer"></g>
+
+              <!-- Dynamic Route Line for Selected AMR -->
+              <path id="selected-route-path" d="" fill="none" stroke="#22d3ee" stroke-width="3" stroke-dasharray="6 4" opacity="0.85" />
+
+              <!-- SONIC T3L2 AMR LAYER -->
+              <g id="amr-layer"></g>
+            </svg>
+          </div>
+
+          <!-- SHIFT TIMELINE SCRUBBER & INCIDENT REPLAY BAR -->
+          <div id="timeline-panel" class="timeline-bar" data-panel="timeline" aria-label="Shift Timeline Scrubber and Incident Replay">
+            <div class="timeline-top">
+              <div class="timeline-title-group">
+                <span class="tag tag-cyan">TIMELINE REPLAY</span>
+                <span id="timeline-mode-badge" class="timeline-live-badge is-live">&#9679; LIVE</span>
+                <span id="timeline-label" class="mono small-muted">Capturing live shift telemetry...</span>
               </div>
+              <div class="timeline-btns">
+                <button id="btn-timeline-prev" class="btn btn-ghost btn-sm" type="button">&#9664; Prev Incident</button>
+                <button id="btn-timeline-next" class="btn btn-ghost btn-sm" type="button">Next Incident &#9654;</button>
+                <button id="btn-timeline-live" class="btn btn-success btn-sm" type="button" hidden>&#8617; Return to Live</button>
+              </div>
+            </div>
+            <div class="timeline-track-wrap">
+              <div id="timeline-ticks" class="timeline-ticks" aria-hidden="true"></div>
+              <input id="timeline-scrubber" type="range" min="0" max="0" value="0" aria-label="Scrub Shift Timeline History" />
+            </div>
+          </div>
+
+          <!-- 3-WAY SOURCE OF TRUTH SYNC BAR -->
+          <p id="ledger-line" class="ledger-line">Deck: empty · Fleet: idle · WMS: DOCK</p>
+          <div class="sync-grid" data-panel="state-cards" aria-label="Three-Way State Synchronization for Selected Sonic T3L2">
+            <div class="sync-card" id="card-physical">
+              <div class="sync-head">
+                <span>1. PHYSICAL DECK (<span id="lbl-phys-amr">T3L2-07</span>)</span>
+                <span class="sync-chip chip-neutral" id="chip-physical">CLEAR</span>
+              </div>
+              <div class="sync-value mono" id="val-physical">No physical load</div>
+              <div class="sync-meta" id="meta-physical">Photo-eye: FALSE · Sensor: Photo-Eye Only</div>
+            </div>
+
+            <div class="sync-card" id="card-fleet">
+              <div class="sync-head">
+                <span>2. FLEET MANAGER STATE</span>
+                <span class="sync-chip chip-neutral" id="chip-fleet">IDLE</span>
+              </div>
+              <div class="sync-value mono" id="val-fleet">loadId: null</div>
+              <div class="sync-meta" id="meta-fleet">Scope: Mission-scoped (ephemeral)</div>
+            </div>
+
+            <div class="sync-card" id="card-wms">
+              <div class="sync-head">
+                <span>3. WMS INVENTORY LEDGER</span>
+                <span class="sync-chip chip-ok" id="chip-wms">SYNCED</span>
+              </div>
+              <div class="sync-value mono" id="val-wms">Ready for dispatch</div>
+              <div class="sync-meta" id="meta-wms">ACKs: awaiting mission</div>
             </div>
           </div>
         </div>
 
+        <!-- FLEET SELECTOR STRIP -->
+        <div class="panel fleet-strip-panel" data-panel="fleet">
+          <div class="fleet-strip-head">
+            <span class="group-label">ACTIVE SONIC T3L2 FLEET (TAP ROBOT TO INSPECT)</span>
+            <div class="zone-badges">
+              <span id="zone-a-pill" class="zone-pill zone-free">ZONE-A: FREE</span>
+              <span id="zone-b-pill" class="zone-pill zone-free">ZONE-B: FREE</span>
+              <span id="obstacle-count" class="zone-pill zone-free">OBSTACLES: 0</span>
+            </div>
+          </div>
+          <div class="fleet-cards" id="fleet-cards"></div>
+        </div>
+        <!-- ISA-18.2 ANDON ALARM BOARD & MTTR TRACKER -->
+        <div id="andon-panel" class="panel andon-panel" data-panel="andon">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="tag tag-rose">ISA-18.2 ANDON</span>
+              Andon Alarm Board &amp; MTTR
+            </div>
+            <div class="andon-head-right">
+              <span id="andon-mttr" class="mono small-muted">MTTR: 0.0 s</span>
+              <span id="andon-active-count" class="sync-chip chip-ok">0 active</span>
+              <button id="btn-andon-ack-all" class="btn btn-ghost btn-sm" type="button">Ack All</button>
+            </div>
+          </div>
+          <div id="andon-list" class="andon-list">
+            <div class="empty-state">Stack light GREEN · No active ISA-18.2 alarms.</div>
+          </div>
+        </div>
+
+
+
+    </section>
+    </div>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace">
+      <!-- LEFT COLUMN -->
+      <section class="floor-column">
         <!-- v11.0: INTERACTIVE MID-MISSION FAULT INJECTION & AI AUTO-RECOVERY -->
-        <div id="v11-fault-recovery-panel" class="panel v11-fault-panel" aria-label="Mid-Mission Fault Injection and AI Auto-Recovery">
+        <div id="v11-fault-recovery-panel" class="panel v11-fault-panel" data-panel="faults" aria-label="Mid-Mission Fault Injection and AI Auto-Recovery">
           <div class="panel-header v11-fault-head">
             <div class="panel-title">
               <span class="tag tag-danger">v11.0 · FAULT &amp; AI AUTO-RECOVERY</span>
@@ -941,7 +898,7 @@
         </div>
 
         <!-- CONVEYOR PLC I/O HANDSHAKE MONITOR -->
-        <div class="panel plc-panel">
+        <div class="panel plc-panel" data-panel="plc">
           <div class="panel-header">
             <div class="panel-title">
               <span class="tag tag-amber">CONV-PLC I/O</span>
@@ -1002,7 +959,7 @@
         </div>
 
         <!-- CUSTOM MISSION DISPATCHER + QUEUE -->
-        <div class="panel dispatcher-panel">
+        <div class="panel dispatcher-panel" data-panel="dispatcher">
           <div class="panel-header">
             <div class="panel-title">
               <span class="tag">WMS DISPATCH</span>
@@ -1066,26 +1023,8 @@
 
       <!-- RIGHT COLUMN -->
       <aside class="telemetry-column">
-        <!-- ISA-18.2 ANDON ALARM BOARD & MTTR TRACKER -->
-        <div id="andon-panel" class="panel andon-panel">
-          <div class="panel-header">
-            <div class="panel-title">
-              <span class="tag tag-rose">ISA-18.2 ANDON</span>
-              Andon Alarm Board &amp; MTTR
-            </div>
-            <div class="andon-head-right">
-              <span id="andon-mttr" class="mono small-muted">MTTR: 0.0 s</span>
-              <span id="andon-active-count" class="sync-chip chip-ok">0 active</span>
-              <button id="btn-andon-ack-all" class="btn btn-ghost btn-sm" type="button">Ack All</button>
-            </div>
-          </div>
-          <div id="andon-list" class="andon-list">
-            <div class="empty-state">Stack light GREEN · No active ISA-18.2 alarms.</div>
-          </div>
-        </div>
-
         <!-- AI FLEET COPILOT PANEL -->
-        <div class="panel copilot-panel">
+        <div class="panel copilot-panel" data-panel="copilot">
           <div class="panel-header">
             <div class="panel-title">
               <span class="tag tag-violet">AI COPILOT</span>
@@ -1125,7 +1064,7 @@
         </div>
 
         <!-- VDA 5050 MQTT / WEBSOCKET BROKER BRIDGE PANEL -->
-        <div id="broker-panel" class="panel broker-panel">
+        <div id="broker-panel" class="panel broker-panel" data-panel="broker">
           <div class="panel-header">
             <div class="panel-title">
               <span class="tag tag-cyan">MQTT v2.0</span>
@@ -1160,7 +1099,7 @@
         </div>
 
         <!-- LIVE SVG TELEMETRY CHARTS -->
-        <div class="panel charts-panel">
+        <div class="panel charts-panel" data-panel="charts">
           <div class="panel-header">
             <div class="panel-title">
               <span class="tag">TELEMETRY</span>
@@ -1187,7 +1126,7 @@
         </div>
 
         <!-- WMS EXCEPTION / RECONCILIATION QUEUE -->
-        <div class="panel recon-panel">
+        <div class="panel recon-panel" data-panel="recon">
           <div class="panel-header">
             <div class="panel-title">
               <span class="tag tag-rose">WMS EXCEPTIONS</span>
@@ -1201,7 +1140,7 @@
         </div>
 
         <!-- LIVE VDA 5050 JSON PACKET + SONIC T3L2 FACTSHEET VIEWER -->
-        <div class="panel json-panel">
+        <div class="panel json-panel" data-panel="json">
           <div class="panel-header">
             <div class="json-tabs" role="tablist">
               <button id="tab-vda-state" class="json-tab active" type="button" role="tab" aria-selected="true">VDA State (<span id="json-amr-label">T3L2-07</span>)</button>
@@ -1213,7 +1152,7 @@
         </div>
 
         <!-- EVENT & TELEMETRY LOG -->
-        <div class="panel log-panel">
+        <div class="panel log-panel" data-panel="log">
           <div class="panel-header">
             <div class="panel-title">Fleet Telemetry &amp; Sync Log</div>
             <div class="log-filters">
@@ -1235,6 +1174,59 @@
 
   </div>
 
+        <!-- CONTROLS PANEL -->
+        <div class="panel controls-panel" id="sim-controls-bar">
+          <div class="controls-row">
+            <div class="control-group">
+              <span class="group-label">PLAYBACK &amp; WORKLOAD</span>
+              <div class="btn-row">
+                <button id="btn-play" class="btn btn-primary" type="button">&#9654; Play Fleet</button>
+                <button id="btn-demo-wave" class="btn btn-secondary" type="button">+ Demo Wave</button>
+                <button id="btn-stress-test" class="btn btn-warn" type="button">+6 Stress Test</button>
+                <button id="btn-reset" class="btn btn-ghost" type="button">&#8634; Reset</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <span class="group-label">SPEED <strong class="mono" id="speed-label">1.0x</strong></span>
+              <div class="speed-btns" role="group" aria-label="Playback Speed">
+                <button class="speed-btn" data-speed="0.5" type="button">0.5x</button>
+                <button class="speed-btn active" data-speed="1" type="button">1x</button>
+                <button class="speed-btn" data-speed="2" type="button">2x</button>
+                <button class="speed-btn" data-speed="4" type="button">4x</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <span class="group-label">A* FLOOR OBSTACLES</span>
+              <div class="btn-row">
+                <button id="btn-drop-forklift" class="btn btn-warn" type="button">Drop Forklift Blockage</button>
+                <button id="btn-clear-obstacles" class="btn btn-ghost" type="button">Clear Obstacles</button>
+              </div>
+            </div>
+          </div>
+
+          <details class="sim-overflow" id="sim-overflow">
+            <summary>More</summary>
+            <div class="sim-overflow-body">
+          <div class="controls-row controls-row-divider">
+            <div class="control-group fault-group">
+              <span class="group-label">FAULT INJECTION (<span id="fault-target-label">T3L2-07</span>)</span>
+              <div class="btn-row">
+                <button id="btn-fault-estop" class="btn btn-danger" type="button">E-Stop</button>
+                <button id="btn-fault-wifi" class="btn btn-warn" type="button">Wi-Fi Drop</button>
+                <button id="btn-fault-abort" class="btn btn-danger" type="button">Mission Abort</button>
+                <button id="btn-fault-plc" class="btn btn-danger" type="button">PLC Handshake Timeout</button>
+                <button id="btn-drain-bat" class="btn btn-warn" type="button">Low Battery</button>
+                <button id="btn-recover" class="btn btn-success" type="button" disabled>Recover T3L2</button>
+              </div>
+            </div>
+          </div>
+            </div>
+          </details>
+        </div>
+
+
   <!-- TOAST NOTIFICATION -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
@@ -1243,7 +1235,7 @@
   <aside id="notes-drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
     <div class="drawer-header">
       <div>
-        <span class="tag">ARCHITECTURE BRIEF · v11.2.3 · SONIC T3L2</span>
+        <span class="tag">ARCHITECTURE BRIEF · v11.2.4 · SONIC T3L2</span>
         <h2 id="drawer-title">Factory faults a workflow can hit</h2>
       </div>
       <button id="btn-close-notes" class="btn btn-ghost" type="button" aria-label="Close Engineering Notes">&times;</button>
@@ -1417,6 +1409,7 @@
   <script src="ai-crew.js"></script>
   <script src="recovery-lab.js"></script>
   <script src="learn-modes.js"></script>
+  <script src="panels.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

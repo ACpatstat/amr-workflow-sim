@@ -1,0 +1,169 @@
+(() => {
+  "use strict";
+
+  const mobile = () => window.matchMedia("(max-width: 390px)").matches;
+
+  const PANELS = [
+    { id: "wf-brief", title: "Level card", tag: "LAB", open: true },
+    { id: "wf-tree", title: "Visual Tree", tag: "TREE", open: true },
+    { id: "wf-palette", title: "Palette", tag: "STEPS", openDesktop: true, openMobile: false },
+    { id: "wf-blackboard", title: "Blackboard", tag: "MEMORY", open: false },
+    { id: "wf-trace", title: "Debugger trace", tag: "TRACE", open: false },
+    { id: "floor", title: "Floor HMI", tag: "FLOOR-01", openDesktop: true, openMobile: false },
+    { id: "timeline", title: "Timeline Replay", tag: "TIMELINE", open: false },
+    { id: "state-cards", title: "State Cards", tag: "LEDGER", openDesktop: true, openMobile: false },
+    { id: "fleet", title: "Fleet", tag: "FLEET", open: false },
+    { id: "andon", title: "Andon board", tag: "ANDON", open: false },
+    { id: "plc", title: "Conveyor PLC", tag: "PLC", open: false },
+    { id: "faults", title: "Fault injection", tag: "FAULT", open: false },
+    { id: "dispatcher", title: "Mission dispatcher", tag: "WMS", open: false },
+    { id: "copilot", title: "AI Copilot", tag: "COPILOT", open: false },
+    { id: "broker", title: "VDA broker", tag: "MQTT", open: false },
+    { id: "charts", title: "Shift analytics", tag: "CHARTS", open: false },
+    { id: "recon", title: "WMS exceptions", tag: "RECON", open: false },
+    { id: "json", title: "State JSON", tag: "JSON", open: false },
+    { id: "log", title: "Telemetry log", tag: "LOG", open: false },
+  ];
+
+  const FOCUS = { "wf-tree": true, "wf-palette": true, floor: true };
+
+  function storageKey(id) {
+    return "amrsim.panel." + id;
+  }
+
+  function defaultOpen(panel) {
+    if (panel.openDesktop != null) return mobile() ? panel.openMobile : panel.openDesktop;
+    return Boolean(panel.open);
+  }
+
+  function readOpen(panel) {
+    try {
+      const saved = localStorage.getItem(storageKey(panel.id));
+      if (saved === "1") return true;
+      if (saved === "0") return false;
+    } catch (_) {}
+    return defaultOpen(panel);
+  }
+
+  function writeOpen(id, open) {
+    try { localStorage.setItem(storageKey(id), open ? "1" : "0"); } catch (_) {}
+  }
+
+  function panelEl(id) {
+    return document.querySelector('[data-panel="' + id + '"]');
+  }
+
+  function setOpen(id, open, persist) {
+    const root = panelEl(id);
+    if (!root) return;
+    root.classList.toggle("is-collapsed", !open);
+    const btn = root.querySelector(":scope > .panel-toggle");
+    const body = root.querySelector(":scope > .panel-body");
+    if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (body) body.hidden = !open;
+    if (id === "state-cards") {
+      const line = document.getElementById("ledger-line");
+      if (line) line.hidden = open;
+    }
+    if (persist !== false) writeOpen(id, open);
+  }
+
+  function isOpen(id) {
+    const root = panelEl(id);
+    return Boolean(root && !root.classList.contains("is-collapsed"));
+  }
+
+  function mountPanel(panel) {
+    const root = panelEl(panel.id);
+    if (!root || root.dataset.panelReady === "1") return;
+    const body = document.createElement("div");
+    body.className = "panel-body";
+    body.id = "panel-body-" + panel.id;
+    while (root.firstChild) body.appendChild(root.firstChild);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "panel-toggle";
+    btn.setAttribute("aria-controls", body.id);
+    btn.innerHTML =
+      '<span class="panel-chevron" aria-hidden="true"></span>' +
+      '<span class="tag panel-tag">' + panel.tag + "</span>" +
+      '<span class="panel-toggle-title">' + panel.title + "</span>" +
+      '<span class="panel-badge" hidden>0</span>' +
+      '<span class="panel-actions"></span>';
+    const actions = root.getAttribute("data-panel-actions");
+    if (actions) {
+      const slot = document.querySelector(actions);
+      if (slot) btn.querySelector(".panel-actions").appendChild(slot);
+    }
+    btn.addEventListener("click", (e) => {
+      if (e.target.closest(".panel-actions")) return;
+      setOpen(panel.id, !isOpen(panel.id), true);
+    });
+    root.insertBefore(btn, root.firstChild);
+    root.appendChild(body);
+    root.dataset.panelReady = "1";
+    setOpen(panel.id, readOpen(panel), false);
+  }
+
+  function setBadge(id, count, alarm) {
+    const root = panelEl(id);
+    if (!root) return;
+    const badge = root.querySelector(":scope > .panel-toggle .panel-badge");
+    if (!badge) return;
+    if (typeof count === "string" && count.indexOf("/") !== -1) {
+      badge.hidden = false;
+      badge.textContent = count;
+      badge.classList.toggle("is-alarm", Boolean(alarm));
+      return;
+    }
+    const n = Number(count) || 0;
+    badge.hidden = n <= 0;
+    badge.textContent = String(n);
+    badge.classList.toggle("is-alarm", Boolean(alarm) && n > 0);
+  }
+
+  function collapseAll() {
+    PANELS.forEach((p) => setOpen(p.id, false, true));
+  }
+
+  function focusMode(on) {
+    document.body.classList.toggle("focus-mode", Boolean(on));
+    if (on) {
+      PANELS.forEach((p) => setOpen(p.id, Boolean(FOCUS[p.id]), true));
+    }
+    const btn = document.getElementById("btn-focus-mode");
+    if (btn) btn.classList.toggle("active", Boolean(on));
+  }
+
+  function open(id) {
+    setOpen(id, true, true);
+  }
+
+  function refreshBadges() {
+    const goals = document.querySelectorAll("#wf-goal-list .wf-goal-item");
+    const done = document.querySelectorAll("#wf-goal-list .wf-goal-item.done").length;
+    if (goals.length) setBadge("wf-brief", done + "/" + goals.length, false);
+    const changed = document.querySelectorAll("#wf-blackboard .bb-changed").length;
+    setBadge("wf-blackboard", changed, false);
+    const robots = document.querySelectorAll("#fleet-cards .fleet-card, #fleet-cards > *").length;
+    setBadge("fleet", robots, false);
+    const andonText = (document.getElementById("andon-active-count") || {}).textContent || "0";
+    const alarms = parseInt(andonText, 10) || 0;
+    setBadge("andon", alarms, true);
+    if (alarms > 0 && !isOpen("andon")) open("andon");
+  }
+
+  function mount() {
+    PANELS.forEach(mountPanel);
+    const collapseBtn = document.getElementById("btn-collapse-all");
+    const focusBtn = document.getElementById("btn-focus-mode");
+    if (collapseBtn) collapseBtn.addEventListener("click", collapseAll);
+    if (focusBtn) focusBtn.addEventListener("click", () => focusMode(!document.body.classList.contains("focus-mode")));
+    refreshBadges();
+  }
+
+  window.AMRPanels = { open: open, setOpen: setOpen, isOpen: isOpen, collapseAll: collapseAll, focusMode: focusMode, refreshBadges: refreshBadges, setBadge: setBadge };
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount);
+  else mount();
+})();

@@ -1,3 +1,8 @@
+## What's New in v11.2.4
+- The page is tighter: one header row, one lab tab row, and collapsible panels so the tree and floor stay in view.
+- The palette sits left of the tree on a wide screen. The blackboard is a compact grid and stays closed until the first step.
+- Idle shifts show a one-line KPI summary. The full KPI strip opens when a fault is active.
+
 ## What's New in v11.2.3
 - The simulator is a workflow lab with many possible faults. A lost or mismatched load record is one of those faults, not the main story.
 - The first screen leads with the Workflow Lab and the factory floor. Open faults count blocked paths, PLC timeouts, and load-record mismatches together.

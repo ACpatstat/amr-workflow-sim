@@ -2228,6 +2228,13 @@
 
     const activeCount = sim.robots.filter((r) => r.mission !== null).length;
     el.kpiUtil.textContent = Math.round((activeCount / sim.robots.length) * 100) + "%";
+
+    const faults = countOpenFaults();
+    const line = document.getElementById("kpi-line");
+    const strip = document.getElementById("kpi-strip");
+    if (line) line.textContent = sim.kpis.completed + " missions · " + faults + " faults · " + getIntegrityPct() + "% data integrity";
+    if (strip) strip.hidden = faults <= 0;
+    if (line) line.hidden = faults > 0;
   }
 
   function renderFleetCards() {
@@ -2338,6 +2345,10 @@
     const wmsPart = findPartInfoForLpn(r.physicalLoad) || (r.mission && r.mission.part) || null;
     el.valWms.textContent = (r.desync ? "Open WMS Ghost Exception" : "Loc: " + r.wmsLocation) + (wmsPart ? " · " + wmsPart.partNumber + " " + wmsPart.binLabel + " (QPC " + wmsPart.qpc + ", " + wmsPart.binQty + " pcs)" + (wmsPart.materialGroup ? " · " + wmsPart.materialGroup + " / " + wmsPart.materialSpec + " · " + wmsPart.containerType + (wmsPart.esdSensitive ? " · ESD" : "") + (wmsPart.fragile ? " · Fragile" : "") : "") : "");
     el.metaWms.textContent = "ACKs: pick=" + (r.acks.pick ? "OK" : "—") + " · transit=" + (r.acks.transit ? "OK" : "—") + " · drop=" + (r.acks.drop ? "OK" : "—");
+    const ledger = document.getElementById("ledger-line");
+    if (ledger) {
+      ledger.textContent = "Deck: " + (r.physicalLoad ? "loaded" : "empty") + " · Fleet: " + (r.fleetLoadId ? "tracked" : "idle") + " · WMS: " + (r.wmsLocation || "DOCK");
+    }
 
     if (sim.jsonView === "factsheet" && BROKER) {
       const fs = BROKER.buildFactsheet(r.id, sensor, sim.hwConfig);
@@ -2394,6 +2405,7 @@
     renderBrokerStream();
     renderHeatmap();
     renderAndon();
+    if (window.AMRPanels) window.AMRPanels.refreshBadges();
   }
 
   // === EXPORT & FACTSHEET DOWNLOAD ===
@@ -3127,6 +3139,10 @@
     const runner = sim.wfLab.runner;
     const out = runner.step(Boolean(ignoreBp));
     syncFloorFromBlackboard(runner.getBlackboard());
+    if (window.AMRPanels) {
+      window.AMRPanels.open("wf-blackboard");
+      window.AMRPanels.open("wf-trace");
+    }
     renderWfLab();
 
     if (out.pausedAtBreakpoint) {
@@ -3152,27 +3168,37 @@
 
   function renderWfPalette() {
     if (!WF || !el.wfPalette) return;
+    const checkTypes = {
+      LOAD_AT_LINESIDE: 1, LOAD_ON_ROBOT: 1, HAS_LOAD: 1, ID_MATCH: 1, IN_AUTOMATIC: 1,
+      NOT_GROUP: 1, ROBOT_READY: 1, LOAD_AT_TOPHATT: 1, TOPHATT_VACANT: 1,
+      CHECK_DECK_SENSOR: 1, CHECK_PART_VAR: 1, AND: 1, OR: 1, IF: 1,
+    };
+    const waitTypes = { WAIT_PLC_READY: 1, WAIT_TRANSFER_ACK: 1 };
+    const recoverTypes = { SEQUENCE: 1, FALLBACK: 1, RETRY: 1, CLEAR_LOAD_LOCAL: 1 };
     const groups = [
-      { key: "logic", title: "AND, OR, IF" },
-      { key: "plant", title: "Plant workflow" },
-      { key: "navigation", title: "Navigation" },
-      { key: "load", title: "Load & Sensors" },
-      { key: "condition", title: "Condition / Variable Check" },
-      { key: "plc", title: "PLC Handshake" },
-      { key: "control", title: "Control / Recovery" },
+      { key: "checks", title: "Checks", open: true },
+      { key: "actions", title: "Actions", open: true },
+      { key: "wait", title: "Wait for", open: false },
+      { key: "recover", title: "Recover", open: false },
     ];
+    function groupFor(n) {
+      if (waitTypes[n.type]) return "wait";
+      if (recoverTypes[n.type] || n.category === "control") return "recover";
+      if (checkTypes[n.type] || n.category === "condition" || n.category === "logic") return "checks";
+      return "actions";
+    }
     el.wfPalette.innerHTML = groups
       .map((g) => {
-        const nodes = Object.values(WF.NODE_CATALOG).filter((n) => n.category === g.key);
+        const nodes = Object.values(WF.NODE_CATALOG).filter((n) => groupFor(n) === g.key);
         return (
-          '<div class="wf-pal-group">' +
-            '<div class="wf-pal-group-title">' + g.title + '</div>' +
+          '<div class="wf-pal-group' + (g.open ? "" : " is-collapsed") + '">' +
+            '<button type="button" class="wf-pal-group-title" data-pal-group="' + g.key + '" aria-expanded="' + (g.open ? "true" : "false") + '">' + g.title + '</button>' +
             '<div class="wf-pal-btns">' +
               nodes
                 .map(
                   (n) =>
                     '<button type="button" draggable="true" class="wf-pal-btn cat-' + n.category + '" data-ntype="' + n.type + '" title="' + n.desc + '">' +
-                      n.icon + ' ' + n.label +
+                      n.label +
                     '</button>'
                 )
                 .join("") +
@@ -3182,6 +3208,13 @@
       })
       .join("");
 
+    el.wfPalette.querySelectorAll("[data-pal-group]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const group = btn.closest(".wf-pal-group");
+        const open = group.classList.toggle("is-collapsed") === false;
+        btn.setAttribute("aria-expanded", open ? "true" : "false");
+      });
+    });
     el.wfPalette.querySelectorAll(".wf-pal-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         addPaletteNode(btn.dataset.ntype, sim.wfLab.selectedParentId);
@@ -3345,19 +3378,12 @@
     }
     el.wfLabTabs.innerHTML = WF.LABS
       .map((l) => {
-        const active = l.id === sim.wfLab.labId;
         const done = Boolean(sim.wfLab.completedLabs[l.id]);
-        return (
-          '<button type="button" class="wf-lab-tab ' + (active ? "active" : "") + '" data-lab="' + l.id + '">' +
-            (done ? '<span class="lab-check">✓</span>' : "") +
-            '<span>' + l.level.split("·")[0].trim() + ': ' + l.title + '</span>' +
-          '</button>'
-        );
+        const label = l.level.split("·")[0].trim() + ": " + l.title;
+        return '<option value="' + l.id + '"' + (l.id === sim.wfLab.labId ? " selected" : "") + ">" + (done ? "✓ " : "") + label + "</option>";
       })
       .join("");
-    el.wfLabTabs.querySelectorAll(".wf-lab-tab").forEach((b) => {
-      b.addEventListener("click", () => loadWfLab(b.dataset.lab, false));
-    });
+    el.wfLabTabs.onchange = () => loadWfLab(el.wfLabTabs.value, false);
 
     // 2. Goals & Run Status
     const runner = sim.wfLab.runner;
@@ -3383,6 +3409,8 @@
     el.btnWfViewVisual.classList.toggle("active", isVisual);
     el.btnWfViewList.classList.toggle("active", !isVisual);
     el.wfVisualWrap.hidden = !isVisual;
+    const treeKids = sim.wfLab.tree && Array.isArray(sim.wfLab.tree.children) ? sim.wfLab.tree.children.length : 0;
+    el.wfVisualWrap.classList.toggle("is-empty", treeKids === 0);
     el.wfZoomControls.hidden = !isVisual;
     el.wfSelectedBar.hidden = !isVisual;
     el.wfTreeView.hidden = isVisual;
@@ -3518,20 +3546,27 @@
 
     // 5. Blackboard Inspector
     const bb = runner.getBlackboard();
+    function fmtBb(v) {
+      if (v === true || v === "true") return "1";
+      if (v === false || v === "false") return "0";
+      if (v == null || v === "" || v === "null") return "none";
+      return String(v);
+    }
+    if (!sim.wfLab.prevBb) sim.wfLab.prevBb = {};
     const bbCards = [
-      { k: "robotPos", v: bb.robotPos, cls: "" },
-      { k: "deckOccupied", v: String(bb.deckOccupied), cls: bb.deckOccupied ? "bb-ok" : "" },
-      { k: "scannedLpn", v: bb.scannedLpn || "null", cls: bb.scannedLpn ? "bb-ok" : "" },
-      { k: "boundLoadId", v: bb.boundLoadId || "null", cls: bb.ghostLoad ? "bb-err" : bb.boundLoadId ? "bb-ok" : "" },
-      { k: "wmsLedgerLoadId", v: bb.wmsLedgerLoadId || "null", cls: bb.ghostLoad ? "bb-err" : bb.wmsLedgerLoadId ? "bb-ok" : "" },
-      { k: "plcReady / plcAck", v: bb.plcReady + " / " + bb.plcAck, cls: bb.plcAck ? "bb-ok" : "" },
+      { k: "robotPos", v: fmtBb(bb.robotPos), cls: "" },
+      { k: "deckOccupied", v: fmtBb(bb.deckOccupied), cls: bb.deckOccupied ? "bb-ok" : "" },
+      { k: "scannedLpn", v: fmtBb(bb.scannedLpn), cls: bb.scannedLpn ? "bb-ok" : "" },
+      { k: "boundLoadId", v: fmtBb(bb.boundLoadId), cls: bb.ghostLoad ? "bb-err" : bb.boundLoadId ? "bb-ok" : "" },
+      { k: "wmsLedgerLoadId", v: fmtBb(bb.wmsLedgerLoadId), cls: bb.ghostLoad ? "bb-err" : bb.wmsLedgerLoadId ? "bb-ok" : "" },
+      { k: "plcReady / plcAck", v: fmtBb(bb.plcReady) + " / " + fmtBb(bb.plcAck), cls: bb.plcAck ? "bb-ok" : "" },
     ];
     if (sim.wfLab.labId === "lab9") {
       bbCards.push(
-        { k: "hasLoad", v: String(bb.hasLoad), cls: bb.hasLoad === 1 ? "bb-ok" : "bb-err" },
-        { k: "inAutomatic", v: String(bb.inAutomatic), cls: bb.inAutomatic === 1 ? "bb-ok" : "bb-err" },
-        { k: "robotLoadId", v: bb.robotLoadId || "null", cls: "" },
-        { k: "fleetLocation", v: bb.fleetLocation || "null", cls: "" }
+        { k: "hasLoad", v: fmtBb(bb.hasLoad), cls: bb.hasLoad === 1 ? "bb-ok" : "bb-err" },
+        { k: "inAutomatic", v: fmtBb(bb.inAutomatic), cls: bb.inAutomatic === 1 ? "bb-ok" : "bb-err" },
+        { k: "robotLoadId", v: fmtBb(bb.robotLoadId), cls: "" },
+        { k: "fleetLocation", v: fmtBb(bb.fleetLocation), cls: "" }
       );
     }
     if (bb.partNumber) {
@@ -3556,21 +3591,25 @@
           { k: "materialSpec", v: bb.materialSpec || "—", cls: matCls },
           { k: "containerType", v: bb.containerType || "—", cls: "" },
           { k: "binWeightKg", v: (bb.binWeightKg != null ? bb.binWeightKg + " kg" : "—") + (bb.maxBinWeightKg ? " / max " + bb.maxBinWeightKg + " kg" : ""), cls: bb.maxBinWeightKg && bb.binWeightKg > bb.maxBinWeightKg ? "bb-err" : "" },
-          { k: "esdSensitive", v: String(Boolean(bb.esdSensitive)), cls: bb.esdSensitive ? "bb-flag" : "" },
-          { k: "fragile", v: String(Boolean(bb.fragile)), cls: bb.fragile ? "bb-flag" : "" },
-          { k: "stackable / recyclable", v: Boolean(bb.stackable) + " / " + Boolean(bb.recyclable), cls: "" },
+          { k: "esdSensitive", v: fmtBb(Boolean(bb.esdSensitive)), cls: bb.esdSensitive ? "bb-flag" : "" },
+          { k: "fragile", v: fmtBb(Boolean(bb.fragile)), cls: bb.fragile ? "bb-flag" : "" },
+          { k: "stackable / recyclable", v: fmtBb(Boolean(bb.stackable)) + " / " + fmtBb(Boolean(bb.recyclable)), cls: "" },
           { k: "handlingFlags", v: flags.length ? flags.join(" / ") : "None", cls: "" }
         );
       }
     }
     el.wfBlackboard.innerHTML = bbCards
-      .map((c) => '<div class="bb-card ' + c.cls + '"><span class="bb-key">' + c.k + '</span><span class="bb-val">' + c.v + '</span></div>')
+      .map((c) => {
+        const changed = sim.wfLab.prevBb[c.k] != null && sim.wfLab.prevBb[c.k] !== c.v;
+        return '<div class="bb-card ' + c.cls + (changed ? " bb-changed" : "") + '"><span class="bb-key">' + c.k + '</span><span class="bb-val">' + c.v + '</span></div>';
+      })
       .join("");
+    bbCards.forEach((c) => { sim.wfLab.prevBb[c.k] = c.v; });
 
     // 6. Trace Log
     const trace = runner.getTrace();
     if (trace.length === 0) {
-      el.wfTraceLog.innerHTML = '<div class="empty-state">Click <strong>&#9654; Run Tree</strong> or <strong>&#9197; Step Next</strong> to trace your Behavior Tree step-by-step.</div>';
+      el.wfTraceLog.innerHTML = '<div class="empty-state">No trace yet.</div>';
     } else {
       el.wfTraceLog.innerHTML = trace
         .slice(0, 20)
@@ -3602,8 +3641,18 @@
     renderAll();
   }
 
-  el.btnOpenWfLab.addEventListener("click", () => toggleWfLab());
-  el.btnCloseWfLab.addEventListener("click", () => toggleWfLab(false));
+  function showLab(id) {
+    toggleWfLab(id === "workflow", { skipScroll: true });
+    toggleAiLab(id === "ai");
+    togglePartsPanel(id === "parts");
+    toggleRecoveryLab(id === "recovery");
+    if (el.btnOpenWfLab) el.btnOpenWfLab.classList.toggle("active", id === "workflow");
+    if (el.btnOpenAiLab) el.btnOpenAiLab.classList.toggle("active", id === "ai");
+    if (el.btnOpenParts) el.btnOpenParts.classList.toggle("active", id === "parts");
+    if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.classList.toggle("active", id === "recovery");
+  }
+  el.btnOpenWfLab.addEventListener("click", () => showLab("workflow"));
+  el.btnCloseWfLab.addEventListener("click", () => showLab("workflow"));
   if (el.btnWfJog) {
     el.btnWfJog.addEventListener("click", () => {
       sim.wfLab.jogged = !sim.wfLab.jogged;
@@ -4017,7 +4066,6 @@
     el.btnOpenParts.classList.toggle("active", next);
     if (next) {
       renderPartsPanel();
-      el.partsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
 
@@ -4052,7 +4100,7 @@
 
   function updatePartsCountBadge() {
     if (el.btnOpenParts) {
-      el.btnOpenParts.innerHTML = "&#128230; Parts &amp; QPC (" + sim.parts.catalog.length + ")";
+      el.btnOpenParts.textContent = "Parts & QPC";
     }
   }
 
@@ -4153,8 +4201,8 @@
   refreshPartDropdowns();
 
   // v8.0: Parts & QPC panel
-  el.btnOpenParts.addEventListener("click", () => togglePartsPanel());
-  el.btnCloseParts.addEventListener("click", () => togglePartsPanel(false));
+  el.btnOpenParts.addEventListener("click", () => showLab("parts"));
+  el.btnCloseParts.addEventListener("click", () => showLab("workflow"));
   el.btnDispatchPartsWave.addEventListener("click", dispatchPartsWave);
   el.btnPartsReset.addEventListener("click", () => {
     if (!PARTS) return;
@@ -4277,7 +4325,6 @@
     el.btnOpenAiLab.classList.toggle("active", next);
     if (next) {
       renderAiLab();
-      el.aiLabSection.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
 
@@ -4484,8 +4531,8 @@
     renderAiLab();
   }
 
-  el.btnOpenAiLab.addEventListener("click", () => toggleAiLab());
-  el.btnCloseAiLab.addEventListener("click", () => toggleAiLab(false));
+  el.btnOpenAiLab.addEventListener("click", () => showLab("ai"));
+  el.btnCloseAiLab.addEventListener("click", () => showLab("workflow"));
   el.btnAiPresetNaive.addEventListener("click", () => {
     sim.aiLab.config = AIDISP.getPresetConfig("naive");
     sim.aiLab.lastRun = null;
@@ -5091,12 +5138,13 @@
     if (next) {
       sim.playing = false;
       if (RECOVERY) RECOVERY.open();
-      el.recoveryLabSection.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
-  if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => toggleRecoveryLab());
+  if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => showLab("recovery"));
+  const overflow = document.getElementById("sim-overflow");
+  if (overflow) overflow.open = false;
 
-  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.3 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
+  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.4 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
   renderAll();
   requestAnimationFrame(tick);
 })();
