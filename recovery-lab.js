@@ -332,7 +332,7 @@
         localizationScore: 0.71,
       },
       brief:
-        "Same plant workflow. After the jog, look at Robot.LOAD_ID and compare it with CARRIER_ID and LOAD_ID. HAS_LOAD may still be 1.",
+        "Same plant workflow. After the jog, look at Robot.LOAD_ID and compare it with CARRIER_ID and LOAD_ID. HAS_LOAD may still be True (1).",
     },
     W3: {
       id: "W3",
@@ -523,8 +523,8 @@
     debug: "Start at the top of both logs. Find the first timestamp where the fleet location for LPN-401 and the WMS location for LPN-401 are not the same, or where one system moved the record and the other did not.",
     escalate: "If the payload sensor and the cart scan disagree, or a fixed record jumps back, which role is allowed to override a load record?",
     plant: "Open the constraint view. HAS_LOAD is one input of an AND. Which other input is False (0) after the jog? If any AND input is False (0), what happens to Load on Robot??",
-    fix: "If HAS_LOAD is still 1, should a mode or group flag be allowed to answer the question 'is the load on the robot?' Where does FAIL currently send the load record?",
-    tautology: "Look at both sides of Robot.LOAD_ID == LOAD_ID. If LOAD_ID resolves to the robot's own LOAD_ID, can that comparison ever be 0? What ID should the tracked load contribute?",
+    fix: "If HAS_LOAD is still True (1), should a mode or group flag be allowed to answer the question 'is the load on the robot?' Where does FAIL currently send the load record?",
+    tautology: "Look at both sides of Robot.LOAD_ID == LOAD_ID. If LOAD_ID resolves to the robot's own LOAD_ID, can that comparison ever be False (0)? What ID should the tracked load contribute?",
     recover: "VDA 5050 clears the order when the robot enters MANUAL. loads[] is a separate report and is not wiped by that clear. After a jog, should the load record jump back to lineside, or wait in an unconfirmed state until a scan?",
   };
 
@@ -956,7 +956,7 @@
       logFleet("startPause finished. paused=" + fmtBool(1) + ". Order stays on the robot and is resumable. Load record was not rolled back.", state.fleetLoad);
       logWms("WMS received no cancel. " + LOAD_ID + " stays at " + locLabel(state.wmsLoad) + ".", state.wmsLoad);
       setFeedback(
-        "startPause finished. paused is now 1. The order is still on the robot, so it can be resumed later. The load record did not jump. Next, inject the manual move and watch what happens when operatingMode changes."
+        "startPause finished. paused is now True (1). The order is still on the robot, so it can be resumed later. The load record did not jump. Next, inject the manual move and watch what happens when operatingMode changes."
       );
     } else if (choice === "cancel") {
       state.cancelStatus = "FINISHED";
@@ -1129,7 +1129,7 @@
       state.initStatus = "FAILED";
       state.relocalizeFails += 1;
       state.positionInitialized = 0;
-      logFleet("initPosition FAILED. Pose was not valid. positionInitialized stays 0.", state.fleetLoad);
+      logFleet("initPosition FAILED. Pose was not valid. positionInitialized stays False (0).", state.fleetLoad);
       if (state.relocalizeFails >= 2) {
         setFeedback("Re-localize failed twice. The workflow says escalate to the shift lead. Drive the robot to a known marker and try again, or call the Supervisor.");
       } else {
@@ -1142,7 +1142,7 @@
       state.localizationScore = Math.max(state.localizationScore, 0.82);
       logFleet("initPosition FINISHED. positionInitialized=" + fmtBool(1) + ". Map pin now matches floor spot " + state.robotFloor + ". localizationScore=" + state.localizationScore.toFixed(2) + " (information only).", state.fleetLoad);
       audit(state.role, "Re-localized at " + state.robotFloor);
-      setFeedback("initPosition FINISHED. positionInitialized is now 1. Release still depends on that 1, not on localizationScore. Next: find out where the load really is.");
+      setFeedback("initPosition FINISHED. positionInitialized is now True (1). Release still depends on that True (1), not on localizationScore. Next: find out where the load really is.");
       state.phase = "d3";
       state.step = 7;
       state.hintKey = "d3";
@@ -1371,7 +1371,7 @@
         state.driving = 1;
         state.operatingMode = "AUTOMATIC";
         logFleet("stopPause finished. paused=" + fmtBool(0) + ". Same order resumed.", state.fleetLoad);
-        setFeedback("stopPause set paused to 0. The same order continued. That path is only open when the order still exists and nothing about the load changed.");
+        setFeedback("stopPause set paused to False (0). The same order continued. That path is only open when the order still exists and nothing about the load changed.");
         state.phase = "done";
       } else {
         setFeedback("Resume did not start. Look at paused=" + fmtBool(state.paused) + ", order present=" + fmtBool(state.orderPresent) + ", positionInitialized=" + fmtBool(state.positionInitialized) + ", and whether the robot is ready. If the order is gone, what kind of mission must you send instead?");
