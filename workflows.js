@@ -249,7 +249,7 @@
       isControl: false,
       label: "CLEAR_LOAD_LOCAL",
       icon: "⚠",
-      desc: "Classic bug node: wipes local boundLoadId without syncing WMS (causes Ghost Loads!).",
+      desc: "Wipes local boundLoadId without syncing WMS. That can leave a load-record mismatch.",
       reads: "None", writes: "boundLoadId = null (danger!)",
     },
 
@@ -345,9 +345,9 @@
     {
       id: "lab1",
       level: "Level 1 · Start Here",
-      title: "The Ghost Load Bug",
+      title: "Missing load bind",
       brief:
-        "T3L2-07 picks up a pallet at PICK-01 and drives it to DROP-04, but when it lowers its deck, WMS rejects the drop as a GHOST LOAD! Run or Step through the tree to see why the Blackboard's boundLoadId stays null, then add the missing sensor + ledger steps.",
+        "T3L2-07 picks up a pallet at PICK-01 and drives it to DROP-04, but WMS rejects the drop because the load record was never bound. This is one possible bug. Run or Step through the tree, then add the missing sensor and ledger steps.",
       hint:
         "Look at the Blackboard right after the pallet is lifted onto the deck: deckOccupied turns true, but what are scannedLpn, boundLoadId, and wmsLedgerLoadId still set to before the drop?",
       buildStarterTree: () =>
@@ -418,7 +418,7 @@
       level: "Level 5 · Sandbox",
       title: "Build Your Own Tree from Scratch",
       brief:
-        "You have a blank SEQUENCE root! Build a complete Sonic T3L2 workflow yourself from the node palette: pick a pallet at PICK-01, scan & bind its LPN to WMS, and safely deliver it to DROP-04 OR commit a full CONV-PLC handshake with zero Ghost Loads.",
+        "You have a blank SEQUENCE root. Build a complete Sonic T3L2 workflow from the node palette: pick a pallet at PICK-01, scan and bind its LPN to WMS, and deliver it to DROP-04 or commit a full CONV-PLC handshake.",
       hint:
         "Think in 3 phases: (1) Drive to PICK-01 and physically lift the pallet, (2) Read the pallet's tag and lock its identity into the Fleet & WMS Ledger, and (3) Drive to an outbound station and complete a clean drop or full PLC handshake.",
       buildStarterTree: () => createBlankTree(),
@@ -913,7 +913,7 @@
         { text: "Pick ESD-sensitive part (PN-1004) at PICK-01", done: bb.pickedAtPick01 },
         { text: "Verify ESD handling flag on the Blackboard", done: esdChecked },
         { text: "Scan RFID & bind LPN into WMS Ledger", done: bb.everBoundToWms },
-        { text: "Deliver cleanly with zero Ghost Loads", done: bb.deliveredCleanly && !bb.ghostLoad && runStatus === "SUCCESS" },
+        { text: "Deliver cleanly with matching load records", done: bb.deliveredCleanly && !bb.ghostLoad && runStatus === "SUCCESS" },
       ];
       return { passed: runStatus === "SUCCESS" && items.every((i) => i.done), items: items };
     }
@@ -923,7 +923,7 @@
         { text: "Pick 3-bin Plastics order (PN-1011) & bind LPN to WMS", done: bb.pickedAtPick01 && bb.everBoundToWms },
         { text: "Verify Plastics material variable before conveyor handoff", done: plasticsChecked },
         { text: "Complete full CONV-PLC handshake (READY → REQ → ACK) & release", done: bb.plcReady && bb.plcTransferReq && bb.plcAck && bb.plcTransferCommitted },
-        { text: "Zero Ghost Loads", done: !bb.ghostLoad && runStatus === "SUCCESS" },
+        { text: "Load records still match", done: !bb.ghostLoad && runStatus === "SUCCESS" },
       ];
       return { passed: runStatus === "SUCCESS" && items.every((i) => i.done), items: items };
     }
@@ -932,7 +932,7 @@
         { text: "Pick pallet at PICK-01 & bind LPN to WMS", done: bb.pickedAtPick01 && bb.everBoundToWms },
         { text: "Run full CONV-PLC handshake (READY → REQ → ACK)", done: bb.plcReady && bb.plcTransferReq && bb.plcAck },
         { text: "Commit RELEASE_LOAD_ON_ACK cleanly", done: bb.plcTransferCommitted },
-        { text: "Zero Ghost Loads", done: !bb.ghostLoad && runStatus === "SUCCESS" },
+        { text: "Load records still match", done: !bb.ghostLoad && runStatus === "SUCCESS" },
       ];
       return { passed: runStatus === "SUCCESS" && items.every((i) => i.done), items: items };
     }
@@ -941,7 +941,7 @@
         { text: "Pick pallet at PICK-01", done: bb.pickedAtPick01 },
         { text: "Scan & Bind LPN to WMS Ledger", done: bb.everBoundToWms },
         { text: "Complete safe DROP-04 drop OR CONV-PLC handshake", done: bb.deliveredCleanly },
-        { text: "Zero Ghost Loads", done: !bb.ghostLoad && runStatus === "SUCCESS" },
+        { text: "Load records still match", done: !bb.ghostLoad && runStatus === "SUCCESS" },
       ];
       return { passed: runStatus === "SUCCESS" && items.every((i) => i.done), items: items };
     }
@@ -950,7 +950,7 @@
       { text: "Pick pallet physically at PICK-01", done: bb.pickedAtPick01 },
       { text: "Scan RFID & Bind LPN into WMS Ledger", done: bb.everBoundToWms },
       { text: "Deliver pallet cleanly at DROP-04", done: bb.deliveredCleanly },
-      { text: "Zero Ghost Loads", done: !bb.ghostLoad && runStatus === "SUCCESS" },
+      { text: "Load records still match", done: !bb.ghostLoad && runStatus === "SUCCESS" },
     ];
     return { passed: runStatus === "SUCCESS" && items.every((i) => i.done), items: items };
   }

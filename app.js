@@ -47,20 +47,20 @@
 
   const DEMO_STEPS = [
     {
-      title: "Stage 1: Stateless Drift & Ghost Loads (Sonic T3L2)",
-      desc: "Running Mode A (Stateless) + Photo-Eye Only with a 3-job wave. Watch BUF-02 mission boundaries wipe loadId -> NULL while physical pallets stay on the Sonic T3L2 lift deck.",
+      title: "Stage 1: Aisle blockage and A* detour",
+      desc: "Dropping a forklift blockage on ZONE-A (N_ZA). Active Sonic T3L2 units recompute A* routes through the mid-bypass aisle. A blocked aisle is one possible fault.",
     },
     {
-      title: "Stage 2: Dynamic A* Forklift Blockage & Detour",
-      desc: "Dropping a forklift blockage on ZONE-A (N_ZA). Active Sonic T3L2 units immediately recompute A* routes through the mid-bypass aisle (y=270).",
+      title: "Stage 2: Conveyor PLC handshake timeout",
+      desc: "Injecting a CONV-PLC handshake timeout on T3L2-12: TRANSFER_ACK and SAFETY_INTERLOCK_OK drop. Mode A can orphan the LPN. Mode B holds PENDING_COMMIT.",
     },
     {
-      title: "Stage 3: Conveyor PLC Handshake Timeout",
-      desc: "Injecting a CONV-PLC Handshake Timeout on T3L2-12: TRANSFER_ACK and SAFETY_INTERLOCK_OK drop. Mode A orphans the LPN while Mode B holds atomic 2PC PENDING_COMMIT.",
+      title: "Stage 3: One possible load-record mismatch",
+      desc: "Running Mode A (Stateless) + Photo-Eye Only with a 3-job wave. A mission boundary can wipe loadId while the pallet stays on the deck. That is one possible bug, not the only one.",
     },
     {
-      title: "Stage 4: VDA 5050 + RFID Self-Healing & Timeline Replay",
-      desc: "Switching to Mode B (Persistent Ledger) + RFID/Barcode, restoring PLC interlocks, clearing obstacles, and reconciling all WMS exceptions. Try scrubbing the Timeline bar below!",
+      title: "Stage 4: Recover the fleet and replay the shift",
+      desc: "Switching to Mode B + RFID/Barcode, restoring PLC interlocks, clearing obstacles, and reconciling open exceptions. Try scrubbing the Timeline bar.",
     },
   ];
 
@@ -561,6 +561,13 @@
     const openGhosts = sim.exceptions.filter((e) => !e.resolved).length;
     if (sim.kpis.totalHandoffs === 0 && openGhosts === 0) return 100;
     return Math.max(0, Math.min(100, Math.round(((total - openGhosts) / total) * 100)));
+  }
+
+  function countOpenFaults() {
+    const mismatches = sim.exceptions.filter((e) => !e.resolved).length;
+    const robotFaults = sim.robots.filter((r) => r.fault || r.pathBlocked).length;
+    const plc = sim.plc.timeoutActive ? 1 : 0;
+    return mismatches + robotFaults + plc;
   }
 
   function addLog(level, category, msg) {
@@ -1168,7 +1175,7 @@
     const openCount = sim.exceptions.filter((e) => !e.resolved).length;
     el.reconCount.textContent = openCount + " open";
     if (sim.exceptions.length === 0) {
-      el.reconList.innerHTML = '<div class="empty-state">No open WMS exceptions. Switch to Mode A + Photo-Eye Only and run a wave or inject a fault to trigger a Ghost Load!</div>';
+      el.reconList.innerHTML = '<div class="empty-state">No open WMS exceptions. A load-record mismatch is one possible fault. Other faults include a blocked aisle, a PLC timeout, and a Wi-Fi drop.</div>';
       return;
     }
     el.reconList.innerHTML = sim.exceptions
@@ -1903,11 +1910,14 @@
       setSensor("photo_eye");
       setSpeed(2);
       launchDemoWave();
-    } else if (idx === 1) {
       if (!sim.blockedNodes.has("N_ZA")) toggleObstacleNode("N_ZA");
       sim.playing = true;
-    } else if (idx === 2) {
+    } else if (idx === 1) {
       injectFault("PLC_TIMEOUT", "T3L2-12");
+    } else if (idx === 2) {
+      setMode("stateless");
+      setSensor("photo_eye");
+      launchDemoWave();
     } else if (idx === 3) {
       setMode("persistent");
       setSensor("rfid_barcode");
@@ -2208,7 +2218,7 @@
 
   function renderKpis() {
     el.kpiCompleted.textContent = String(sim.kpis.completed);
-    el.kpiGhosts.textContent = String(sim.kpis.ghosts);
+    el.kpiGhosts.textContent = String(countOpenFaults());
     el.kpiReconciled.textContent = String(sim.kpis.reconciled);
     el.kpiIntegrity.textContent = getIntegrityPct() + "%";
 
@@ -2355,9 +2365,7 @@
       el.statusPill.className = "status-pill status-error";
       el.statusText.textContent = sim.plc.timeoutActive
         ? "PLC TIMEOUT"
-        : openGhosts > 0
-          ? openGhosts + " GHOST LOAD(S)"
-          : "FAULT / BLOCKED";
+        : countOpenFaults() + " OPEN FAULT(S)";
     } else if (sim.playing) {
       el.statusPill.className = "status-pill status-ok";
       el.statusText.textContent = "FLEET RUNNING";
@@ -3134,7 +3142,7 @@
         sim.wfLab.completedLabs[sim.wfLab.labId] = true;
         saveWfCompleted();
         renderWfLab();
-        showToast("🎉 Lab Passed! Your Sonic T3L2 workflow ran cleanly with 0 Ghost Loads!");
+        showToast("Lab passed. The workflow ran cleanly.");
         addLog("ok", "sync", "[WORKFLOW LAB PASSED] Completed " + sim.wfLab.labId.toUpperCase() + " cleanly on T3L2-07!");
       } else if (out.status === "FAILURE") {
         addLog("error", "fault", "[WORKFLOW LAB] " + (runner.getLastError() || "Workflow failed — inspect the red node!"));
@@ -3571,7 +3579,7 @@
     }
   }
 
-  function toggleWfLab(forceOpen) {
+  function toggleWfLab(forceOpen, opts) {
     const next = forceOpen !== undefined ? forceOpen : !sim.wfLab.open;
     sim.wfLab.open = next;
     el.wfLabSection.hidden = !next;
@@ -3584,7 +3592,10 @@
       } else {
         renderWfLab();
       }
-      el.wfLabSection.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (!(opts && opts.skipScroll)) {
+        const hero = document.getElementById("hero-workbench") || el.wfLabSection;
+        hero.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
     } else {
       stopWfRunTimer();
     }
@@ -3600,7 +3611,7 @@
       showToast(sim.wfLab.jogged ? "Robot jogged. Automatic mode is 0." : "Robot returned to automatic mode.");
     });
   }
-  toggleWfLab(true);
+  toggleWfLab(true, { skipScroll: true });
   el.btnWfHint.addEventListener("click", () => { el.wfHintBox.hidden = !el.wfHintBox.hidden; });
   el.btnWfResetLab.addEventListener("click", () => {
     loadWfLab(sim.wfLab.labId, true);
@@ -5085,7 +5096,7 @@
   }
   if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => toggleRecoveryLab());
 
-  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.1 ready. Build the tree: click a node to expand it, or drag a node onto the workflow.");
+  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.3 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
   renderAll();
   requestAnimationFrame(tick);
 })();
