@@ -4,6 +4,7 @@
   const NODE_W = 248;
   const NODE_H = 132;
   const PAD = 8;
+  let autoId = 0;
 
   function visibleKids(node, collapsed) {
     if (!node || (collapsed && collapsed[node.id])) return [];
@@ -128,8 +129,33 @@
     for (let i = 0; i < candidates.length; i++) {
       if (!pathHitsCards(candidates[i], nodes || [], from.id, to.id)) return polyPath(candidates[i]);
     }
-    const side = Math.min(from.x, to.x) - 40;
-    return polyPath([start, { x: side, y: start.y }, { x: side, y: end.y }, end]);
+    const list = nodes || [];
+    const below = Math.max.apply(null, list.map((node) => node.y + node.h)) + 28;
+    function clearVertical(preferred, y0, y1, skipId) {
+      for (let step = 0; step < 120; step++) {
+        const offsets = step === 0 ? [0] : [step * 10, -step * 10];
+        for (let o = 0; o < offsets.length; o++) {
+          const x = preferred + offsets[o];
+          const blocked = list.some((card) => card.id !== skipId && segmentHitsRect({ x: x, y: y0 }, { x: x, y: y1 }, card));
+          if (!blocked) return x;
+        }
+      }
+      return preferred;
+    }
+    const exitFrom = { x: start.x, y: from.y + from.h + 10 };
+    const exitTo = { x: end.x, y: to.y - 10 };
+    const laneFrom = clearVertical(exitFrom.x, exitFrom.y, below, from.id);
+    const laneTo = clearVertical(exitTo.x, exitTo.y, below, to.id);
+    return polyPath([
+      start,
+      exitFrom,
+      { x: laneFrom, y: exitFrom.y },
+      { x: laneFrom, y: below },
+      { x: laneTo, y: below },
+      { x: laneTo, y: exitTo.y },
+      exitTo,
+      end,
+    ]);
   }
 
   function edgePath(from, to, port, mode, nodes, edges, orient) {
@@ -163,16 +189,33 @@
         if ((node.type === "SEQUENCE" || node.type === "AND") && byId[child.id]) byId[child.id].order = i + 1;
       });
     }
+    function assignMissingIds(node, seen) {
+      if (!node || seen.has(node)) return;
+      seen.add(node);
+      if (!node.id) node.id = "n_auto_" + (++autoId);
+      if (Array.isArray(node.children)) node.children.forEach((child) => assignMissingIds(child, seen));
+    }
+    assignMissingIds(root, new Set());
     walk(root, 0, true);
   }
 
   function placeWorkflow(root, collapsed, byId) {
+    function subtreeBottom(node) {
+      const item = byId[node.id];
+      let bottom = item.y + item.h;
+      visibleKids(node, collapsed).forEach((child) => {
+        bottom = Math.max(bottom, subtreeBottom(child));
+      });
+      return bottom;
+    }
     function place(node, x, y) {
       const item = byId[node.id];
       item.x = x;
       item.y = y;
+      let nextY = y + NODE_H + 20;
       visibleKids(node, collapsed).forEach((child, i) => {
-        place(child, x + 112 + i * 18, y + NODE_H + 20 + i * (NODE_H + 4));
+        place(child, x + 112 + i * 18, nextY);
+        nextY = subtreeBottom(child) + 12;
       });
     }
     place(root, PAD, PAD);
@@ -337,13 +380,14 @@
       }
     });
 
-    function shiftSubtree(id, dx, dy) {
+    function shiftSubtree(id, dx, dy, seen) {
       const item = byId[id];
-      if (!item || item.locked) return;
+      if (!item || item.locked || seen.has(item)) return;
+      seen.add(item);
       item.x += dx;
       item.y += dy;
       edges.forEach((edge) => {
-        if (edge.fromId === id) shiftSubtree(edge.toId, dx, dy);
+        if (edge.fromId === id) shiftSubtree(edge.toId, dx, dy, seen);
       });
     }
 
@@ -357,11 +401,11 @@
           const pushX = (a.x + a.w + 22) - b.x;
           const pushY = (a.y + a.h + 22) - b.y;
           if (!b.locked) {
-            if (pushX < pushY) shiftSubtree(b.id, Math.max(12, pushX), 0);
-            else shiftSubtree(b.id, 0, Math.max(12, pushY));
+            if (pushX < pushY) shiftSubtree(b.id, Math.max(12, pushX), 0, new Set());
+            else shiftSubtree(b.id, 0, Math.max(12, pushY), new Set());
             moved = true;
           } else if (!a.locked) {
-            shiftSubtree(a.id, a.x > PAD ? -16 : 0, 16);
+            shiftSubtree(a.id, a.x > PAD ? -16 : 0, 16, new Set());
             if (a.x < PAD) a.x = PAD;
             moved = true;
           }
@@ -405,6 +449,10 @@
       const from = byId[edge.fromId];
       const to = byId[edge.toId];
       edge.d = edgePath(from, to, "success", layoutMode, nodes, edges, orient);
+      pathSamples(edge.d).forEach((point) => {
+        maxX = Math.max(maxX, point.x + PAD);
+        maxY = Math.max(maxY, point.y + PAD);
+      });
     });
 
     return {
@@ -704,6 +752,36 @@
     return points;
   }
 
+  function segmentHitsRect(a, b, card) {
+    const left = card.x;
+    const right = card.x + card.w;
+    const top = card.y;
+    const bottom = card.y + card.h;
+    const inside = (p) => p.x > left && p.x < right && p.y > top && p.y < bottom;
+    if (inside(a) || inside(b)) return true;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    let t0 = 0;
+    let t1 = 1;
+    const clip = (p, q) => {
+      if (p === 0) return q >= 0;
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+      return true;
+    };
+    if (!clip(-dx, a.x - left)) return false;
+    if (!clip(dx, right - a.x)) return false;
+    if (!clip(-dy, a.y - top)) return false;
+    if (!clip(dy, bottom - a.y)) return false;
+    return t0 < t1 && t1 > 0 && t0 < 1;
+  }
+
   function rectsOverlap(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   }
@@ -731,15 +809,16 @@
         errors.push("child not below parent " + parent.id + " -> " + child.id);
       }
       const samples = pathSamples(edge.d);
-      samples.forEach((point, index) => {
-        if (index < 2 || index > samples.length - 3) return;
+      for (let s = 0; s < samples.length - 1; s++) {
+        const a = samples[s];
+        const b = samples[s + 1];
         nodes.forEach((card) => {
           if (card.id === parent.id || card.id === child.id) return;
-          if (point.x > card.x + 1 && point.x < card.x + card.w - 1 && point.y > card.y + 1 && point.y < card.y + card.h - 1) {
+          if (segmentHitsRect(a, b, card)) {
             errors.push("edge through card " + edge.fromId + " -> " + edge.toId + " hits " + card.id);
           }
         });
-      });
+      }
     });
     return errors;
   }
@@ -760,6 +839,9 @@
     const WF = require("./workflows.js");
     const cases = WF.LABS.map((lab) => ({ name: lab.id, tree: lab.buildStarterTree() }));
     cases.push({ name: "repro", tree: reproTree(WF) });
+    const TP = require("./tree-python.js");
+    cases.push({ name: "lab9-reference", tree: TP.referenceLab9() });
+    cases.push({ name: "lab9-plant", tree: TP.referenceLab9() });
     const modes = [
       { mode: "workflow", orient: "right" },
       { mode: "web", orient: "right" },
@@ -774,6 +856,15 @@
         if (errors.length) failures.push(item.name + " " + spec.mode + "/" + spec.orient + ": " + errors.slice(0, 4).join("; "));
       });
     });
+    const idless = { type: "SEQUENCE", children: [{ type: "START" }, { type: "AND", children: [{ type: "HAS_LOAD" }, { type: "ID_MATCH" }] }] };
+    try {
+      const layout = computeLayout(idless, {}, {}, "workflow", { catalog: WF.NODE_CATALOG });
+      const errors = checkLayout(layout);
+      if (!idless.id || !idless.children[0].id || !idless.children[1].children[0].id) errors.push("id-less node was not given an id");
+      if (errors.length) failures.push("idless: " + errors.slice(0, 4).join("; "));
+    } catch (err) {
+      failures.push("idless: " + err.message);
+    }
     if (failures.length) {
       failures.forEach((line) => console.error(line));
       throw new Error("layout invariant check failed");

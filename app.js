@@ -4056,6 +4056,9 @@
       sim.wfLab.fitPending = true;
       sim.wfLab.userZoom = false;
       renderWfLab();
+      const fitted = currentTreeLayout();
+      fitReadableZoom(fitted);
+      renderWfLab();
       panTreeIntoView(currentTreeLayout());
     });
   }

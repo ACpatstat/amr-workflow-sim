@@ -337,7 +337,7 @@
   function cloneTree(node) {
     if (!node) return null;
     const copy = {
-      id: node.id,
+      id: node.id || ("n_" + (idSeq++)),
       type: node.type,
       params: Object.assign({}, node.params || {}),
       breakpoint: Boolean(node.breakpoint),
