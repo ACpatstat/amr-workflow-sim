@@ -1,6 +1,18 @@
 (() => {
   "use strict";
 
+  const PyLabelsApi = (typeof window !== "undefined" && window.PyLabels)
+    ? window.PyLabels
+    : (typeof require === "function" ? require("./py-labels.js") : null);
+
+  function fmtBool(v) {
+    if (PyLabelsApi && PyLabelsApi.fmtBool) return PyLabelsApi.fmtBool(v);
+    if (v == null || v === "") return "None";
+    if (v === true || v === 1 || v === "1") return "True (1)";
+    if (v === false || v === 0 || v === "0") return "False (0)";
+    return "None";
+  }
+
   const NODE_CATALOG = {
     // Control Nodes
     SEQUENCE: {
@@ -222,7 +234,7 @@
       isControl: false,
       label: "CHECK_DECK_SENSOR",
       icon: "👁",
-      desc: "Reads physical deck photo-eye. Returns SUCCESS if deckOccupied === true.",
+      desc: "Reads physical deck photo-eye. Returns SUCCESS if deckOccupied is True (1).",
       reads: "deckOccupied", writes: "None (condition check)",
     },
     SCAN_LPN_RFID: {
@@ -261,7 +273,7 @@
       label: "WAIT_PLC_READY",
       icon: "🟢",
       desc: "At CONV-PLC, waits for CONV_READY_TO_RCV signal from the conveyor PLC.",
-      reads: "robotPos", writes: "plcReady = true",
+      reads: "robotPos", writes: "plcReady = True (1)",
     },
     SEND_TRANSFER_REQ: {
       type: "SEND_TRANSFER_REQ",
@@ -270,7 +282,7 @@
       label: "SEND_TRANSFER_REQ",
       icon: "📤",
       desc: "Asserts TRANSFER_REQ to start the powered roller transfer into CONV-PLC.",
-      reads: "robotPos, plcReady, deckOccupied", writes: "plcTransferReq = true",
+      reads: "robotPos, plcReady, deckOccupied", writes: "plcTransferReq = True (1)",
     },
     WAIT_TRANSFER_ACK: {
       type: "WAIT_TRANSFER_ACK",
@@ -279,7 +291,7 @@
       label: "WAIT_TRANSFER_ACK",
       icon: "✅",
       desc: "Waits for PLC TRANSFER_ACK and SAFETY_INTERLOCK_OK before releasing ownership.",
-      reads: "plcTransferReq", writes: "plcAck = true",
+      reads: "plcTransferReq", writes: "plcAck = True (1)",
     },
     // v8.1: Condition / Variable Check
     CHECK_PART_VAR: {
@@ -300,7 +312,7 @@
       label: "RELEASE_LOAD_ON_ACK",
       icon: "🤝",
       desc: "Atomically commits the CONV-PLC handoff and clears the deck only after PLC ACK.",
-      reads: "plcReady, plcTransferReq, plcAck, boundLoadId, wmsLedgerLoadId", writes: "deckOccupied = false, plcTransferCommitted",
+      reads: "plcReady, plcTransferReq, plcAck, boundLoadId, wmsLedgerLoadId", writes: "deckOccupied = False (0), plcTransferCommitted",
     },
   };
 
@@ -349,7 +361,7 @@
       brief:
         "T3L2-07 picks up a pallet at PICK-01 and drives it to DROP-04, but WMS rejects the drop because the load record was never bound. This is one possible bug. Run or Step through the tree, then add the missing sensor and ledger steps.",
       hint:
-        "Look at the Blackboard right after the pallet is lifted onto the deck: deckOccupied turns true, but what are scannedLpn, boundLoadId, and wmsLedgerLoadId still set to before the drop?",
+        "Look at the Blackboard right after the pallet is lifted onto the deck: deckOccupied turns True (1), but what are scannedLpn, boundLoadId, and wmsLedgerLoadId still set to before the drop?",
       buildStarterTree: () =>
         makeNode("SEQUENCE", {}, [
           makeNode("MOVE_TO", { station: "PICK-01" }),
@@ -384,7 +396,7 @@
       brief:
         "Halfway to DROP-04, a simulated Wi-Fi glitch wipes T3L2-07's local memory! Step through the run to see what changes on the Blackboard during transit, then add a recovery branch so the robot restores its digital identity before dropping.",
       hint:
-        "After the mid-transit glitch, check the Blackboard: the physical pallet is STILL on the deck (deckOccupied is true), even though local memory was cleared. How can the robot re-verify and re-lock what is physically sitting on its deck before dropping?",
+        "After the mid-transit glitch, check the Blackboard: the physical pallet is STILL on the deck (deckOccupied is True (1)), even though local memory was cleared. How can the robot re-verify and re-lock what is physically sitting on its deck before dropping?",
       buildStarterTree: () =>
         makeNode("SEQUENCE", {}, [
           makeNode("MOVE_TO", { station: "PICK-01" }),
@@ -485,7 +497,7 @@
       brief:
         "Build the workflow from the plant pictures. Click a node to expand it. Drag AND, OR, IF, and the plant steps onto the tree. Load on Robot? is an AND of load on deck, ID match, automatic mode, and group flags.",
       hint:
-        "Put Start and Track Load first. Use IF for Load at Lineside?. Put Load on Robot? under an AND. If you jog the robot, automatic mode becomes 0 and that AND fails.",
+        "Put Start and Track Load first. Use IF for Load at Lineside?. Put Load on Robot? under an AND. If you jog the robot, automatic mode becomes False (0) and that AND fails.",
       buildStarterTree: () => makeNode("AND", {}, []),
     },
   ];
@@ -651,14 +663,14 @@
         bb.deckOccupied = true;
         bb.physicalLpn = bb.partBinLpn || "LPN-401";
         if (bb.robotPos === "PICK-01") bb.pickedAtPick01 = true;
-        return { status: "SUCCESS", msg: "Raised lift deck at " + bb.robotPos + ": physically carrying " + bb.physicalLpn + " (photo-eye 1).", level: "ok" };
+        return { status: "SUCCESS", msg: "Raised lift deck at " + bb.robotPos + ": physically carrying " + bb.physicalLpn + " (photo-eye " + fmtBool(1) + ").", level: "ok" };
       }
 
       case "CHECK_DECK_SENSOR": {
         if (bb.deckOccupied) {
-          return { status: "SUCCESS", msg: "Photo-eye sensor confirmed deckOccupied = 1.", level: "ok" };
+          return { status: "SUCCESS", msg: "Photo-eye sensor confirmed deckOccupied = " + fmtBool(1) + ".", level: "ok" };
         }
-        return { status: "FAILURE", msg: "Failed: Photo-eye sensor reports deckOccupied = 0 (deck is empty).", level: "error" };
+        return { status: "FAILURE", msg: "Failed: Photo-eye sensor reports deckOccupied = " + fmtBool(0) + " (deck is empty).", level: "error" };
       }
 
       case "SCAN_LPN_RFID": {
@@ -719,7 +731,7 @@
           return { status: "FAILURE", msg: "Failed: Must be docked at CONV-PLC to read CONV_READY_TO_RCV (currently at " + bb.robotPos + ").", level: "error" };
         }
         bb.plcReady = true;
-        return { status: "SUCCESS", msg: "CONV-PLC confirmed CONV_READY_TO_RCV = true.", level: "ok" };
+        return { status: "SUCCESS", msg: "CONV-PLC confirmed CONV_READY_TO_RCV = " + fmtBool(1) + ".", level: "ok" };
       }
 
       case "SEND_TRANSFER_REQ": {
@@ -739,7 +751,7 @@
         }
         bb.plcAck = true;
         bb.safetyInterlockOk = true;
-        return { status: "SUCCESS", msg: "CONV-PLC returned TRANSFER_ACK + SAFETY_INTERLOCK_OK = true.", level: "ok" };
+        return { status: "SUCCESS", msg: "CONV-PLC returned TRANSFER_ACK + SAFETY_INTERLOCK_OK = " + fmtBool(1) + ".", level: "ok" };
       }
 
       case "RELEASE_LOAD_ON_ACK": {
@@ -792,40 +804,40 @@
       }
       case "HAS_LOAD": {
         const ok = bb.hasLoad === 1;
-        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Load on deck? " + (ok ? "1" : "0") + ".", level: ok ? "ok" : "error" };
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Load on deck? " + fmtBool(ok) + ".", level: ok ? "ok" : "error" };
       }
       case "ID_MATCH": {
         const ok = bb.robotLoadId && (bb.robotLoadId === bb.carrierId || bb.robotLoadId === bb.trackedLoadId);
-        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Load ID match? " + (ok ? "1" : "0") + ".", level: ok ? "ok" : "error" };
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Load ID match? " + fmtBool(ok) + ".", level: ok ? "ok" : "error" };
       }
       case "IN_AUTOMATIC": {
         const ok = bb.inAutomatic === 1;
-        return { status: ok ? "SUCCESS" : "FAILURE", msg: "In automatic mode? " + (ok ? "1" : "0") + ".", level: ok ? "ok" : "error" };
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "In automatic mode? " + fmtBool(ok) + ".", level: ok ? "ok" : "error" };
       }
       case "NOT_GROUP": {
         const ok = bb.groupTest !== 1 && bb.groupMaint !== 1;
-        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Not in TEST or MAINTENANCE? " + (ok ? "1" : "0") + ".", level: ok ? "ok" : "error" };
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Not in TEST or MAINTENANCE? " + fmtBool(ok) + ".", level: ok ? "ok" : "error" };
       }
       case "LOAD_ON_ROBOT": {
         const idOk = bb.robotLoadId && (bb.robotLoadId === bb.carrierId || bb.robotLoadId === bb.trackedLoadId);
         const ok = bb.hasLoad === 1 && idOk && bb.inAutomatic === 1 && bb.groupTest !== 1 && bb.groupMaint !== 1;
         return {
           status: ok ? "SUCCESS" : "FAILURE",
-          msg: "Load on Robot? HAS_LOAD=" + bb.hasLoad + " ID=" + (idOk ? "1" : "0") + " automatic=" + bb.inAutomatic + ".",
+          msg: "Load on Robot? HAS_LOAD=" + fmtBool(bb.hasLoad) + " ID_match=" + fmtBool(idOk) + " automatic=" + fmtBool(bb.inAutomatic) + ".",
           level: ok ? "ok" : "error",
         };
       }
       case "ROBOT_READY": {
         const ok = bb.positionInitialized === 1 && bb.inAutomatic === 1;
-        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Robot Ready? position initialized=" + bb.positionInitialized + " automatic=" + bb.inAutomatic + ".", level: ok ? "ok" : "error" };
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Robot Ready? position initialized=" + fmtBool(bb.positionInitialized) + " automatic=" + fmtBool(bb.inAutomatic) + ".", level: ok ? "ok" : "error" };
       }
       case "LOAD_AT_TOPHATT": {
         const ok = bb.fleetLocation === "TOPHATT";
-        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Load at Tophatt? " + (ok ? "1" : "0") + ".", level: ok ? "ok" : "warn" };
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Load at Tophatt? " + fmtBool(ok) + ".", level: ok ? "ok" : "warn" };
       }
       case "TOPHATT_VACANT": {
         const ok = bb.tophattVacant === 1;
-        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Tophatt Vacant? " + (ok ? "1" : "0") + ".", level: ok ? "ok" : "error" };
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "Tophatt Vacant? " + fmtBool(ok) + ".", level: ok ? "ok" : "error" };
       }
       case "UPDATE_PICK": {
         bb.hasLoad = 1;

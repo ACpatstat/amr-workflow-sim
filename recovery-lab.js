@@ -3,9 +3,14 @@
 
   // Sonic T3L2 AMR Fleet Simulator v11.2.5
 
+  function fmtBool(v) {
+    if (window.PyLabels && window.PyLabels.fmtBool) return window.PyLabels.fmtBool(v);
+    if (v == null || v === "") return "None";
+    return v === true || v === 1 || v === "1" ? "True (1)" : "False (0)";
+  }
   function pyBit(v) {
     if (window.PyLabels) return window.PyLabels.boolHtml(v);
-    return v === true || v === 1 || v === "1" ? "True (1)" : "False (0)";
+    return fmtBool(v);
   }
   // Lab: Manual Move Recovery. A mismatched load record is one possible bug.
   // Follows the signed-off workflow (10 steps, decisions D1–D5) and VDA 5050 2.1.0.
@@ -27,8 +32,8 @@
     LPN: "LPN means License Plate Number. It is the unique load ID printed or tagged on a cart or pallet, such as LPN-401.",
     VDA: "VDA 5050 is a standard message format that robots and fleet software use to talk to each other. Version 2.1.0 is the version this lab follows.",
     operatingMode: "operatingMode is the VDA 5050 field that says who is in control of the robot. Allowed values are AUTOMATIC, SEMIAUTOMATIC, MANUAL, SERVICE, and TEACHIN.",
-    paused: "paused is a VDA 5050 true/false field. When paused is true (shown here as 1), the robot stops moving and the order stays on the robot so it can be resumed later.",
-    startPause: "startPause is the VDA 5050 instant action that sets paused to true (1). stopPause sets paused to false (0) and lets the same order continue.",
+    paused: "paused is a VDA 5050 true/false field. When paused is True (1), the robot stops moving and the order stays on the robot so it can be resumed later.",
+    startPause: "startPause is the VDA 5050 instant action that sets paused to True (1). stopPause sets paused to False (0) and lets the same order continue.",
     cancelOrder: "cancelOrder is the VDA 5050 instant action that deletes the current order. Scheduled and running actions then report actionStatus FAILED.",
     actionStatus: "actionStatus is the VDA 5050 field that says how far an action has gone. Allowed values are WAITING, INITIALIZING, RUNNING, PAUSED, FINISHED, and FAILED.",
     MANUAL: "MANUAL means a person is driving or pushing the robot. VDA 5050 says that when a robot enters or leaves MANUAL, it immediately clears all orders.",
@@ -50,7 +55,7 @@
     CARRIER_ID: "CARRIER_ID is the cart or carrier identity, such as CART-401. LOAD_ID is the load identity, such as LPN-401. Robot.LOAD_ID is the identity the robot currently thinks it is carrying.",
     IN_AUTO: "IN_AUTOMATIC_OP_MODE is a robot property. True (1) means the robot is in automatic operation. False (0) means it is not, for example after a manual push or jog.",
     GROUP: "HAS_GROUP_ID TEST and HAS_GROUP_ID MAINTENANCE are flags. True (1) means the robot currently belongs to that group. The constraint uses not, so True on either flag makes that part of the AND become False (0).",
-    ANDOR: "AND means every input must be 1 for the result to be 1. OR means at least one input must be 1. NOT flips 1 to 0 and 0 to 1.",
+    ANDOR: "AND means every input must be True (1) for the result to be True (1). OR means at least one input must be True (1). NOT flips True (1) to False (0) and False (0) to True (1). In Python those checks are written and, or, and not.",
     Tophatt: "Tophatt is the drop station name used in this workflow. Lineside is the pickup spot. SUCCESS and FAIL are the two outputs of a decision node.",
   };
 
@@ -510,7 +515,7 @@
   const HINTS = {
     start: "Read the brief, then look at three things before you touch a control: is a mission active, is the payload sensor on or off, and do the fleet record and the WMS record name the same place for LPN-401?",
     d1: "Ask yourself: is this a planned move where you hope to keep the same job, a job that cannot continue, or a safety stop? What does startPause do to the paused field, and what does cancelOrder do to a RUNNING action?",
-    d2: "Compare the map pin with the floor spot. Then look at positionInitialized. What does a 0 there mean? Remember that localizationScore is shown only as information.",
+    d2: "Compare the map pin with the floor spot. Then look at positionInitialized. What does False (0) there mean? Remember that localizationScore is shown only as information.",
     d3: "The software records can be stale. Which two checks tell you where the cart really is: the payload sensor, the cart scan, or the old fleet row?",
     d4: "If the cart is close to its original spot and the job will continue, what would putting it back change? If someone moved it on purpose, which two systems must receive the new location?",
     d5: "Look at whether the order still exists. After cancelOrder, or after the robot entered MANUAL, is there still an order to resume? Never resume a cancelled mission from its old start point.",
@@ -948,7 +953,7 @@
       state.missionState = "PAUSED";
       if (state.pickStatus === "RUNNING") state.pickStatus = "PAUSED";
       if (state.dropStatus === "RUNNING") state.dropStatus = "PAUSED";
-      logFleet("startPause finished. paused=1. Order stays on the robot and is resumable. Load record was not rolled back.", state.fleetLoad);
+      logFleet("startPause finished. paused=" + fmtBool(1) + ". Order stays on the robot and is resumable. Load record was not rolled back.", state.fleetLoad);
       logWms("WMS received no cancel. " + LOAD_ID + " stays at " + locLabel(state.wmsLoad) + ".", state.wmsLoad);
       setFeedback(
         "startPause finished. paused is now 1. The order is still on the robot, so it can be resumed later. The load record did not jump. Next, inject the manual move and watch what happens when operatingMode changes."
@@ -1054,9 +1059,9 @@
     } else {
       msg += "operatingMode is now " + state.operatingMode + ". ";
       if (state.d1 === "pause") {
-        msg += "The mission is still paused. paused is " + state.paused + " and the order is still on the robot. ";
+        msg += "The mission is still paused. paused is " + fmtBool(state.paused) + " and the order is still on the robot. ";
       } else if (state.orderClearedByManual) {
-        msg += "Entering MANUAL cleared the order. paused is now " + state.paused + ". ";
+        msg += "Entering MANUAL cleared the order. paused is now " + fmtBool(state.paused) + ". ";
       }
     }
     if (state.caseId !== "G" && state.d1 === "cancel") {
@@ -1078,21 +1083,21 @@
     const reallyLost = state.positionInitialized === 0 || state.robotMap !== state.robotFloor;
     if (choice === "lost") {
       if (reallyLost) {
-        setFeedback("You flagged the robot lost. Map pin is " + state.robotMap + ", floor spot is " + state.robotFloor + ", positionInitialized=" + state.positionInitialized + ". Re-localize before the robot rejoins the fleet.");
+        setFeedback("You flagged the robot lost. Map pin is " + state.robotMap + ", floor spot is " + state.robotFloor + ", positionInitialized=" + fmtBool(state.positionInitialized) + ". Re-localize before the robot rejoins the fleet.");
         state.phase = "relocalize";
         state.step = 6;
       } else {
-        setFeedback("You flagged the robot lost, but the map pin and the floor spot currently match and positionInitialized=" + state.positionInitialized + ". You may still re-localize, or go on to the load check. What evidence would prove the robot is lost?");
+        setFeedback("You flagged the robot lost, but the map pin and the floor spot currently match and positionInitialized=" + fmtBool(state.positionInitialized) + ". You may still re-localize, or go on to the load check. What evidence would prove the robot is lost?");
         state.phase = "relocalize";
         state.step = 6;
       }
     } else {
       if (reallyLost) {
-        setFeedback("You marked the robot as not lost. Look again: map pin=" + state.robotMap + ", floor=" + state.robotFloor + ", positionInitialized=" + (window.PyLabels ? window.PyLabels.boolText(state.positionInitialized) : state.positionInitialized) + ". Release will stay blocked while positionInitialized is False (0). Do you want to change this decision?");
+        setFeedback("You marked the robot as not lost. Look again: map pin=" + state.robotMap + ", floor=" + state.robotFloor + ", positionInitialized=" + fmtBool(state.positionInitialized) + ". Release will stay blocked while positionInitialized is False (0). Do you want to change this decision?");
         state.phase = "d2_retry";
         state.step = 5;
       } else {
-        setFeedback("Map pin and floor spot match, and positionInitialized=1. localizationScore is " + state.localizationScore.toFixed(2) + " and is information only. Continue to the load check.");
+        setFeedback("Map pin and floor spot match, and positionInitialized=" + fmtBool(1) + ". localizationScore is " + state.localizationScore.toFixed(2) + " and is information only. Continue to the load check.");
         state.phase = "d3";
         state.step = 7;
         state.hintKey = "d3";
@@ -1107,7 +1112,7 @@
     state.robotFloor = "MARKER-A";
     logFleet("Operator drove the robot by hand to known marker MARKER-A.", state.fleetLoad);
     audit(state.role, "Drove robot to MARKER-A");
-    setFeedback("The robot is now at known marker MARKER-A. positionInitialized is still " + state.positionInitialized + ". Re-localize from this known spot.");
+    setFeedback("The robot is now at known marker MARKER-A. positionInitialized is still " + fmtBool(state.positionInitialized) + ". Re-localize from this known spot.");
     render();
   }
 
@@ -1135,7 +1140,7 @@
       state.positionInitialized = 1;
       state.robotMap = state.robotFloor;
       state.localizationScore = Math.max(state.localizationScore, 0.82);
-      logFleet("initPosition FINISHED. positionInitialized=1. Map pin now matches floor spot " + state.robotFloor + ". localizationScore=" + state.localizationScore.toFixed(2) + " (information only).", state.fleetLoad);
+      logFleet("initPosition FINISHED. positionInitialized=" + fmtBool(1) + ". Map pin now matches floor spot " + state.robotFloor + ". localizationScore=" + state.localizationScore.toFixed(2) + " (information only).", state.fleetLoad);
       audit(state.role, "Re-localized at " + state.robotFloor);
       setFeedback("initPosition FINISHED. positionInitialized is now 1. Release still depends on that 1, not on localizationScore. Next: find out where the load really is.");
       state.phase = "d3";
@@ -1344,9 +1349,9 @@
     state.blocked = 0;
     state.released = 1;
     leaveManualToAuto();
-    logFleet("Robot and load released. Records agree. positionInitialized=1.", state.fleetLoad);
+    logFleet("Robot and load released. Records agree. positionInitialized=" + fmtBool(1) + ".", state.fleetLoad);
     audit(state.role, "Released robot after reconciliation");
-    setFeedback("All three records agree and positionInitialized=1. The robot is released. Last decision: resume, or dispatch a fresh mission?");
+    setFeedback("All three records agree and positionInitialized=" + fmtBool(1) + ". The robot is released. Last decision: resume, or dispatch a fresh mission?");
     state.phase = "d5";
     state.step = 10;
     state.hintKey = "d5";
@@ -1365,11 +1370,11 @@
         state.missionState = "RUNNING";
         state.driving = 1;
         state.operatingMode = "AUTOMATIC";
-        logFleet("stopPause finished. paused=0. Same order resumed.", state.fleetLoad);
+        logFleet("stopPause finished. paused=" + fmtBool(0) + ". Same order resumed.", state.fleetLoad);
         setFeedback("stopPause set paused to 0. The same order continued. That path is only open when the order still exists and nothing about the load changed.");
         state.phase = "done";
       } else {
-        setFeedback("Resume did not start. Look at paused=" + state.paused + ", order present=" + state.orderPresent + ", positionInitialized=" + state.positionInitialized + ", and whether the robot is ready. If the order is gone, what kind of mission must you send instead?");
+        setFeedback("Resume did not start. Look at paused=" + fmtBool(state.paused) + ", order present=" + fmtBool(state.orderPresent) + ", positionInitialized=" + fmtBool(state.positionInitialized) + ", and whether the robot is ready. If the order is gone, what kind of mission must you send instead?");
       }
     } else if (choice === "redispatch") {
       if (state.released !== 1) {
@@ -1422,7 +1427,7 @@
   }
 
   function bit(v) {
-    return v ? "1" : "0";
+    return fmtBool(v);
   }
 
   function renderStatus() {
@@ -1441,7 +1446,7 @@
         '<div class="rl-stat"><span>payload sensor?</span><strong class="mono">' + pyBit(state.payload === "on" ? 1 : 0) + "</strong></div>" +
         '<div class="rl-stat"><span>cart scanned?</span><strong class="mono">' + pyBit(state.cartScan === CART_ID ? 1 : 0) + "</strong></div>" +
         '<div class="rl-stat"><span>robot floor / map</span><strong class="mono">' + esc(state.robotFloor) + " / " + esc(state.robotMap) + "</strong></div>" +
-        '<div class="rl-stat"><span>release blocked?</span><strong class="mono">' + state.blocked + "</strong></div>" +
+        '<div class="rl-stat"><span>release blocked?</span><strong class="mono">' + fmtBool(state.blocked) + "</strong></div>" +
       "</div>" +
       '<div class="rl-vda-legend" id="rl-vda-legend">' +
         "<strong>VDA JSON beside this reading</strong>" +
@@ -1461,7 +1466,7 @@
     return (
       '<div class="rl-recon" id="rl-recon-view">' +
         "<h4>Ledger reconciliation by load ID " + LOAD_ID + "</h4>" +
-        '<p class="small-muted">Release stays blocked until the fleet record, the WMS record, and the sensor or cart scan all name the same place. Agreement flag: ' + bit(agree) + ". Blocked flag: " + state.blocked + ".</p>" +
+        '<p class="small-muted">Release stays blocked until the fleet record, the WMS record, and the sensor or cart scan all name the same place. Agreement flag: ' + fmtBool(agree) + ". Blocked flag: " + fmtBool(state.blocked) + ".</p>" +
         '<div class="rl-recon-grid">' +
           '<div class="rl-recon-card"><span>Fleet manager</span><strong class="mono">' + esc(LOAD_ID) + "</strong><div>" + esc(locLabel(state.fleetLoad)) + "</div></div>" +
           '<div class="rl-recon-card"><span>WMS / asset ledger</span><strong class="mono">' + esc(LOAD_ID) + "</strong><div>" + esc(locLabel(state.wmsLoad)) + "</div></div>" +
@@ -1506,7 +1511,7 @@
         '<div class="rl-debug-head"><span>Time</span><span>Fleet log</span><span>WMS log</span></div>' +
         '<div class="rl-debug-list">' + (body || '<div class="empty-state">Start a scenario to fill the logs.</div>') + "</div>" +
         '<p class="small-muted">Mark the first row where they disagree. Tap that row in the logs.</p>' +
-        (state.debugFound ? '<p class="rl-feedback">Debug check recorded: done=1.</p>' : "") +
+        (state.debugFound ? '<p class="rl-feedback">Debug check recorded: done=' + fmtBool(1) + ".</p>" : "") +
       "</div>"
     );
   }
@@ -1695,7 +1700,7 @@
     } else {
       const loadResult = state.splitFix ? (c.loadCheck ? "SUCCESS" : "FAIL") : (c.mixed ? "SUCCESS" : "FAIL");
       const evalNote = c.snapshot
-        ? "Evaluated once as a snapshot. IN_AUTOMATIC_OP_MODE=" + c.auto
+        ? "Evaluated once as a snapshot. IN_AUTOMATIC_OP_MODE=" + fmtBool(c.auto)
         : "Wait-and-retry gate";
       nodes.push(nodeRec("Load on Robot?", 1, loadResult, evalNote));
       if (state.splitFix) {
@@ -1704,10 +1709,10 @@
         if (state.waitRetryFix) {
           if (c.robotReady) {
             readyResult = "SUCCESS";
-            readyNote = "Waited and retried until positionInitialized=1 and automatic mode";
+            readyNote = "Waited and retried until positionInitialized=" + fmtBool(1) + " and automatic mode";
           } else {
             readyResult = "WAITING";
-            readyNote = "Waiting and retrying. positionInitialized=" + state.positionInitialized;
+            readyNote = "Waiting and retrying. positionInitialized=" + fmtBool(state.positionInitialized);
           }
         } else {
           readyResult = c.auto && c.notTest && c.notMaint ? "SUCCESS" : "FAIL";
@@ -1897,16 +1902,16 @@
     }).join("");
     const listHtml =
       '<pre class="rl-pre mono">AND\n' +
-      "  Load on deck? " + (window.PyLabels ? window.PyLabels.boolText(c.hasLoad) : c.hasLoad) + "\n" +
+      "  Load on deck? " + fmtBool(c.hasLoad) + "\n" +
       "  AND\n" +
       "    OR\n" +
-      "      Robot load ID matches carrier? " + (window.PyLabels ? window.PyLabels.boolText(c.eqCarrier) : c.eqCarrier) + "\n" +
-      "      Robot load ID matches job load? " + (window.PyLabels ? window.PyLabels.boolText(c.eqLoad) : c.eqLoad) + "   (LOAD_ID binding: " + esc(state.idBinding) + ")\n" +
-      "    In automatic mode? " + (window.PyLabels ? window.PyLabels.boolText(c.auto) : c.auto) + "\n" +
+      "      Robot load ID matches carrier? " + fmtBool(c.eqCarrier) + "\n" +
+      "      Robot load ID matches job load? " + fmtBool(c.eqLoad) + "   (LOAD_ID binding: " + esc(state.idBinding) + ")\n" +
+      "    In automatic mode? " + fmtBool(c.auto) + "\n" +
       "  AND\n" +
-      "    Not in TEST group? " + (window.PyLabels ? window.PyLabels.boolText(c.notTest) : c.notTest) + "\n" +
-      "    Not in MAINTENANCE group? " + (window.PyLabels ? window.PyLabels.boolText(c.notMaint) : c.notMaint) + "\n" +
-      "Load on Robot? mixed result       → " + (window.PyLabels ? window.PyLabels.boolText(c.mixed) : c.mixed) + "\n" +
+      "    Not in TEST group? " + fmtBool(c.notTest) + "\n" +
+      "    Not in MAINTENANCE group? " + fmtBool(c.notMaint) + "\n" +
+      "Load on Robot? mixed result       → " + fmtBool(c.mixed) + "\n" +
       "Eval mode                         → " + (c.snapshot ? "snapshot (once)" : "wait-and-retry") +
       "</pre>";
     return (
@@ -1933,10 +1938,10 @@
             '<p class="mono small-muted">Robot.LOAD_ID=' + esc(state.robotLoadId || "(blank)") +
               " · CARRIER_ID=" + esc(jobCarrierId() || "(blank)") +
               " · job LOAD_ID=" + esc(jobLoadId() || "(blank)") +
-              " · HAS_LOAD=" + (window.PyLabels ? window.PyLabels.boolText(state.hasLoad) : state.hasLoad) +
-              " · IN_AUTOMATIC_OP_MODE=" + (window.PyLabels ? window.PyLabels.boolText(state.inAutomatic) : state.inAutomatic) +
-              " · MAINTENANCE=" + (window.PyLabels ? window.PyLabels.boolText(state.groupMaint) : state.groupMaint) +
-              " · positionInitialized=" + (window.PyLabels ? window.PyLabels.boolText(state.positionInitialized) : state.positionInitialized) +
+              " · HAS_LOAD=" + fmtBool(state.hasLoad) +
+              " · IN_AUTOMATIC_OP_MODE=" + fmtBool(state.inAutomatic) +
+              " · MAINTENANCE=" + fmtBool(state.groupMaint) +
+              " · positionInitialized=" + fmtBool(state.positionInitialized) +
               " · load state=" + esc(state.loadConfirmState) +
             "</p>" +
           "</div>" +
@@ -1975,7 +1980,7 @@
             '<button type="button" class="btn btn-warn btn-sm" data-rl="rec-lineside">Confirm load is physically back at lineside</button>' +
             '<button type="button" class="btn btn-primary btn-sm" data-rl="rec-supervisor">Supervisor clear hold</button>' +
           "</div>" +
-          '<p class="mono small-muted">recovery step=' + state.recoveryStep + " · cart confirmed=" + state.cartConfirmed + " · hold=" + state.plantHold + "</p>" +
+          '<p class="mono small-muted">recovery step ' + state.recoveryStep + " · cart confirmed=" + fmtBool(state.cartConfirmed) + " · hold=" + fmtBool(state.plantHold) + "</p>" +
         "</div>" +
       "</div>"
     );
@@ -2088,7 +2093,7 @@
         state.wmsLoad = "ON_ROBOT";
         setFeedback("Resumed from recorded step " + state.recordedStep + ".");
       } else {
-        setFeedback("Resume needs a confirmed cart scan and positionInitialized=1. Which of those is still 0?");
+        setFeedback("Resume needs a confirmed cart scan and positionInitialized=" + fmtBool(1) + ". Which of those is still False (0)?");
       }
       render();
       return true;
@@ -2101,7 +2106,7 @@
         state.wmsLoad = "ON_ROBOT";
         setFeedback("Skipped the recorded step. The load record still has to agree with the scan.");
       } else {
-        setFeedback("Skip still needs a confirmed scan and positionInitialized=1.");
+        setFeedback("Skip still needs a confirmed scan and positionInitialized=" + fmtBool(1) + ".");
       }
       render();
       return true;
@@ -2216,7 +2221,7 @@
       "</div>" +
       (state.hintOpen ? '<div class="rl-hint">Hint: ' + esc(hint) + "</div>" : "") +
       '<div class="rl-goals"><h4>Goal checklist</h4><ul>' +
-        goals.map((g) => "<li>" + esc(g.label) + " · done=" + bit(g.ok) + "</li>").join("") +
+        goals.map((g) => "<li>" + esc(g.label) + " · done=" + fmtBool(g.ok) + "</li>").join("") +
       "</ul></div>" +
       '<div class="rl-brief">' +
         "<h3>Case " + esc(spec.id) + " · " + esc(spec.title) + "</h3>" +
@@ -2257,7 +2262,7 @@
           "<li>Fleet software cancels or holds the mission.</li>" +
           "<li>If cancelled, the load record jumps back to its last confirmed spot, usually lineside.</li>" +
           "<li>Check whether the robot is lost.</li>" +
-          "<li>Re-localize at a known marker if needed. Release later depends on positionInitialized=1.</li>" +
+          "<li>Re-localize at a known marker if needed. Release later depends on positionInitialized=" + fmtBool(1) + ".</li>" +
           "<li>Find where the load really is: payload sensor, cart scan, visual check.</li>" +
           "<li>Put the cart back, or record a manual drop in both fleet and WMS.</li>" +
           "<li>Reconcile. Robot and load stay blocked until fleet, WMS, and sensor agree.</li>" +
@@ -2324,7 +2329,7 @@
       const c = state.plantEval || evalPlantConstraint();
       if (c.firstZero && id === c.firstZero) {
         state.foundFirstZero = 1;
-        setFeedback("You marked a 0. Check whether any earlier condition is also 0. The fix choices stay hidden until the cancel source is answered too.");
+        setFeedback("You marked a False (0). Check whether any earlier condition is also False (0). The fix choices stay hidden until the cancel source is answered too.");
       } else {
         state.foundFirstZero = 0;
         setFeedback("That condition is not the first False (0). Read the constraint from the top and tap the first condition whose value is False (0).");
@@ -2370,7 +2375,7 @@
       state.phase = "d3";
       state.step = 7;
       state.hintKey = "d3";
-      setFeedback("You skipped re-localize. If positionInitialized is still 0, release will stay blocked. Check the load next.");
+      setFeedback("You skipped re-localize. If positionInitialized is still False (0), release will stay blocked. Check the load next.");
       render();
       return;
     }

@@ -19,6 +19,13 @@
     return null;
   }
 
+  function fmtBool(v) {
+    if (isNone(v)) return "None";
+    const b = boolText(v);
+    if (b) return b;
+    return "None";
+  }
+
   function boolHtml(v) {
     if (isOn(v)) return 'True <span class="py-bit">(1)</span>';
     if (isOff(v)) return 'False <span class="py-bit">(0)</span>';
@@ -42,7 +49,7 @@
       .replace(/>/g, "&gt;");
   }
 
-  const api = { isOn: isOn, isOff: isOff, isNone: isNone, boolText: boolText, boolHtml: boolHtml, valueText: valueText, valueHtml: valueHtml };
+  const api = { isOn: isOn, isOff: isOff, isNone: isNone, boolText: boolText, boolHtml: boolHtml, valueText: valueText, valueHtml: valueHtml, fmtBool: fmtBool };
   if (typeof window !== "undefined") window.PyLabels = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

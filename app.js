@@ -714,7 +714,7 @@
       errors.push({
         errorType: "LOAD_STATE_DESYNC",
         errorLevel: "FATAL",
-        errorDescription: "Deck photo-eye 1 (" + robot.physicalLoad + ") while Fleet loadId is none.",
+        errorDescription: "Deck photo-eye True (1) (" + robot.physicalLoad + ") while Fleet loadId is None.",
       });
     }
     if (robot.pathBlocked) {
@@ -2333,7 +2333,7 @@
     el.chipPhysical.textContent = r.desync ? "GHOST LOAD" : r.physicalLoad ? "OCCUPIED" : "CLEAR";
     const physPart = r.physicalLoad ? findPartInfoForLpn(r.physicalLoad) : null;
     el.valPhysical.textContent = r.physicalLoad ? r.physicalLoad + " on lift deck" + (physPart ? " · " + physPart.partNumber + " " + physPart.partName + " " + physPart.binLabel + " (" + physPart.binQty + " pcs)" + (physPart.materialGroup ? " · " + partMaterialText(physPart) + " · " + PARTS.handlingFlagsLabel(physPart) : "") : "") : "No physical load";
-    el.metaPhysical.innerHTML = "Photo-eye: " + (window.PyLabels ? window.PyLabels.boolHtml(r.physicalLoad ? 1 : 0) : (r.physicalLoad ? "1" : "0")) + " · " + sensorTxt;
+    el.metaPhysical.innerHTML = "Photo-eye: " + (window.PyLabels ? window.PyLabels.boolHtml(r.physicalLoad ? 1 : 0) : (r.physicalLoad ? "True (1)" : "False (0)")) + " · " + sensorTxt;
 
     el.cardFleet.className = "sync-card" + (r.desync ? " state-error" : r.fleetLoadId ? " state-ok" : "");
     el.chipFleet.className = "sync-chip " + (r.desync ? "chip-error" : r.fleetLoadId ? "chip-ok" : "chip-neutral");
@@ -3399,7 +3399,7 @@
     const goals = runner.getGoals();
     el.wfPassBanner.hidden = !goals.passed;
     el.wfGoalList.innerHTML = goals.items
-      .map((g) => '<li class="wf-goal-item ' + (g.done ? "done" : "") + '"><span>' + (g.done ? "✅" : "⬜") + '</span><span>' + g.text + '</span><span class="mono">' + (window.PyLabels ? window.PyLabels.boolHtml(g.done ? 1 : 0) : (g.done ? "1" : "0")) + '</span></li>')
+      .map((g) => '<li class="wf-goal-item ' + (g.done ? "done" : "") + '"><span>' + (g.done ? "✅" : "⬜") + '</span><span>' + g.text + '</span><span class="mono">' + (window.PyLabels ? window.PyLabels.boolHtml(g.done ? 1 : 0) : (g.done ? "True (1)" : "False (0)")) + '</span></li>')
       .join("");
 
     if (el.btnWfJog) el.btnWfJog.hidden = sim.wfLab.labId !== "lab9";
@@ -3562,9 +3562,9 @@
     const bb = runner.getBlackboard();
     function fmtBb(v) {
       if (window.PyLabels) return window.PyLabels.valueHtml(v);
-      if (v === true || v === "true") return "1";
-      if (v === false || v === "false") return "0";
-      if (v == null || v === "" || v === "null") return "none";
+      if (v === true || v === "true" || v === 1 || v === "1") return "True (1)";
+      if (v === false || v === "false" || v === 0 || v === "0") return "False (0)";
+      if (v == null || v === "" || v === "null") return "None";
       return String(v);
     }
     if (!sim.wfLab.prevBb) sim.wfLab.prevBb = {};
@@ -4870,7 +4870,7 @@
       recoverySteps: [
         "Hold Asset LPN in 2PC PENDING_COMMIT (zero stateless loadId purge)",
         "Verify Sonic T3L2 deck presence & clear PLC safety interlock fault latch",
-        "Re-pulse CONV-PLC TRANSFER_REQ and verify 6/6 PLC LEDs (TRANSFER_ACK=1)",
+        "Re-pulse CONV-PLC TRANSFER_REQ and verify 6/6 PLC LEDs (TRANSFER_ACK=True (1))",
         "Commit Persistent Asset Ledger handoff & resume T3L2 mission cleanly",
       ],
     },
