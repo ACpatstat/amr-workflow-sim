@@ -1,101 +1,117 @@
 (() => {
   "use strict";
 
-  const NODE_W = 156;
-  const NODE_H = 64;
-  const H_GAP = 24;
-  const V_GAP = 54;
-  const PAD_X = 32;
-  const PAD_Y = 26;
+  const NODE_W = 248;
+  const NODE_H = 132;
+  const PAD = 48;
 
   function visibleKids(node, collapsed) {
     if (!node || (collapsed && collapsed[node.id])) return [];
     return Array.isArray(node.children) ? node.children : [];
   }
 
-  function measureSubtreeWidth(node, collapsed) {
-    if (!node) return NODE_W;
-    const kids = visibleKids(node, collapsed);
-    if (kids.length === 0) return NODE_W;
-    let total = 0;
-    for (let i = 0; i < kids.length; i++) {
-      total += measureSubtreeWidth(kids[i], collapsed);
-      if (i > 0) total += H_GAP;
-    }
-    return Math.max(NODE_W, total);
+  function portPoint(item, port) {
+    if (port === "in") return { x: item.x + 18, y: item.y };
+    if (port === "fail") return { x: item.x + item.w * 0.72, y: item.y + item.h };
+    return { x: item.x + item.w * 0.28, y: item.y + item.h };
   }
 
-  function computeLayout(root, collapsed) {
-    if (!root) return { width: 320, height: 160, nodes: [], edges: [] };
-    const totalW = measureSubtreeWidth(root, collapsed);
+  function edgePath(from, to, port) {
+    const a = portPoint(from, port || "success");
+    const b = portPoint(to, "in");
+    const dy = Math.max(36, Math.abs(b.y - a.y) * 0.45);
+    return "M " + a.x.toFixed(1) + " " + a.y.toFixed(1) +
+      " C " + a.x.toFixed(1) + " " + (a.y + dy).toFixed(1) +
+      ", " + b.x.toFixed(1) + " " + (b.y - dy).toFixed(1) +
+      ", " + b.x.toFixed(1) + " " + b.y.toFixed(1);
+  }
+
+  function boxesOverlap(a, b) {
+    return a.x < b.x + b.w + 18 && a.x + a.w + 18 > b.x && a.y < b.y + b.h + 18 && a.y + a.h + 18 > b.y;
+  }
+
+  function computeLayout(root, collapsed, saved) {
+    if (!root) return { width: 480, height: 280, nodes: [], edges: [] };
     const nodes = [];
     const edges = [];
-    let maxY = PAD_Y + NODE_H;
+    const byId = {};
 
-    function place(node, leftX, depth, isRoot) {
-      const subW = measureSubtreeWidth(node, collapsed);
-      const cx = leftX + subW / 2;
-      const cy = PAD_Y + depth * (NODE_H + V_GAP) + NODE_H / 2;
-      if (cy + NODE_H / 2 > maxY) maxY = cy + NODE_H / 2;
-
-      nodes.push({
+    function place(node, x, y, depth, isRoot) {
+      const item = {
         id: node.id,
         node: node,
-        x: Number(cx.toFixed(1)),
-        y: Number(cy.toFixed(1)),
+        x: x,
+        y: y,
         w: NODE_W,
         h: NODE_H,
         depth: depth,
         isRoot: isRoot,
-      });
-
+      };
+      nodes.push(item);
+      byId[node.id] = item;
       const kids = visibleKids(node, collapsed);
-      if (kids.length > 0) {
-        let kidsTotalW = 0;
-        const kidWidths = kids.map((k) => {
-          const w = measureSubtreeWidth(k, collapsed);
-          kidsTotalW += w;
-          return w;
-        });
-        kidsTotalW += H_GAP * (kids.length - 1);
-
-        let curX = cx - kidsTotalW / 2;
-        for (let i = 0; i < kids.length; i++) {
-          const child = kids[i];
-          const childW = kidWidths[i];
-          const childCx = curX + childW / 2;
-          const childCy = PAD_Y + (depth + 1) * (NODE_H + V_GAP) + NODE_H / 2;
-
-          const x1 = cx;
-          const y1 = cy + NODE_H / 2;
-          const x2 = childCx;
-          const y2 = childCy - NODE_H / 2;
-          const midY = (y1 + y2) / 2;
-          const d =
-            "M " + x1.toFixed(1) + " " + y1.toFixed(1) +
-            " C " + x1.toFixed(1) + " " + midY.toFixed(1) +
-            ", " + x2.toFixed(1) + " " + midY.toFixed(1) +
-            ", " + x2.toFixed(1) + " " + y2.toFixed(1);
-
-          edges.push({
-            fromId: node.id,
-            toId: child.id,
-            d: d,
-          });
-
-          place(child, curX, depth + 1, false);
-          curX += childW + H_GAP;
-        }
-      }
+      kids.forEach((child, i) => {
+        const cx = x + 120 + i * 72;
+        const cy = y + NODE_H + 78 + i * (NODE_H + 36);
+        edges.push({ fromId: node.id, toId: child.id, index: i });
+        place(child, cx, cy, depth + 1, false);
+      });
     }
 
-    place(root, PAD_X, 0, true);
+    place(root, PAD, PAD, 0, true);
+
+    const locked = saved || {};
+    nodes.forEach((item) => {
+      const pos = locked[item.id];
+      if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+        item.x = pos.x;
+        item.y = pos.y;
+        item.locked = true;
+      }
+    });
+
+    for (let pass = 0; pass < 48; pass++) {
+      let moved = false;
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const a = nodes[i];
+          const b = nodes[j];
+          if (!boxesOverlap(a, b)) continue;
+          const pushX = (a.x + a.w + 22) - b.x;
+          const pushY = (a.y + a.h + 22) - b.y;
+          if (!b.locked) {
+            if (pushX < pushY) b.x += Math.max(12, pushX);
+            else b.y += Math.max(12, pushY);
+            moved = true;
+          } else if (!a.locked) {
+            a.x = Math.max(PAD, a.x - 16);
+            a.y += 16;
+            moved = true;
+          }
+        }
+      }
+      if (!moved) break;
+    }
+
+    let maxX = 320;
+    let maxY = 220;
+    nodes.forEach((item) => {
+      maxX = Math.max(maxX, item.x + item.w + PAD);
+      maxY = Math.max(maxY, item.y + item.h + PAD);
+    });
+
+    edges.forEach((edge) => {
+      const from = byId[edge.fromId];
+      const to = byId[edge.toId];
+      edge.d = edgePath(from, to, "success");
+    });
 
     return {
-      width: Math.max(360, Math.round(totalW + PAD_X * 2)),
-      height: Math.max(180, Math.round(maxY + PAD_Y + 18)),
+      width: Math.round(maxX),
+      height: Math.round(maxY),
       nodes: nodes,
       edges: edges,
+      byId: byId,
     };
   }
 
@@ -110,28 +126,12 @@
     return { bar: "#10b981", bg: "#0e1e1c", text: "#a7f3d0" };
   }
 
-  function shortLabelFor(type) {
-    const map = {
-      CHECK_DECK_SENSOR: "CHECK_DECK",
-      BIND_LOAD_TO_LEDGER: "BIND_LEDGER",
-      SEND_TRANSFER_REQ: "TRANSFER_REQ",
-      WAIT_TRANSFER_ACK: "WAIT_ACK",
-      RELEASE_LOAD_ON_ACK: "RELEASE_ON_ACK",
-      CLEAR_LOAD_LOCAL: "CLEAR_LOCAL",
-      WAIT_PLC_READY: "PLC_READY",
-      CHARGE_IF_LOW: "CHARGE_LOW",
-      CHECK_PART_VAR: "CHECK_PART_VAR",
-      LOAD_AT_LINESIDE: "Lineside?",
-      LOAD_ON_ROBOT: "On Robot?",
-      IN_AUTOMATIC: "Automatic?",
-      NOT_GROUP: "No group?",
-      LOAD_AT_TOPHATT: "Tophatt?",
-      TOPHATT_VACANT: "Vacant?",
-      UPDATE_DELIVER: "Deliver",
-      ROBOT_READY: "Ready?",
-      TRACK_LOAD: "Track Load",
-    };
-    return map[type] || type;
+  function statusPill(st) {
+    if (st === "SUCCESS") return { text: "Complete", fill: "#065f46", stroke: "#34d399", color: "#d1fae5" };
+    if (st === "RUNNING") return { text: "Running", fill: "#164e63", stroke: "#22d3ee", color: "#cffafe" };
+    if (st === "FAILURE") return { text: "Failed", fill: "#1f2937", stroke: "#6b7280", color: "#e5e7eb" };
+    if (st === "CANCELLED") return { text: "Cancelled", fill: "#1f2937", stroke: "#6b7280", color: "#e5e7eb" };
+    return { text: "Idle", fill: "#1e293b", stroke: "#475569", color: "#cbd5e1" };
   }
 
   function escapeXml(str) {
@@ -152,48 +152,44 @@
     const activeNodeId = o.activeNodeId || null;
     const zoom = o.zoom || 1;
     const collapsed = o.collapsed || {};
+    const byId = layout.byId || {};
+    layout.nodes.forEach((item) => { byId[item.id] = item; });
 
     svgEl.setAttribute("viewBox", "0 0 " + layout.width + " " + layout.height);
     svgEl.style.width = Math.round(layout.width * zoom) + "px";
     svgEl.style.height = Math.round(layout.height * zoom) + "px";
+    svgEl.style.maxWidth = "none";
 
     const defs =
       '<defs>' +
-        '<pattern id="vc-dots" width="20" height="20" patternUnits="userSpaceOnUse">' +
-          '<circle cx="2" cy="2" r="1" fill="#1e2d45" />' +
+        '<pattern id="vc-dots" width="22" height="22" patternUnits="userSpaceOnUse">' +
+          '<circle cx="2" cy="2" r="1.15" fill="#24344c" />' +
         '</pattern>' +
-        '<marker id="arrow-idle" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
-          '<path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />' +
+        '<marker id="arrow-idle" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+          '<path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />' +
         '</marker>' +
-        '<marker id="arrow-run" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
-          '<path d="M 0 1 L 10 5 L 0 9 z" fill="#22d3ee" />' +
-        '</marker>' +
-        '<marker id="arrow-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
+        '<marker id="arrow-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
           '<path d="M 0 1 L 10 5 L 0 9 z" fill="#10b981" />' +
         '</marker>' +
-        '<marker id="arrow-fail" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
+        '<marker id="arrow-fail" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
           '<path d="M 0 1 L 10 5 L 0 9 z" fill="#f43f5e" />' +
         '</marker>' +
       '</defs>' +
-      '<rect width="' + layout.width + '" height="' + layout.height + '" fill="#080e17" rx="8" />' +
-      '<rect width="' + layout.width + '" height="' + layout.height + '" fill="url(#vc-dots)" rx="8" />';
+      '<rect class="vc-canvas-bg" width="' + layout.width + '" height="' + layout.height + '" fill="#0c1420" />' +
+      '<rect class="vc-canvas-bg" width="' + layout.width + '" height="' + layout.height + '" fill="url(#vc-dots)" />';
 
     const edgeHtml = layout.edges
       .map((e) => {
         const childSt = statuses[e.toId] || "IDLE";
-        const isActive = e.toId === activeNodeId || childSt === "RUNNING";
-        const stroke = isActive ? "#22d3ee" : childSt === "SUCCESS" ? "#10b981" : childSt === "FAILURE" ? "#f43f5e" : "#334a6e";
-        const marker = isActive ? "url(#arrow-run)" : childSt === "SUCCESS" ? "url(#arrow-ok)" : childSt === "FAILURE" ? "url(#arrow-fail)" : "url(#arrow-idle)";
-        const cls = isActive ? "vc-wire vc-wire-active" : "vc-wire";
+        const from = byId[e.fromId];
+        const to = byId[e.toId];
+        const port = childSt === "FAILURE" ? "fail" : "success";
+        const d = from && to ? edgePath(from, to, port) : e.d;
+        const taken = childSt === "SUCCESS" || childSt === "FAILURE" || childSt === "RUNNING" || e.toId === activeNodeId;
+        const stroke = childSt === "SUCCESS" ? "#10b981" : childSt === "FAILURE" ? "#f43f5e" : childSt === "RUNNING" ? "#22d3ee" : "#64748b";
+        const marker = childSt === "SUCCESS" ? "url(#arrow-ok)" : childSt === "FAILURE" ? "url(#arrow-fail)" : "url(#arrow-idle)";
         return (
-          '<g>' +
-            '<path class="' + cls + '" d="' + e.d + '" fill="none" stroke="' + stroke + '" stroke-width="' + (isActive ? "2.6" : "2") + '" marker-end="' + marker + '" />' +
-            (isActive
-              ? '<circle r="4.2" fill="#67e8f9">' +
-                  '<animateMotion dur="0.75s" repeatCount="indefinite" path="' + e.d + '" />' +
-                '</circle>'
-              : "") +
-          '</g>'
+          '<path class="vc-wire" data-from="' + e.fromId + '" data-to="' + e.toId + '" data-port="' + port + '" d="' + d + '" fill="none" stroke="' + stroke + '" stroke-width="' + (taken ? "2.6" : "2") + '" marker-end="' + marker + '" />'
         );
       })
       .join("");
@@ -201,57 +197,38 @@
     const nodeHtml = layout.nodes
       .map((item) => {
         const n = item.node;
-        const def = catalog[n.type] || { icon: "•", isControl: false };
+        const def = catalog[n.type] || { icon: "•", label: n.type, isControl: false };
         const acc = accentForNode(n, catalog);
         const st = statuses[n.id] || "IDLE";
+        const pill = statusPill(st);
         const isSelected = n.id === selectedNodeId;
         const isTargetParent = def.isControl && n.id === selectedParentId;
-
-        const left = item.x - item.w / 2;
-        const top = item.y - item.h / 2;
-        const borderCol =
-          st === "FAILURE" ? "#f43f5e" :
-          st === "SUCCESS" ? "#10b981" :
-          st === "RUNNING" ? "#22d3ee" :
-          isSelected ? "#22d3ee" :
-          isTargetParent ? "#a78bfa" : "#263856";
-
-        const stColor =
-          st === "FAILURE" ? "#fda4af" :
-          st === "SUCCESS" ? "#6ee7b7" :
-          st === "RUNNING" ? "#67e8f9" : "#94a3b8";
-
-        const paramTxt =
-          n.type === "MOVE_TO" ? (n.params && n.params.station ? n.params.station : "PICK-01") :
-          n.type === "RETRY" ? ((n.params && n.params.attempts ? n.params.attempts : 2) + "x") :
-          n.type === "CHECK_PART_VAR" ? (n.params && n.params.check ? n.params.check : "material == Plastics") :
-          (item.isRoot ? "ROOT" : "");
-
+        const title = def.label || n.type;
+        const borderCol = isSelected ? "#22d3ee" : isTargetParent ? "#a78bfa" : "#334155";
         return (
-          '<g class="vc-node" data-nid="' + n.id + '" data-isctrl="' + (def.isControl ? "1" : "0") + '" transform="translate(' + left.toFixed(1) + ',' + top.toFixed(1) + ')" style="cursor:pointer;">' +
+          '<g class="vc-node" data-nid="' + n.id + '" data-isctrl="' + (def.isControl ? "1" : "0") + '" transform="translate(' + item.x.toFixed(1) + ',' + item.y.toFixed(1) + ')">' +
+            '<circle class="vc-port vc-port-in" cx="18" cy="0" r="6" fill="#0f172a" stroke="#94a3b8" stroke-width="1.6" />' +
+            '<rect width="' + item.w + '" height="' + item.h + '" rx="12" fill="' + acc.bg + '" stroke="' + borderCol + '" stroke-width="' + (isSelected ? "2.4" : "1.5") + '" />' +
+            '<rect x="0" y="0" width="6" height="' + item.h + '" rx="3" fill="' + acc.bar + '" />' +
+            '<text x="18" y="32" fill="#f8fafc" font-size="16" font-weight="700">' + escapeXml((def.icon || "") + "  " + title) + '</text>' +
+            '<text x="18" y="54" fill="#94a3b8" font-size="12" font-weight="600">' + escapeXml(n.type) + (item.isRoot ? " · ROOT" : "") + '</text>' +
             (def.isControl
-              ? '<text class="vc-expand" x="' + (item.w - 18) + '" y="24" fill="#e6edf7" font-size="12" font-weight="700">' + (collapsed[n.id] ? "+" : "−") + "</text>"
+              ? '<text class="vc-expand" x="' + (item.w - 52) + '" y="78" fill="#e6edf7" font-size="16" font-weight="700">' + (collapsed[n.id] ? "+" : "−") + "</text>"
               : "") +
-            (isSelected
-              ? '<rect x="-4" y="-4" width="' + (item.w + 8) + '" height="' + (item.h + 8) + '" rx="12" fill="none" stroke="#22d3ee" stroke-width="2" stroke-dasharray="5 3" />'
-              : "") +
-            '<rect width="' + item.w + '" height="' + item.h + '" rx="9" fill="' + acc.bg + '" stroke="' + borderCol + '" stroke-width="' + (isSelected || st !== "IDLE" ? "2.2" : "1.4") + '" />' +
-            '<rect x="1" y="1" width="' + (item.w - 2) + '" height="5" rx="4" fill="' + acc.bar + '" />' +
-            // Breakpoint indicator dot
-            (n.breakpoint
-              ? '<circle cx="' + (item.w - 12) + '" cy="16" r="5" fill="#f43f5e" stroke="#fecdd3" stroke-width="1.2" />'
-              : "") +
-            // Icon + Short Label
-            '<text x="10" y="25" fill="#f8fafc" font-family="monospace" font-size="11" font-weight="700">' + escapeXml((def.icon || "") + " " + shortLabelFor(n.type)) + '</text>' +
-            // Param pill + Status text
-            (paramTxt
-              ? '<rect x="10" y="34" width="66" height="19" rx="4" fill="#0a1019" stroke="#2c4060" />' +
-                '<text x="43" y="47" text-anchor="middle" fill="' + acc.text + '" font-family="monospace" font-size="9.5" font-weight="700">' + escapeXml(paramTxt) + '</text>'
-              : "") +
-            '<text x="' + (item.w - 10) + '" y="47" text-anchor="end" fill="' + stColor + '" font-family="monospace" font-size="9.5" font-weight="700">' + st + '</text>' +
+            '<g class="vc-bug" data-bug="' + n.id + '">' +
+              '<circle cx="' + (item.w - 22) + '" cy="72" r="11" fill="' + (n.breakpoint ? "#7f1d1d" : "#0f172a") + '" stroke="#94a3b8" />' +
+              '<text x="' + (item.w - 22) + '" y="76" text-anchor="middle" fill="#e2e8f0" font-size="11">bug</text>' +
+            '</g>' +
+            '<g class="vc-pill">' +
+              '<rect x="' + (item.w - 92) + '" y="-12" width="84" height="22" rx="11" fill="' + pill.fill + '" stroke="' + pill.stroke + '" />' +
+              '<text x="' + (item.w - 50) + '" y="3" text-anchor="middle" fill="' + pill.color + '" font-size="11" font-weight="700">' + pill.text + '</text>' +
+            '</g>' +
+            '<circle class="vc-port vc-port-success" cx="' + (item.w * 0.28) + '" cy="' + item.h + '" r="6" fill="#052e1c" stroke="#10b981" stroke-width="1.6" />' +
+            '<text x="' + (item.w * 0.28) + '" y="' + (item.h - 12) + '" text-anchor="middle" fill="#6ee7b7" font-size="10" font-weight="700">SUCCESS</text>' +
+            '<circle class="vc-port vc-port-fail" cx="' + (item.w * 0.72) + '" cy="' + item.h + '" r="6" fill="#3f1219" stroke="#f43f5e" stroke-width="1.6" />' +
+            '<text x="' + (item.w * 0.72) + '" y="' + (item.h - 12) + '" text-anchor="middle" fill="#fda4af" font-size="10" font-weight="700">FAIL</text>' +
             (isTargetParent
-              ? '<rect x="' + (item.w / 2 - 44) + '" y="' + (item.h - 6) + '" width="88" height="15" rx="7" fill="#0e2a38" stroke="#22d3ee" stroke-width="1" />' +
-                '<text x="' + (item.w / 2) + '" y="' + (item.h + 4.5) + '" text-anchor="middle" fill="#a5f3fc" font-family="monospace" font-size="8" font-weight="700">+ Add child here</text>'
+              ? '<text x="' + (item.w / 2) + '" y="' + (item.h + 18) + '" text-anchor="middle" fill="#a5f3fc" font-size="11" font-weight="700">Add child here</text>'
               : "") +
           '</g>'
         );
@@ -363,6 +340,7 @@
     NODE_H: NODE_H,
     computeLayout: computeLayout,
     renderSvg: renderSvg,
+    edgePath: edgePath,
     buildTutorialHtml: buildTutorialHtml,
   };
 

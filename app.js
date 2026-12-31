@@ -103,6 +103,8 @@
       selectedNodeId: null,
       viewMode: "visual",
       zoom: 1,
+      fitPending: true,
+      userZoom: false,
       tutorialOpen: false,
       runner: null,
       runTimer: null,
@@ -1982,9 +1984,9 @@
           : s.sub;
 
         // Place box neatly offset from aisle centerline so robots stay visible
-        const boxDy = s.y <= 190 ? -64 : (s.y >= 350 ? 36 : -44);
-        const boxW = isCharge ? 76 : 106;
-        const boxH = isCharge ? 42 : 58;
+        const boxDy = s.y <= 190 ? -78 : (s.y >= 350 ? 46 : -56);
+        const boxW = isCharge ? 98 : 132;
+        const boxH = isCharge ? 54 : 72;
         const cls = "station station-node" + (editActive ? " editable" : "") + (selId === s.id ? " selected-edit" : "");
         const strokeAccent = s.type === "PICK" ? "#22d3ee" : s.type === "DROP" ? "#10b981" : s.type === "PLC" ? "#f59e0b" : s.type === "CHARGE" ? "#a78bfa" : "#64748b";
 
@@ -2116,8 +2118,8 @@
 
         return (
           '<g class="amr-svg" data-id="' + r.id + '" transform="translate(' + r.x.toFixed(1) + ',' + r.y.toFixed(1) + ')" style="cursor:pointer;">' +
-            (isSel ? '<circle r="33" fill="none" stroke="' + r.color + '" stroke-width="1.8" stroke-dasharray="4 3" filter="url(#glow-sel)" />' : "") +
-            '<g transform="rotate(' + r.angle.toFixed(1) + ')">' +
+            (isSel ? '<circle r="46" fill="none" stroke="' + r.color + '" stroke-width="2.2" stroke-dasharray="4 3" filter="url(#glow-sel)" />' : "") +
+            '<g transform="scale(1.85) rotate(' + r.angle.toFixed(1) + ')">' +
               // Dual Front & Rear LiDAR Safety Scan Arcs (scaled by T3L2 Config lidarRangeM)
               '<g transform="scale(' + (sim.hwConfig.lidarRangeM / 1.6).toFixed(2) + ')">' +
                 '<path d="M 19 0 L 42 -17 A 28 28 0 0 1 42 17 Z" fill="' + lidarFill + '" stroke="' + lidarStroke + '" stroke-width="0.9" />' +
@@ -2158,9 +2160,9 @@
               '<circle cx="17.5" cy="0" r="2.2" fill="' + lightbarCol + '" />' +
             '</g>' +
             // Status Badge & Serial Label
-            '<rect x="-39" y="-44" width="78" height="18" rx="4" fill="' + badgeFill + '" stroke="' + badgeStroke + '" stroke-width="1.2" />' +
-            '<text x="0" y="-32" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="8.2" font-weight="700">' + badgeText + '</text>' +
-            '<text x="0" y="32" text-anchor="middle" fill="' + r.color + '" font-family="monospace" font-size="9.2" font-weight="700">' + r.id + '</text>' +
+            '<rect x="-52" y="-62" width="104" height="24" rx="5" fill="' + badgeFill + '" stroke="' + badgeStroke + '" stroke-width="1.4" />' +
+            '<text x="0" y="-45" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="13" font-weight="700">' + badgeText + '</text>' +
+            '<text x="0" y="54" text-anchor="middle" fill="' + r.color + '" font-family="monospace" font-size="22" font-weight="700">' + r.id + '</text>' +
           '</g>'
         );
       })
@@ -3131,6 +3133,9 @@
     sim.wfLab.tree = tree;
     sim.wfLab.selectedParentId = tree.id;
     sim.wfLab.selectedNodeId = tree.id;
+    sim.wfLab.expandedId = tree.id;
+    sim.wfLab.fitPending = true;
+    sim.wfLab.userZoom = false;
     el.wfHintBox.hidden = true;
     el.wfHintBox.textContent = "💡 Hint: " + lab.hint;
     el.wfLabLevel.textContent = lab.level;
@@ -3252,11 +3257,169 @@
     const node = WF.findNode(sim.wfLab.tree, nid);
     if (!node) return;
     sim.wfLab.selectedNodeId = node.id;
-    sim.wfLab.expandedId = sim.wfLab.expandedId === node.id ? null : node.id;
+    sim.wfLab.expandedId = node.id;
     if (WF.NODE_CATALOG[node.type] && WF.NODE_CATALOG[node.type].isControl) {
       sim.wfLab.selectedParentId = node.id;
     }
     renderWfLab();
+  }
+
+  function treePosKey() {
+    return "amrsim.treepos." + (sim.wfLab.labId || "tree");
+  }
+
+  function readTreePos() {
+    try {
+      return JSON.parse(localStorage.getItem(treePosKey()) || "{}") || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function writeTreePos(map) {
+    localStorage.setItem(treePosKey(), JSON.stringify(map || {}));
+  }
+
+  function fitWebCanvas() {
+    if (!TC || !sim.wfLab.tree || !el.wfVisualWrap) return;
+    const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos());
+    const availW = Math.max(240, el.wfVisualWrap.clientWidth - 12);
+    const availH = Math.max(240, el.wfVisualWrap.clientHeight - 12);
+    const fit = Math.min(availW / Math.max(1, layout.width), availH / Math.max(1, layout.height));
+    if (fit >= 0.8) sim.wfLab.zoom = Math.min(1, Number(fit.toFixed(2)));
+    else sim.wfLab.zoom = 1;
+    sim.wfLab.fitPending = false;
+  }
+
+  function bindWebCanvas(layout) {
+    const svg = el.wfVisualSvg;
+    const wrap = el.wfVisualWrap;
+    if (!svg || !wrap) return;
+    const positions = readTreePos();
+
+    function nodeItem(id) {
+      return (layout.nodes || []).find((n) => n.id === id);
+    }
+
+    function redrawEdges() {
+      svg.querySelectorAll(".vc-wire").forEach((path) => {
+        const from = nodeItem(path.getAttribute("data-from"));
+        const to = nodeItem(path.getAttribute("data-to"));
+        if (!from || !to) return;
+        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success"));
+      });
+    }
+
+    svg.querySelectorAll(".vc-node").forEach((g) => {
+      g.addEventListener("pointerdown", (e) => {
+        if (e.button != null && e.button !== 0) return;
+        const nid = g.getAttribute("data-nid");
+        const item = nodeItem(nid);
+        if (!item) return;
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const origX = item.x;
+        const origY = item.y;
+        let moved = false;
+        e.preventDefault();
+        e.stopPropagation();
+        const onMove = (ev) => {
+          const dx = (ev.clientX - startX) / (sim.wfLab.zoom || 1);
+          const dy = (ev.clientY - startY) / (sim.wfLab.zoom || 1);
+          if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+          if (!moved) return;
+          item.x = Math.max(8, origX + dx);
+          item.y = Math.max(8, origY + dy);
+          g.setAttribute("transform", "translate(" + item.x.toFixed(1) + "," + item.y.toFixed(1) + ")");
+          redrawEdges();
+        };
+        const onUp = (ev) => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          if (moved) {
+            positions[nid] = { x: item.x, y: item.y };
+            writeTreePos(positions);
+            const target = document.elementFromPoint(ev.clientX, ev.clientY);
+            const dropNode = target && target.closest ? target.closest(".vc-node") : null;
+            if (dropNode && dropNode.getAttribute("data-nid") !== nid) {
+              dropOnNode(dropNode.getAttribute("data-nid"), { getData: (k) => (k === "text/wf-node" ? nid : "") });
+            }
+            return;
+          }
+          if (ev.target.classList && ev.target.classList.contains("vc-expand")) {
+            sim.wfLab.collapsed[nid] = !sim.wfLab.collapsed[nid];
+            renderWfLab();
+            return;
+          }
+          if (ev.target.closest && ev.target.closest(".vc-bug")) {
+            const node = WF.findNode(sim.wfLab.tree, nid);
+            if (node && !(WF.NODE_CATALOG[node.type] && WF.NODE_CATALOG[node.type].isControl)) {
+              node.breakpoint = !node.breakpoint;
+              renderWfLab();
+            }
+            return;
+          }
+          selectAndExpand(nid);
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
+      g.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        g.classList.add("drop-target");
+      });
+      g.addEventListener("dragleave", () => g.classList.remove("drop-target"));
+      g.addEventListener("drop", (e) => {
+        e.preventDefault();
+        g.classList.remove("drop-target");
+        dropOnNode(g.getAttribute("data-nid"), e.dataTransfer);
+      });
+    });
+
+    let pan = null;
+    wrap.onpointerdown = (e) => {
+      if (e.target.closest && e.target.closest(".vc-node")) return;
+      pan = { x: e.clientX, y: e.clientY, left: wrap.scrollLeft, top: wrap.scrollTop };
+      wrap.setPointerCapture(e.pointerId);
+    };
+    wrap.onpointermove = (e) => {
+      if (!pan) return;
+      wrap.scrollLeft = pan.left - (e.clientX - pan.x);
+      wrap.scrollTop = pan.top - (e.clientY - pan.y);
+    };
+    wrap.onpointerup = () => { pan = null; };
+
+    wrap.onwheel = (e) => {
+      e.preventDefault();
+      const next = sim.wfLab.zoom + (e.deltaY < 0 ? 0.08 : -0.08);
+      sim.wfLab.zoom = Math.max(0.8, Math.min(1.6, Number(next.toFixed(2))));
+      sim.wfLab.userZoom = true;
+      renderWfLab();
+    };
+
+    const pointers = new Map();
+    wrap.ontouchstart = null;
+    svg.addEventListener("pointerdown", (e) => {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    });
+    svg.addEventListener("pointermove", (e) => {
+      if (!pointers.has(e.pointerId) || pointers.size < 2) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const pts = [...pointers.values()];
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (!wrap._pinchDist) wrap._pinchDist = dist;
+      const ratio = dist / wrap._pinchDist;
+      if (Math.abs(ratio - 1) > 0.04) {
+        sim.wfLab.zoom = Math.max(0.8, Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2))));
+        sim.wfLab.userZoom = true;
+        wrap._pinchDist = dist;
+        renderWfLab();
+      }
+    });
+    svg.addEventListener("pointerup", (e) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) wrap._pinchDist = 0;
+    });
   }
 
   function dropOnNode(targetId, dataTransfer) {
@@ -3438,7 +3601,8 @@
       const selNode = WF.findNode(sim.wfLab.tree, sim.wfLab.selectedNodeId) || sim.wfLab.tree;
       sim.wfLab.selectedNodeId = selNode.id;
 
-      const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed);
+      if (sim.wfLab.fitPending && !sim.wfLab.userZoom) fitWebCanvas();
+      const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos());
       TC.renderSvg(el.wfVisualSvg, layout, {
         statuses: statuses,
         messages: messages,
@@ -3451,33 +3615,12 @@
       });
       el.vcZoomLabel.textContent = Math.round(sim.wfLab.zoom * 100) + "%";
 
-      // Bind tap-to-select on SVG node boxes
-      el.wfVisualSvg.querySelectorAll(".vc-node").forEach((g) => {
-        g.setAttribute("draggable", "true");
-        g.addEventListener("click", (e) => {
-          const nid = g.getAttribute("data-nid");
-          if (e.target.classList && e.target.classList.contains("vc-expand")) {
-            sim.wfLab.collapsed[nid] = !sim.wfLab.collapsed[nid];
-            renderWfLab();
-            return;
-          }
-          selectAndExpand(nid);
-        });
-        g.addEventListener("dragstart", (e) => {
-          e.dataTransfer.setData("text/wf-node", g.getAttribute("data-nid"));
-          e.dataTransfer.effectAllowed = "move";
-        });
-        g.addEventListener("dragover", (e) => {
-          e.preventDefault();
-          g.classList.add("drop-target");
-        });
-        g.addEventListener("dragleave", () => g.classList.remove("drop-target"));
-        g.addEventListener("drop", (e) => {
-          e.preventDefault();
-          g.classList.remove("drop-target");
-          dropOnNode(g.getAttribute("data-nid"), e.dataTransfer);
-        });
-      });
+      bindWebCanvas(layout);
+      if (!sim.wfLab.userZoom && sim.wfLab.zoom === 1 && layout.nodes[0] && el.wfVisualWrap) {
+        const root = layout.nodes[0];
+        el.wfVisualWrap.scrollLeft = Math.max(0, root.x - 24);
+        el.wfVisualWrap.scrollTop = Math.max(0, root.y - 24);
+      }
 
       // Failure callout banner under visual canvas
       const failedEntry = Object.keys(statuses).find((id) => statuses[id] === "FAILURE" && messages[id]);
@@ -3744,20 +3887,36 @@
 
   // v7: Visual Canvas Zoom & Fit View
   el.btnVcZoomOut.addEventListener("click", () => {
-    sim.wfLab.zoom = Math.max(0.55, Number((sim.wfLab.zoom - 0.15).toFixed(2)));
+    sim.wfLab.zoom = Math.max(0.8, Number((sim.wfLab.zoom - 0.1).toFixed(2)));
+    sim.wfLab.userZoom = true;
     renderWfLab();
   });
   el.btnVcZoomIn.addEventListener("click", () => {
-    sim.wfLab.zoom = Math.min(1.5, Number((sim.wfLab.zoom + 0.15).toFixed(2)));
+    sim.wfLab.zoom = Math.min(1.6, Number((sim.wfLab.zoom + 0.1).toFixed(2)));
+    sim.wfLab.userZoom = true;
     renderWfLab();
   });
   el.btnVcFit.addEventListener("click", () => {
     if (!TC || !sim.wfLab.tree || !el.wfVisualWrap) return;
-    const layout = TC.computeLayout(sim.wfLab.tree);
-    const availW = Math.max(260, el.wfVisualWrap.clientWidth - 16);
-    sim.wfLab.zoom = Math.max(0.55, Math.min(1.15, Number((availW / Math.max(1, layout.width)).toFixed(2))));
+    const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos());
+    const availW = Math.max(240, el.wfVisualWrap.clientWidth - 12);
+    const availH = Math.max(240, el.wfVisualWrap.clientHeight - 12);
+    const fit = Math.min(availW / Math.max(1, layout.width), availH / Math.max(1, layout.height));
+    sim.wfLab.zoom = Math.max(0.8, Math.min(1.15, Number(fit.toFixed(2))));
+    sim.wfLab.userZoom = true;
     renderWfLab();
+    el.wfVisualWrap.scrollLeft = 0;
+    el.wfVisualWrap.scrollTop = 0;
   });
+  const relayoutBtn = document.getElementById("btn-vc-relayout");
+  if (relayoutBtn) {
+    relayoutBtn.addEventListener("click", () => {
+      localStorage.removeItem(treePosKey());
+      sim.wfLab.fitPending = true;
+      sim.wfLab.userZoom = false;
+      renderWfLab();
+    });
+  }
 
   // v7: Selected Node Inspector Bar actions
   el.wfSelParam.addEventListener("change", () => {
@@ -5210,7 +5369,7 @@
     });
   });
 
-  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.5 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
+  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.6 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
   renderAll();
   requestAnimationFrame(tick);
 })();
