@@ -340,6 +340,11 @@
     wfTutorialBody: document.getElementById("wf-tutorial-body"),
     btnWfViewVisual: document.getElementById("btn-wf-view-visual"),
     btnWfViewList: document.getElementById("btn-wf-view-list"),
+    btnWfViewPython: document.getElementById("btn-wf-view-python"),
+    wfPythonView: document.getElementById("wf-python-view"),
+    wfPythonCode: document.getElementById("wf-python-code"),
+    btnWfCopyPython: document.getElementById("btn-wf-copy-python"),
+    btnWfDownloadPython: document.getElementById("btn-wf-download-python"),
     wfZoomControls: document.getElementById("wf-zoom-controls"),
     btnVcZoomOut: document.getElementById("btn-vc-zoom-out"),
     btnVcZoomIn: document.getElementById("btn-vc-zoom-in"),
@@ -2328,13 +2333,13 @@
     el.chipPhysical.textContent = r.desync ? "GHOST LOAD" : r.physicalLoad ? "OCCUPIED" : "CLEAR";
     const physPart = r.physicalLoad ? findPartInfoForLpn(r.physicalLoad) : null;
     el.valPhysical.textContent = r.physicalLoad ? r.physicalLoad + " on lift deck" + (physPart ? " · " + physPart.partNumber + " " + physPart.partName + " " + physPart.binLabel + " (" + physPart.binQty + " pcs)" + (physPart.materialGroup ? " · " + partMaterialText(physPart) + " · " + PARTS.handlingFlagsLabel(physPart) : "") : "") : "No physical load";
-    el.metaPhysical.textContent = "Photo-eye: " + (r.physicalLoad ? "1" : "0") + " · " + sensorTxt;
+    el.metaPhysical.innerHTML = "Photo-eye: " + (window.PyLabels ? window.PyLabels.boolHtml(r.physicalLoad ? 1 : 0) : (r.physicalLoad ? "1" : "0")) + " · " + sensorTxt;
 
     el.cardFleet.className = "sync-card" + (r.desync ? " state-error" : r.fleetLoadId ? " state-ok" : "");
     el.chipFleet.className = "sync-chip " + (r.desync ? "chip-error" : r.fleetLoadId ? "chip-ok" : "chip-neutral");
     el.chipFleet.textContent = r.desync ? "DESYNC / none" : r.fleetLoadId ? "TRACKED" : "IDLE";
     const fleetPart = r.fleetLoadId ? findPartInfoForLpn(r.fleetLoadId) : null;
-    el.valFleet.textContent = r.fleetLoadId ? "loadId: " + r.fleetLoadId + (fleetPart ? " · " + fleetPart.partNumber + " " + fleetPart.binLabel + (fleetPart.materialGroup ? " · " + fleetPart.materialGroup + " · " + fleetPart.binWeightKg + " kg" : "") : "") : "loadId: none";
+    el.valFleet.textContent = r.fleetLoadId ? "loadId: " + r.fleetLoadId + (fleetPart ? " · " + fleetPart.partNumber + " " + fleetPart.binLabel + (fleetPart.materialGroup ? " · " + fleetPart.materialGroup + " · " + fleetPart.binWeightKg + " kg" : "") : "") : "loadId: None";
     el.metaFleet.textContent = mode === "persistent"
       ? "Scope: Persistent Vehicle Asset Ledger"
       : "Scope: Mission-scoped (ephemeral)";
@@ -3391,7 +3396,7 @@
     const goals = runner.getGoals();
     el.wfPassBanner.hidden = !goals.passed;
     el.wfGoalList.innerHTML = goals.items
-      .map((g) => '<li class="wf-goal-item ' + (g.done ? "done" : "") + '"><span>' + (g.done ? "✅" : "⬜") + '</span><span>' + g.text + '</span></li>')
+      .map((g) => '<li class="wf-goal-item ' + (g.done ? "done" : "") + '"><span>' + (g.done ? "✅" : "⬜") + '</span><span>' + g.text + '</span><span class="mono">' + (window.PyLabels ? window.PyLabels.boolHtml(g.done ? 1 : 0) : (g.done ? "1" : "0")) + '</span></li>')
       .join("");
 
     if (el.btnWfJog) el.btnWfJog.hidden = sim.wfLab.labId !== "lab9";
@@ -3406,14 +3411,20 @@
 
     // 4. Visual Tree vs List View (100% synced to sim.wfLab.tree)
     const isVisual = sim.wfLab.viewMode === "visual";
+    const isPython = sim.wfLab.viewMode === "python";
     el.btnWfViewVisual.classList.toggle("active", isVisual);
-    el.btnWfViewList.classList.toggle("active", !isVisual);
+    el.btnWfViewList.classList.toggle("active", sim.wfLab.viewMode === "list");
+    if (el.btnWfViewPython) el.btnWfViewPython.classList.toggle("active", isPython);
     el.wfVisualWrap.hidden = !isVisual;
     const treeKids = sim.wfLab.tree && Array.isArray(sim.wfLab.tree.children) ? sim.wfLab.tree.children.length : 0;
     el.wfVisualWrap.classList.toggle("is-empty", treeKids === 0);
     el.wfZoomControls.hidden = !isVisual;
     el.wfSelectedBar.hidden = !isVisual;
-    el.wfTreeView.hidden = isVisual;
+    el.wfTreeView.hidden = sim.wfLab.viewMode !== "list";
+    if (el.wfPythonView) el.wfPythonView.hidden = !isPython;
+    if (isPython && el.wfPythonCode && window.AMRTreePython) {
+      el.wfPythonCode.textContent = window.AMRTreePython.render(sim.wfLab.tree, runner.getBlackboard());
+    }
 
     const statuses = runner.getNodeStatus();
     const messages = runner.getNodeMessages();
@@ -3547,6 +3558,7 @@
     // 5. Blackboard Inspector
     const bb = runner.getBlackboard();
     function fmtBb(v) {
+      if (window.PyLabels) return window.PyLabels.valueHtml(v);
       if (v === true || v === "true") return "1";
       if (v === false || v === "false") return "0";
       if (v == null || v === "" || v === "null") return "none";
@@ -3563,8 +3575,8 @@
     ];
     if (sim.wfLab.labId === "lab9") {
       bbCards.push(
-        { k: "hasLoad", v: fmtBb(bb.hasLoad), cls: bb.hasLoad === 1 ? "bb-ok" : "bb-err" },
-        { k: "inAutomatic", v: fmtBb(bb.inAutomatic), cls: bb.inAutomatic === 1 ? "bb-ok" : "bb-err" },
+        { k: "hasLoad", v: fmtBb(bb.hasLoad === 1), cls: bb.hasLoad === 1 ? "bb-ok" : "bb-err" },
+        { k: "inAutomatic", v: fmtBb(bb.inAutomatic === 1), cls: bb.inAutomatic === 1 ? "bb-ok" : "bb-err" },
         { k: "robotLoadId", v: fmtBb(bb.robotLoadId), cls: "" },
         { k: "fleetLocation", v: fmtBb(bb.fleetLocation), cls: "" }
       );
@@ -3684,6 +3696,36 @@
     sim.wfLab.viewMode = "list";
     renderWfLab();
   });
+  if (el.btnWfViewPython) {
+    el.btnWfViewPython.addEventListener("click", () => {
+      sim.wfLab.viewMode = "python";
+      renderWfLab();
+    });
+  }
+  function currentPythonCode() {
+    if (!window.AMRTreePython || !sim.wfLab.tree || !sim.wfLab.runner) return "";
+    return window.AMRTreePython.render(sim.wfLab.tree, sim.wfLab.runner.getBlackboard());
+  }
+  if (el.btnWfCopyPython) {
+    el.btnWfCopyPython.addEventListener("click", () => {
+      const code = currentPythonCode();
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code);
+      showToast("Copied Python");
+    });
+  }
+  if (el.btnWfDownloadPython) {
+    el.btnWfDownloadPython.addEventListener("click", () => {
+      const blob = new Blob([currentPythonCode()], { type: "text/x-python" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "workflow.py";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+  }
 
   // v7: Visual Canvas Zoom & Fit View
   el.btnVcZoomOut.addEventListener("click", () => {
@@ -5144,7 +5186,7 @@
   const overflow = document.getElementById("sim-overflow");
   if (overflow) overflow.open = false;
 
-  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.4 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
+  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.5 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
   renderAll();
   requestAnimationFrame(tick);
 })();

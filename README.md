@@ -1,3 +1,7 @@
+## What's New in v11.2.5
+- User-facing logic values show Python `True (1)` and `False (0)`. Missing values show `None`. Raw JSON exports still use true, false, and null.
+- The Workflow Lab has a Python tab that turns the nodes you placed into commented Python, with Copy and Download .py.
+
 ## What's New in v11.2.4
 - The page is tighter: one header row, one lab tab row, and collapsible panels so the tree and floor stay in view.
 - The palette sits left of the tree on a wide screen. The blackboard is a compact grid and stays closed until the first step.

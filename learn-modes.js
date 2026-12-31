@@ -59,6 +59,7 @@
       title: "4. Boolean logic, AND, and IF",
       beginner: [
         "Boolean logic uses only two values: 1 and 0. 1 means yes, on, or true. 0 means no, off, or false.",
+        "Python writes True/False with a capital letter, True equals 1 and False equals 0, and AND/OR/NOT are written and, or, not.",
         "AND means every input must be 1. If any input is 0, the AND result is 0.",
         "OR means at least one input must be 1. The OR result is 0 only when every input is 0.",
         "NOT flips the value. NOT 1 = 0. NOT 0 = 1.",
@@ -155,17 +156,18 @@
     return (
       '<div class="logic-play" id="logic-play">' +
         "<h4>Try AND and IF</h4>" +
-        '<p>Set each switch to on or off. On = 1. Off = 0. Then read the results.</p>' +
+        '<p>Set each switch to on or off. On = True (1). Off = False (0). Then read the results.</p>' +
+        '<p>Python writes True/False with a capital letter, True equals 1 and False equals 0, and AND/OR/NOT are written and, or, not.</p>' +
         '<div class="logic-switches">' +
-          '<button type="button" class="btn btn-sm" data-logic="load">Load on deck: ' + (a ? "on" : "off") + " (" + a + ")</button>" +
-          '<button type="button" class="btn btn-sm" data-logic="auto">Robot in automatic mode: ' + (b ? "on" : "off") + " (" + b + ")</button>" +
+          '<button type="button" class="btn btn-sm" data-logic="load">Load on deck: ' + (a ? "on" : "off") + " (" + (window.PyLabels ? window.PyLabels.boolText(a) : a) + ")</button>" +
+          '<button type="button" class="btn btn-sm" data-logic="auto">Robot in automatic mode: ' + (b ? "on" : "off") + " (" + (window.PyLabels ? window.PyLabels.boolText(b) : b) + ")</button>" +
         "</div>" +
         '<ol class="logic-results">' +
-          "<li>Load on deck = " + a + "</li>" +
-          "<li>Automatic mode = " + b + "</li>" +
-          "<li>Load AND automatic = " + both + ". AND is 1 only when both inputs are 1.</li>" +
-          "<li>Load OR automatic = " + either + ". OR is 1 when at least one input is 1.</li>" +
-          "<li>NOT load = " + flipped + ". NOT flips 1 to 0 and 0 to 1.</li>" +
+          "<li>Load on deck = " + (window.PyLabels ? window.PyLabels.boolHtml(a) : a) + "</li>" +
+          "<li>Automatic mode = " + (window.PyLabels ? window.PyLabels.boolHtml(b) : b) + "</li>" +
+          "<li>Load AND automatic = " + (window.PyLabels ? window.PyLabels.boolHtml(both) : both) + ". AND is True only when both inputs are True.</li>" +
+          "<li>Load OR automatic = " + (window.PyLabels ? window.PyLabels.boolHtml(either) : either) + ". OR is True when at least one input is True.</li>" +
+          "<li>NOT load = " + (window.PyLabels ? window.PyLabels.boolHtml(flipped) : flipped) + ". NOT flips True to False and False to True.</li>" +
           "<li>IF (load AND automatic) THEN yes path ELSE no path. " + ifText + "</li>" +
         "</ol>" +
         (mode === "beginner"

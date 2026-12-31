@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sonic T3L2 AMR Workflow Simulator v11.2.4</title>
+  <title>Sonic T3L2 AMR Workflow Simulator v11.2.5</title>
   <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
   <link rel="icon" href="data:," />
@@ -25,7 +25,7 @@
         <div>
           <div class="brand-row">
             <h1>Sonic T3L2 AMR Fleet Simulator</h1>
-            <span class="ver-badge">v11.2.4</span>
+            <span class="ver-badge">v11.2.5</span>
             <span class="model-badge">Sonic T3L2</span>
           </div>
         </div>
@@ -242,6 +242,7 @@
               <div class="wf-view-switch" role="group" aria-label="Tree View Mode">
                 <button id="btn-wf-view-visual" class="wf-view-btn active" type="button">Visual Tree</button>
                 <button id="btn-wf-view-list" class="wf-view-btn" type="button">List View</button>
+                <button id="btn-wf-view-python" class="wf-view-btn" type="button">Python</button>
               </div>
               <div class="wf-zoom-controls" id="wf-zoom-controls">
                 <button id="btn-vc-zoom-out" class="bt-act-btn" type="button" title="Zoom Out">&minus;</button>
@@ -277,6 +278,15 @@
 
             <!-- LIST VIEW (ALTERNATE) -->
             <div id="wf-tree-view" class="wf-tree-view" hidden></div>
+
+            <!-- PYTHON VIEW -->
+            <div id="wf-python-view" class="wf-python-view" hidden>
+              <div class="wf-python-actions">
+                <button id="btn-wf-copy-python" class="btn btn-secondary btn-sm" type="button">Copy</button>
+                <button id="btn-wf-download-python" class="btn btn-ghost btn-sm" type="button">Download .py</button>
+              </div>
+              <pre id="wf-python-code" class="wf-python-code mono" aria-label="Python view of the current workflow"></pre>
+            </div>
 
           </div>
 
@@ -784,7 +794,7 @@
                 <span class="sync-chip chip-neutral" id="chip-physical">CLEAR</span>
               </div>
               <div class="sync-value mono" id="val-physical">No physical load</div>
-              <div class="sync-meta" id="meta-physical">Photo-eye: 0 · Sensor: Photo-Eye Only</div>
+              <div class="sync-meta" id="meta-physical">Photo-eye: False (0) · Sensor: Photo-Eye Only</div>
             </div>
 
             <div class="sync-card" id="card-fleet">
@@ -792,7 +802,7 @@
                 <span>2. FLEET MANAGER STATE</span>
                 <span class="sync-chip chip-neutral" id="chip-fleet">IDLE</span>
               </div>
-              <div class="sync-value mono" id="val-fleet">loadId: none</div>
+              <div class="sync-value mono" id="val-fleet">loadId: None</div>
               <div class="sync-meta" id="meta-fleet">Scope: Mission-scoped (ephemeral)</div>
             </div>
 
@@ -1236,7 +1246,7 @@
   <aside id="notes-drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
     <div class="drawer-header">
       <div>
-        <span class="tag">ARCHITECTURE BRIEF · v11.2.4 · SONIC T3L2</span>
+        <span class="tag">ARCHITECTURE BRIEF · v11.2.5 · SONIC T3L2</span>
         <h2 id="drawer-title">Factory faults a workflow can hit</h2>
       </div>
       <button id="btn-close-notes" class="btn btn-ghost" type="button" aria-label="Close Engineering Notes">&times;</button>
@@ -1403,7 +1413,9 @@
   <script src="heatmap.js"></script>
   <script src="benchmark.js"></script>
   <script src="andon.js"></script>
+  <script src="py-labels.js"></script>
   <script src="workflows.js"></script>
+  <script src="tree-python.js"></script>
   <script src="tree-canvas.js"></script>
   <script src="parts.js"></script>
   <script src="ai-dispatcher.js"></script>

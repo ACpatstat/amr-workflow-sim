@@ -1,7 +1,12 @@
 (() => {
   "use strict";
 
-  // Sonic T3L2 AMR Fleet Simulator v11.2.4
+  // Sonic T3L2 AMR Fleet Simulator v11.2.5
+
+  function pyBit(v) {
+    if (window.PyLabels) return window.PyLabels.boolHtml(v);
+    return v === true || v === 1 || v === "1" ? "True (1)" : "False (0)";
+  }
   // Lab: Manual Move Recovery. A mismatched load record is one possible bug.
   // Follows the signed-off workflow (10 steps, decisions D1–D5) and VDA 5050 2.1.0.
 
@@ -41,10 +46,10 @@
     reconcile: "Reconcile means compare records until they say the same thing. In this lab the fleet record, the WMS record, and the sensor or cart scan must all agree on the load ID and its location.",
     relocalize: "Re-localize means tell the robot where it is again, usually at a known marker or painted spot on the floor.",
     correlation: "A correlation ID is a shared tag that lets you line up a fleet log line with a WMS log line for the same load and the same moment.",
-    HAS_LOAD: "HAS_LOAD is a 1/0 robot property. 1 means the payload sensor says a load is on the deck. 0 means the deck is empty.",
+    HAS_LOAD: "HAS_LOAD is a robot property. True (1) means the payload sensor says a load is on the deck. False (0) means the deck is empty.",
     CARRIER_ID: "CARRIER_ID is the cart or carrier identity, such as CART-401. LOAD_ID is the load identity, such as LPN-401. Robot.LOAD_ID is the identity the robot currently thinks it is carrying.",
-    IN_AUTO: "IN_AUTOMATIC_OP_MODE is a 1/0 robot property. 1 means the robot is in automatic operation. 0 means it is not, for example after a manual push or jog.",
-    GROUP: "HAS_GROUP_ID TEST and HAS_GROUP_ID MAINTENANCE are 1/0 flags. 1 means the robot currently belongs to that group. The constraint uses NOT, so a 1 on either flag makes that part of the AND become 0.",
+    IN_AUTO: "IN_AUTOMATIC_OP_MODE is a robot property. True (1) means the robot is in automatic operation. False (0) means it is not, for example after a manual push or jog.",
+    GROUP: "HAS_GROUP_ID TEST and HAS_GROUP_ID MAINTENANCE are flags. True (1) means the robot currently belongs to that group. The constraint uses not, so True on either flag makes that part of the AND become False (0).",
     ANDOR: "AND means every input must be 1 for the result to be 1. OR means at least one input must be 1. NOT flips 1 to 0 and 0 to 1.",
     Tophatt: "Tophatt is the drop station name used in this workflow. Lineside is the pickup spot. SUCCESS and FAIL are the two outputs of a decision node.",
   };
@@ -1427,21 +1432,21 @@
       : "(omitted — load state unknown)";
     return (
       '<div class="rl-status-grid">' +
-        '<div class="rl-stat"><span>automatic mode?</span><strong class="mono">' + (state.operatingMode === "AUTOMATIC" ? "1" : "0") + "</strong></div>" +
-        '<div class="rl-stat"><span>paused?</span><strong class="mono">' + state.paused + "</strong></div>" +
-        '<div class="rl-stat"><span>eStop pressed?</span><strong class="mono">' + (state.eStop === "NONE" ? "0" : "1") + "</strong></div>" +
-        '<div class="rl-stat"><span>order present?</span><strong class="mono">' + state.orderPresent + "</strong></div>" +
-        '<div class="rl-stat"><span>position initialized?</span><strong class="mono">' + state.positionInitialized + "</strong></div>" +
+        '<div class="rl-stat"><span>automatic mode?</span><strong class="mono">' + pyBit(state.operatingMode === "AUTOMATIC" ? 1 : 0) + "</strong></div>" +
+        '<div class="rl-stat"><span>paused?</span><strong class="mono">' + pyBit(state.paused) + "</strong></div>" +
+        '<div class="rl-stat"><span>eStop pressed?</span><strong class="mono">' + pyBit(state.eStop === "NONE" ? 0 : 1) + "</strong></div>" +
+        '<div class="rl-stat"><span>order present?</span><strong class="mono">' + pyBit(state.orderPresent) + "</strong></div>" +
+        '<div class="rl-stat"><span>position initialized?</span><strong class="mono">' + pyBit(state.positionInitialized) + "</strong></div>" +
         '<div class="rl-stat"><span>localizationScore (info only)</span><strong class="mono">' + Number(state.localizationScore).toFixed(2) + "</strong></div>" +
-        '<div class="rl-stat"><span>payload sensor?</span><strong class="mono">' + (state.payload === "on" ? "1" : "0") + "</strong></div>" +
-        '<div class="rl-stat"><span>cart scanned?</span><strong class="mono">' + (state.cartScan === CART_ID ? "1" : "0") + "</strong></div>" +
+        '<div class="rl-stat"><span>payload sensor?</span><strong class="mono">' + pyBit(state.payload === "on" ? 1 : 0) + "</strong></div>" +
+        '<div class="rl-stat"><span>cart scanned?</span><strong class="mono">' + pyBit(state.cartScan === CART_ID ? 1 : 0) + "</strong></div>" +
         '<div class="rl-stat"><span>robot floor / map</span><strong class="mono">' + esc(state.robotFloor) + " / " + esc(state.robotMap) + "</strong></div>" +
         '<div class="rl-stat"><span>release blocked?</span><strong class="mono">' + state.blocked + "</strong></div>" +
       "</div>" +
       '<div class="rl-vda-legend" id="rl-vda-legend">' +
         "<strong>VDA JSON beside this reading</strong>" +
-        "<p>paused? " + (vda.paused ? "1" : "0") + " · driving? " + (vda.driving ? "1" : "0") + " · position initialized? " + (vda.agvPosition.positionInitialized ? "1" : "0") + "</p>" +
-        "<p>Legend: true = 1, false = 0. The JSON snapshot may still print true or false. Read those as 1 or 0.</p>" +
+        "<p>paused? " + pyBit(vda.paused ? 1 : 0) + " · driving? " + pyBit(vda.driving ? 1 : 0) + " · position initialized? " + pyBit(vda.agvPosition.positionInitialized ? 1 : 0) + "</p>" +
+        "<p>Legend: True (1), False (0). The JSON snapshot still prints true, false, or null.</p>" +
       "</div>" +
       '<details class="rl-vda"><summary>VDA 5050 2.1.0 state snapshot for ' + ROBOT_ID + "</summary>" +
         '<p class="small-muted">loads[]: ' + esc(loadsText) + "</p>" +
@@ -1888,20 +1893,20 @@
     const leafHtml = c.leaves.map((lf) => {
       const first = state.foundFirstZero && c.firstZero === lf.id ? " rl-first-zero" : "";
       const found = state.foundFirstZero && c.firstZero === lf.id ? '<em>you marked this 0</em>' : "";
-      return '<button type="button" class="rl-leaf' + first + '" data-rl-leaf="' + esc(lf.id) + '"><span>' + esc(lf.label) + '</span><strong class="mono">' + lf.value + "</strong>" + found + "</button>";
+      return '<button type="button" class="rl-leaf' + first + '" data-rl-leaf="' + esc(lf.id) + '"><span>' + esc(lf.label) + '</span><strong class="mono">' + pyBit(lf.value) + "</strong>" + found + "</button>";
     }).join("");
     const listHtml =
       '<pre class="rl-pre mono">AND\n' +
-      "  Load on deck? " + c.hasLoad + "\n" +
+      "  Load on deck? " + (window.PyLabels ? window.PyLabels.boolText(c.hasLoad) : c.hasLoad) + "\n" +
       "  AND\n" +
       "    OR\n" +
-      "      Robot load ID matches carrier? " + c.eqCarrier + "\n" +
-      "      Robot load ID matches job load? " + c.eqLoad + "   (LOAD_ID binding: " + esc(state.idBinding) + ")\n" +
-      "    In automatic mode? " + c.auto + "\n" +
+      "      Robot load ID matches carrier? " + (window.PyLabels ? window.PyLabels.boolText(c.eqCarrier) : c.eqCarrier) + "\n" +
+      "      Robot load ID matches job load? " + (window.PyLabels ? window.PyLabels.boolText(c.eqLoad) : c.eqLoad) + "   (LOAD_ID binding: " + esc(state.idBinding) + ")\n" +
+      "    In automatic mode? " + (window.PyLabels ? window.PyLabels.boolText(c.auto) : c.auto) + "\n" +
       "  AND\n" +
-      "    Not in TEST group? " + c.notTest + "\n" +
-      "    Not in MAINTENANCE group? " + c.notMaint + "\n" +
-      "Load on Robot? mixed result       → " + c.mixed + "\n" +
+      "    Not in TEST group? " + (window.PyLabels ? window.PyLabels.boolText(c.notTest) : c.notTest) + "\n" +
+      "    Not in MAINTENANCE group? " + (window.PyLabels ? window.PyLabels.boolText(c.notMaint) : c.notMaint) + "\n" +
+      "Load on Robot? mixed result       → " + (window.PyLabels ? window.PyLabels.boolText(c.mixed) : c.mixed) + "\n" +
       "Eval mode                         → " + (c.snapshot ? "snapshot (once)" : "wait-and-retry") +
       "</pre>";
     return (
@@ -1928,10 +1933,10 @@
             '<p class="mono small-muted">Robot.LOAD_ID=' + esc(state.robotLoadId || "(blank)") +
               " · CARRIER_ID=" + esc(jobCarrierId() || "(blank)") +
               " · job LOAD_ID=" + esc(jobLoadId() || "(blank)") +
-              " · HAS_LOAD=" + state.hasLoad +
-              " · IN_AUTOMATIC_OP_MODE=" + state.inAutomatic +
-              " · MAINTENANCE=" + state.groupMaint +
-              " · positionInitialized=" + state.positionInitialized +
+              " · HAS_LOAD=" + (window.PyLabels ? window.PyLabels.boolText(state.hasLoad) : state.hasLoad) +
+              " · IN_AUTOMATIC_OP_MODE=" + (window.PyLabels ? window.PyLabels.boolText(state.inAutomatic) : state.inAutomatic) +
+              " · MAINTENANCE=" + (window.PyLabels ? window.PyLabels.boolText(state.groupMaint) : state.groupMaint) +
+              " · positionInitialized=" + (window.PyLabels ? window.PyLabels.boolText(state.positionInitialized) : state.positionInitialized) +
               " · load state=" + esc(state.loadConfirmState) +
             "</p>" +
           "</div>" +
@@ -2190,7 +2195,7 @@
     const hint = HINTS[state.hintKey] || HINTS.start;
     root.innerHTML =
       '<div class="rl-head">' +
-        '<div><span class="tag tag-cyan">v11.2.4 · RECOVERY LAB</span> <strong>Manual Move Recovery</strong></div>' +
+        '<div><span class="tag tag-cyan">v11.2.5 · RECOVERY LAB</span> <strong>Manual Move Recovery</strong></div>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-rl="close">Hide ×</button>' +
       "</div>" +
       '<p class="rl-lead">An ' + "AMR" + " is a robot that moves carts by itself. " + esc(GLOSSARY.AMR) + " This lab is one recovery exercise after a manual move. A mismatched load record is one possible bug. Terms are explained the first time they appear. Logic uses 1/0 or on/off.</p>" +
