@@ -111,6 +111,7 @@
       })(),
       zoom: 1,
       fitPending: true,
+      fitMode: "auto",
       userZoom: false,
       tutorialOpen: false,
       runner: null,
@@ -3171,7 +3172,14 @@
     sim.wfLab.selectedNodeId = tree.id;
     sim.wfLab.expandedId = tree.id;
     sim.wfLab.fitPending = true;
+    sim.wfLab.fitMode = "auto";
     sim.wfLab.userZoom = false;
+    try {
+      if (localStorage.getItem("amrsim.levelStarted") === "1" && window.AMRPanels && localStorage.getItem("amrsim.panel.wf-brief") == null) {
+        window.AMRPanels.setOpen("wf-brief", false, true);
+      }
+      localStorage.setItem("amrsim.levelStarted", "1");
+    } catch (_) {}
     el.wfHintBox.hidden = true;
     el.wfHintBox.textContent = "💡 Hint: " + lab.hint;
     el.wfLabLevel.textContent = lab.level;
@@ -3323,32 +3331,133 @@
     return TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "workflow", { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG });
   }
 
+  let wrapScrollBound = false;
+
   function zoomFloor() {
-    return window.innerWidth <= 900 ? 0.45 : 0.55;
+    return 0.2;
+  }
+
+  function canvasAvail() {
+    return {
+      w: Math.max(160, el.wfVisualWrap.clientWidth - 16),
+      h: Math.max(160, el.wfVisualWrap.clientHeight - 16),
+    };
+  }
+
+  function fitAllZoom(layout) {
+    if (!layout || !el.wfVisualWrap) return;
+    const avail = canvasAvail();
+    const fit = TC && TC.fitZoom ? TC.fitZoom(layout, avail.w, avail.h) : Math.min(avail.w / Math.max(1, layout.width), avail.h / Math.max(1, layout.height), 1);
+    sim.wfLab.zoom = Number(Math.min(1, fit).toFixed(2));
+    sim.wfLab.userZoom = false;
+    sim.wfLab.fitPending = false;
+    sim.wfLab.fitMode = "all";
   }
 
   function fitReadableZoom(layout) {
     if (!layout || !el.wfVisualWrap) return;
-    const availW = Math.max(160, el.wfVisualWrap.clientWidth - 16);
-    const availH = Math.max(160, el.wfVisualWrap.clientHeight - 16);
-    const fit = TC && TC.fitZoom ? TC.fitZoom(layout, availW, availH) : Math.min(availW / Math.max(1, layout.width), availH / Math.max(1, layout.height), 1);
-    sim.wfLab.zoom = Number(Math.min(1, fit).toFixed(2));
+    const avail = canvasAvail();
+    const phone = window.innerWidth <= 900;
+    const policy = TC && TC.autoFitPolicy
+      ? TC.autoFitPolicy(layout, avail.w, avail.h, phone)
+      : { zoom: Math.min(1, avail.w / Math.max(1, layout.width), avail.h / Math.max(1, layout.height)), fitAll: true, scrollLeft: 0, scrollTop: 0 };
+    sim.wfLab.zoom = Number(Math.min(1, policy.zoom).toFixed(2));
     sim.wfLab.userZoom = false;
     sim.wfLab.fitPending = false;
+    sim.wfLab.fitMode = policy.fitAll ? "all" : "auto";
+    sim.wfLab.pendingScroll = { left: policy.scrollLeft || 0, top: policy.scrollTop || 0 };
   }
 
   function panTreeIntoView(layout) {
     if (!layout || !el.wfVisualWrap) return;
     const zoom = sim.wfLab.zoom || 1;
-    if (layout.width * zoom <= el.wfVisualWrap.clientWidth + 1 && layout.height * zoom <= el.wfVisualWrap.clientHeight + 1) {
+    if (sim.wfLab.pendingScroll) {
+      el.wfVisualWrap.scrollLeft = sim.wfLab.pendingScroll.left;
+      el.wfVisualWrap.scrollTop = sim.wfLab.pendingScroll.top;
+      sim.wfLab.pendingScroll = null;
+    } else if (layout.width * zoom <= el.wfVisualWrap.clientWidth + 1 && layout.height * zoom <= el.wfVisualWrap.clientHeight + 1) {
       el.wfVisualWrap.scrollLeft = 0;
       el.wfVisualWrap.scrollTop = 0;
-      return;
+    } else if (layout.nodes[0]) {
+      const root = layout.nodes[0];
+      el.wfVisualWrap.scrollLeft = Math.max(0, root.x * zoom - 16);
+      el.wfVisualWrap.scrollTop = Math.max(0, root.y * zoom - 16);
     }
-    if (!layout.nodes[0]) return;
-    const root = layout.nodes[0];
-    el.wfVisualWrap.scrollLeft = Math.max(0, root.x * zoom - 24);
-    el.wfVisualWrap.scrollTop = Math.max(0, root.y * zoom - 24);
+    updateCanvasChrome(layout);
+  }
+
+  function updateCanvasChrome(layout) {
+    const wrap = el.wfVisualWrap;
+    const stage = document.getElementById("wf-visual-stage");
+    if (!wrap || !stage || !layout) return;
+    const overflowX = wrap.scrollWidth - wrap.clientWidth > 2;
+    const overflowY = wrap.scrollHeight - wrap.clientHeight > 2;
+    const left = stage.querySelector(".wf-edge-fade-left");
+    const right = stage.querySelector(".wf-edge-fade-right");
+    const top = stage.querySelector(".wf-edge-fade-top");
+    const bottom = stage.querySelector(".wf-edge-fade-bottom");
+    if (left) left.hidden = !(overflowX && wrap.scrollLeft > 2);
+    if (right) right.hidden = !(overflowX && wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 2);
+    if (top) top.hidden = !(overflowY && wrap.scrollTop > 2);
+    if (bottom) bottom.hidden = !(overflowY && wrap.scrollTop + wrap.clientHeight < wrap.scrollHeight - 2);
+    const mini = document.getElementById("wf-minimap");
+    if (!mini) return;
+    const show = overflowX || overflowY;
+    mini.hidden = !show;
+    if (!show) return;
+    const ctx = mini.getContext("2d");
+    const mw = mini.width;
+    const mh = mini.height;
+    ctx.clearRect(0, 0, mw, mh);
+    ctx.fillStyle = "#0b1220";
+    ctx.fillRect(0, 0, mw, mh);
+    const scale = Math.min((mw - 8) / Math.max(1, layout.width), (mh - 8) / Math.max(1, layout.height));
+    layout.nodes.forEach((item) => {
+      ctx.fillStyle = item.isRoot ? "#22d3ee" : "#64748b";
+      ctx.fillRect(4 + item.x * scale, 4 + item.y * scale, Math.max(3, item.w * scale), Math.max(3, item.h * scale));
+    });
+    const zoom = sim.wfLab.zoom || 1;
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(
+      4 + (wrap.scrollLeft / zoom) * scale,
+      4 + (wrap.scrollTop / zoom) * scale,
+      (wrap.clientWidth / zoom) * scale,
+      (wrap.clientHeight / zoom) * scale
+    );
+  }
+
+  function bindMinimap() {
+    const mini = document.getElementById("wf-minimap");
+    const wrap = el.wfVisualWrap;
+    if (!mini || !wrap || mini.dataset.bound === "1") return;
+    mini.dataset.bound = "1";
+    function panFromEvent(e) {
+      const layout = currentTreeLayout();
+      if (!layout) return;
+      const rect = mini.getBoundingClientRect();
+      const scale = Math.min((mini.width - 8) / Math.max(1, layout.width), (mini.height - 8) / Math.max(1, layout.height));
+      const x = ((e.clientX - rect.left) * (mini.width / rect.width) - 4) / scale;
+      const y = ((e.clientY - rect.top) * (mini.height / rect.height) - 4) / scale;
+      const zoom = sim.wfLab.zoom || 1;
+      wrap.scrollLeft = Math.max(0, x * zoom - wrap.clientWidth / 2);
+      wrap.scrollTop = Math.max(0, y * zoom - wrap.clientHeight / 2);
+      sim.wfLab.userZoom = true;
+      updateCanvasChrome(layout);
+    }
+    mini.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      mini.setPointerCapture(e.pointerId);
+      panFromEvent(e);
+      const onMove = (ev) => panFromEvent(ev);
+      const onUp = () => {
+        mini.removeEventListener("pointermove", onMove);
+        mini.removeEventListener("pointerup", onUp);
+      };
+      mini.addEventListener("pointermove", onMove);
+      mini.addEventListener("pointerup", onUp);
+    });
   }
 
   function readTreePos() {
@@ -3726,11 +3835,12 @@
 
       if (sim.wfLab.fitPending && !sim.wfLab.userZoom) fitWebCanvas();
       const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "workflow", { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG });
-      if (!sim.wfLab.userZoom && el.wfVisualWrap) {
-        const availW = Math.max(160, el.wfVisualWrap.clientWidth - 16);
-        const availH = Math.max(160, el.wfVisualWrap.clientHeight - 16);
-        const fit = TC.fitZoom ? TC.fitZoom(layout, availW, availH) : Math.min(1, availW / Math.max(1, layout.width), availH / Math.max(1, layout.height));
-        const nextZoom = Number(Math.min(1, fit).toFixed(2));
+      if (!sim.wfLab.userZoom && sim.wfLab.fitMode !== "all" && el.wfVisualWrap) {
+        const avail = canvasAvail();
+        const policy = TC.autoFitPolicy
+          ? TC.autoFitPolicy(layout, avail.w, avail.h, window.innerWidth <= 900)
+          : { zoom: Math.min(1, avail.w / Math.max(1, layout.width), avail.h / Math.max(1, layout.height)) };
+        const nextZoom = Number(Math.min(1, policy.zoom).toFixed(2));
         if (nextZoom !== sim.wfLab.zoom) {
           sim.wfLab.zoom = nextZoom;
           sim.wfLab.fitPending = true;
@@ -3750,19 +3860,27 @@
       el.vcZoomLabel.textContent = Math.round(sim.wfLab.zoom * 100) + "%";
 
       bindWebCanvas(layout);
+      bindMinimap();
+      if (!wrapScrollBound) {
+        wrapScrollBound = true;
+        el.wfVisualWrap.addEventListener("scroll", () => updateCanvasChrome(currentTreeLayout()));
+      }
       if (!sim.wfLab.userZoom && el.wfVisualWrap && !sim.wfLab.refitQueued) {
         sim.wfLab.refitQueued = true;
         requestAnimationFrame(() => {
           sim.wfLab.refitQueued = false;
-          if (sim.wfLab.userZoom || !el.wfVisualWrap) return;
+          if (sim.wfLab.userZoom || sim.wfLab.fitMode === "all" || !el.wfVisualWrap) return;
           const fitted = currentTreeLayout();
-          const availW = Math.max(160, el.wfVisualWrap.clientWidth - 16);
-          const availH = Math.max(160, el.wfVisualWrap.clientHeight - 16);
-          const fit = TC.fitZoom ? TC.fitZoom(fitted, availW, availH) : Math.min(1, availW / Math.max(1, fitted.width), availH / Math.max(1, fitted.height));
-          const nextZoom = Number(Math.min(1, fit).toFixed(2));
+          const avail = canvasAvail();
+          const policy = TC.autoFitPolicy
+            ? TC.autoFitPolicy(fitted, avail.w, avail.h, window.innerWidth <= 900)
+            : { zoom: Math.min(1, avail.w / Math.max(1, fitted.width), avail.h / Math.max(1, fitted.height)) };
+          const nextZoom = Number(Math.min(1, policy.zoom).toFixed(2));
           if (nextZoom !== sim.wfLab.zoom) {
             sim.wfLab.zoom = nextZoom;
             renderWfLab();
+          } else {
+            panTreeIntoView(fitted);
           }
         });
       }
@@ -4047,7 +4165,7 @@
   el.btnVcFit.addEventListener("click", () => {
     if (!TC || !sim.wfLab.tree || !el.wfVisualWrap) return;
     const layout = currentTreeLayout();
-    fitReadableZoom(layout);
+    fitAllZoom(layout);
     renderWfLab();
     panTreeIntoView(layout);
   });
@@ -4059,7 +4177,7 @@
       sim.wfLab.userZoom = false;
       renderWfLab();
       const fitted = currentTreeLayout();
-      fitReadableZoom(fitted);
+      fitAllZoom(fitted);
       renderWfLab();
       panTreeIntoView(currentTreeLayout());
     });
@@ -5579,6 +5697,13 @@
   }
   if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => showLab("recovery"));
   document.addEventListener("amr-panel-toggle", (e) => {
+    const grid = document.querySelector(".wf-workspace-grid");
+    if (grid && window.AMRPanels) grid.classList.toggle("palette-rail", !window.AMRPanels.isOpen("wf-palette"));
+    if (e.detail && (e.detail.id === "wf-palette" || e.detail.id === "wf-brief") && sim.wfLab.tree && !sim.wfLab.userZoom) {
+      sim.wfLab.fitPending = true;
+      sim.wfLab.fitMode = "auto";
+      renderWfLab();
+    }
     if (!e.detail || e.detail.id !== "floor" || !e.detail.open) return;
     requestAnimationFrame(() => {
       const svg = document.getElementById("floor-svg");
@@ -5596,10 +5721,13 @@
     treeResizeTimer = window.setTimeout(() => {
       if (!sim.wfLab.tree || sim.wfLab.viewMode !== "visual" || sim.wfLab.userZoom) return;
       sim.wfLab.fitPending = true;
+      sim.wfLab.fitMode = "auto";
       renderWfLab();
     }, 160);
   });
 
+  const workspaceGrid = document.querySelector(".wf-workspace-grid");
+  if (workspaceGrid && window.AMRPanels) workspaceGrid.classList.toggle("palette-rail", !window.AMRPanels.isOpen("wf-palette"));
   addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.6 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
   renderAll();
   requestAnimationFrame(tick);

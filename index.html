@@ -268,9 +268,16 @@
             </div>
 
             <!-- VISUAL NODE-AND-WIRE FLOWCHART CANVAS (DEFAULT) -->
-            <div id="wf-visual-wrap" class="wf-visual-wrap">
-              <div id="wf-canvas-placeholder" class="wf-canvas-placeholder">Drag a step here</div>
-              <svg id="wf-visual-svg" class="wf-visual-svg" role="img" aria-label="Visual Behavior Tree Node and Wire Flowchart"></svg>
+            <div class="wf-visual-stage" id="wf-visual-stage">
+              <div id="wf-visual-wrap" class="wf-visual-wrap">
+                <div id="wf-canvas-placeholder" class="wf-canvas-placeholder">Drag a step here</div>
+                <svg id="wf-visual-svg" class="wf-visual-svg" role="img" aria-label="Visual Behavior Tree Node and Wire Flowchart"></svg>
+              </div>
+              <div class="wf-edge-fade wf-edge-fade-left" hidden></div>
+              <div class="wf-edge-fade wf-edge-fade-right" hidden></div>
+              <div class="wf-edge-fade wf-edge-fade-top" hidden></div>
+              <div class="wf-edge-fade wf-edge-fade-bottom" hidden></div>
+              <canvas id="wf-minimap" class="wf-minimap" width="148" height="96" hidden aria-label="Workflow minimap"></canvas>
             </div>
             <div id="wf-visual-fail-banner" class="bt-fail-callout" hidden style="margin:6px 0 0;"></div>
 

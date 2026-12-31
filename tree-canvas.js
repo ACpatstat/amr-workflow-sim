@@ -895,8 +895,8 @@
   function canvasSizeForWidth(width) {
     if (width <= 390) return { w: 322, h: 504 };
     if (width <= 430) return { w: 346, h: 700 };
-    if (width <= 1440) return { w: 511, h: 786 };
-    return { w: 536, h: 966 };
+    if (width <= 1440) return { w: 511, h: 678 };
+    return { w: 536, h: 860 };
   }
 
   function fitZoom(layout, viewW, viewH) {
@@ -906,16 +906,44 @@
     return Math.min(1, fit);
   }
 
-  function cardsInsideView(layout, viewW, viewH, zoom) {
+  function readabilityFloor(phone) {
+    return phone ? 0.5 : 0.6;
+  }
+
+  function autoFitPolicy(layout, viewW, viewH, phone) {
+    const fit = fitZoom(layout, viewW, viewH);
+    const floor = readabilityFloor(phone);
+    const fitAll = fit + 1e-6 >= floor;
+    const zoom = fitAll ? fit : floor;
+    const root = layout && layout.nodes && layout.nodes[0];
+    const pad = 16;
+    let scrollLeft = 0;
+    let scrollTop = 0;
+    if (!fitAll && root) {
+      scrollLeft = Math.max(0, root.x * zoom - pad);
+      scrollTop = Math.max(0, root.y * zoom - pad);
+    }
+    return { zoom: zoom, fitAll: fitAll, scrollLeft: scrollLeft, scrollTop: scrollTop, floor: floor };
+  }
+
+  function cardsInsideView(layout, viewW, viewH, zoom, scrollLeft, scrollTop) {
     const scale = zoom == null ? fitZoom(layout, viewW, viewH) : zoom;
+    const left0 = scrollLeft || 0;
+    const top0 = scrollTop || 0;
     const errors = [];
     ((layout && layout.nodes) || []).forEach((item) => {
       const box = renderedCardRect(item);
-      if (box.x * scale < -0.5 || box.y * scale < -0.5) errors.push(item.id + " clipped before origin");
-      if ((box.x + box.w) * scale > viewW + 0.5) errors.push(item.id + " clipped on the right");
-      if ((box.y + box.h) * scale > viewH + 0.5) errors.push(item.id + " clipped on the bottom");
+      if (box.x * scale - left0 < -0.5 || box.y * scale - top0 < -0.5) errors.push(item.id + " clipped before origin");
+      if ((box.x + box.w) * scale - left0 > viewW + 0.5) errors.push(item.id + " clipped on the right");
+      if ((box.y + box.h) * scale - top0 > viewH + 0.5) errors.push(item.id + " clipped on the bottom");
     });
     return errors;
+  }
+
+  function rootFullyVisible(layout, viewW, viewH, zoom, scrollLeft, scrollTop) {
+    const root = layout && layout.nodes && layout.nodes[0];
+    if (!root) return false;
+    return cardsInsideView({ nodes: [root] }, viewW, viewH, zoom, scrollLeft, scrollTop).length === 0;
   }
 
   function reproTree(WF) {
@@ -1015,13 +1043,22 @@
     ];
     [390, 430, 1440, 1920].forEach((width) => {
       const view = canvasSizeForWidth(width);
+      const phone = width <= 900;
       fitCases.forEach((item) => {
         fitModes.forEach((spec) => {
-          const orient = width <= 900 && spec.mode === "bracket" ? "down" : spec.orient;
+          const orient = phone && spec.mode === "bracket" ? "down" : spec.orient;
           const layout = computeLayout(item.tree, {}, {}, spec.mode, { orient: orient, catalog: WF.NODE_CATALOG });
-          const zoom = fitZoom(layout, view.w, view.h);
-          const clipped = cardsInsideView(layout, view.w, view.h, zoom);
-          if (clipped.length) failures.push(item.name + " " + spec.mode + " @" + width + ": " + clipped.slice(0, 3).join("; "));
+          const fitViewZoom = fitZoom(layout, view.w, view.h);
+          const fitClipped = cardsInsideView(layout, view.w, view.h, fitViewZoom, 0, 0);
+          if (fitClipped.length) failures.push("Fit View " + item.name + " " + spec.mode + " @" + width + ": " + fitClipped.slice(0, 3).join("; "));
+          const auto = autoFitPolicy(layout, view.w, view.h, phone);
+          const autoClipped = cardsInsideView(layout, view.w, view.h, auto.zoom, auto.scrollLeft, auto.scrollTop);
+          if (!(auto.zoom + 1e-6 >= auto.floor || autoClipped.length === 0)) {
+            failures.push("auto-fit " + item.name + " " + spec.mode + " @" + width + " zoom " + auto.zoom);
+          }
+          if (!rootFullyVisible(layout, view.w, view.h, auto.zoom, auto.scrollLeft, auto.scrollTop)) {
+            failures.push("auto-fit root hidden " + item.name + " " + spec.mode + " @" + width);
+          }
         });
       });
     });
@@ -1038,7 +1075,9 @@
     computeLayout: computeLayout,
     checkLayout: checkLayout,
     fitZoom: fitZoom,
+    autoFitPolicy: autoFitPolicy,
     cardsInsideView: cardsInsideView,
+    rootFullyVisible: rootFullyVisible,
     selfCheck: selfCheck,
     renderSvg: renderSvg,
     edgePath: edgePath,
