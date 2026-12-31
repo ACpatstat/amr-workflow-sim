@@ -67,14 +67,14 @@
     const trunkX = workflowTrunkX(from, port, nodes, edges);
     const start = portPoint(from, fail ? "fail" : "success");
     const end = portPoint(to, "in");
-    const dropY = from.y + from.h + 16;
-    const joinY = Math.max(dropY + 8, to.y - 18);
+    const dropY = from.y + from.h + 8;
+    const joinY = Math.max(dropY + 2, to.y - 2);
     return curveInto([
       start,
       { x: start.x, y: dropY },
       { x: trunkX, y: dropY },
       { x: trunkX, y: joinY },
-      { x: Math.min(end.x - 14, to.x - 8), y: joinY },
+      { x: to.x - 6, y: joinY },
       end,
     ]);
   }
@@ -337,6 +337,16 @@
       }
     });
 
+    function shiftSubtree(id, dx, dy) {
+      const item = byId[id];
+      if (!item || item.locked) return;
+      item.x += dx;
+      item.y += dy;
+      edges.forEach((edge) => {
+        if (edge.fromId === id) shiftSubtree(edge.toId, dx, dy);
+      });
+    }
+
     for (let pass = 0; pass < 48; pass++) {
       let moved = false;
       for (let i = 0; i < nodes.length; i++) {
@@ -347,12 +357,12 @@
           const pushX = (a.x + a.w + 22) - b.x;
           const pushY = (a.y + a.h + 22) - b.y;
           if (!b.locked) {
-            if (pushX < pushY) b.x += Math.max(12, pushX);
-            else b.y += Math.max(12, pushY);
+            if (pushX < pushY) shiftSubtree(b.id, Math.max(12, pushX), 0);
+            else shiftSubtree(b.id, 0, Math.max(12, pushY));
             moved = true;
           } else if (!a.locked) {
-            a.x = Math.max(PAD, a.x - 16);
-            a.y += 16;
+            shiftSubtree(a.id, a.x > PAD ? -16 : 0, 16);
+            if (a.x < PAD) a.x = PAD;
             moved = true;
           }
         }
@@ -662,10 +672,121 @@
     );
   }
 
+  function pathSamples(d) {
+    const tokens = String(d || "").match(/[MLQ]|-?\d+(?:\.\d+)?/g) || [];
+    const points = [];
+    let i = 0;
+    let cx = 0;
+    let cy = 0;
+    while (i < tokens.length) {
+      const cmd = tokens[i++];
+      if (cmd === "M" || cmd === "L") {
+        cx = Number(tokens[i++]);
+        cy = Number(tokens[i++]);
+        points.push({ x: cx, y: cy });
+      } else if (cmd === "Q") {
+        const x1 = Number(tokens[i++]);
+        const y1 = Number(tokens[i++]);
+        const x2 = Number(tokens[i++]);
+        const y2 = Number(tokens[i++]);
+        for (let s = 1; s <= 8; s++) {
+          const t = s / 8;
+          const u = 1 - t;
+          points.push({
+            x: u * u * cx + 2 * u * t * x1 + t * t * x2,
+            y: u * u * cy + 2 * u * t * y1 + t * t * y2,
+          });
+        }
+        cx = x2;
+        cy = y2;
+      }
+    }
+    return points;
+  }
+
+  function rectsOverlap(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  function checkLayout(layout) {
+    const errors = [];
+    const nodes = (layout && layout.nodes) || [];
+    const edges = (layout && layout.edges) || [];
+    const byId = (layout && layout.byId) || {};
+    nodes.forEach((item) => { byId[item.id] = item; });
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        if (rectsOverlap(nodes[i], nodes[j])) errors.push("overlap " + nodes[i].id + " " + nodes[j].id);
+      }
+    }
+    const downward = layout && (layout.mode === "workflow" || (layout.mode === "bracket" && layout.orient === "down"));
+    edges.forEach((edge) => {
+      const parent = byId[edge.fromId];
+      const child = byId[edge.toId];
+      if (!parent || !child) {
+        errors.push("missing edge end " + edge.fromId);
+        return;
+      }
+      if (downward && !(child.y > parent.y)) {
+        errors.push("child not below parent " + parent.id + " -> " + child.id);
+      }
+      const samples = pathSamples(edge.d);
+      samples.forEach((point, index) => {
+        if (index < 2 || index > samples.length - 3) return;
+        nodes.forEach((card) => {
+          if (card.id === parent.id || card.id === child.id) return;
+          if (point.x > card.x + 1 && point.x < card.x + card.w - 1 && point.y > card.y + 1 && point.y < card.y + card.h - 1) {
+            errors.push("edge through card " + edge.fromId + " -> " + edge.toId + " hits " + card.id);
+          }
+        });
+      });
+    });
+    return errors;
+  }
+
+  function reproTree(WF) {
+    const tree = WF.createBlankTree();
+    const and = WF.addChildNode(tree, tree.id, "AND");
+    WF.addChildNode(tree, and.id, "HAS_LOAD");
+    const or = WF.addChildNode(tree, and.id, "OR");
+    WF.addChildNode(tree, or.id, "ID_MATCH");
+    const iff = WF.addChildNode(tree, tree.id, "IF");
+    WF.addChildNode(tree, iff.id, "LOAD_AT_LINESIDE");
+    WF.addChildNode(tree, iff.id, "UPDATE_PICK");
+    return tree;
+  }
+
+  function selfCheck() {
+    const WF = require("./workflows.js");
+    const cases = WF.LABS.map((lab) => ({ name: lab.id, tree: lab.buildStarterTree() }));
+    cases.push({ name: "repro", tree: reproTree(WF) });
+    const modes = [
+      { mode: "workflow", orient: "right" },
+      { mode: "web", orient: "right" },
+      { mode: "bracket", orient: "right" },
+      { mode: "bracket", orient: "down" },
+    ];
+    const failures = [];
+    cases.forEach((item) => {
+      modes.forEach((spec) => {
+        const layout = computeLayout(item.tree, {}, {}, spec.mode, { orient: spec.orient, catalog: WF.NODE_CATALOG });
+        const errors = checkLayout(layout);
+        if (errors.length) failures.push(item.name + " " + spec.mode + "/" + spec.orient + ": " + errors.slice(0, 4).join("; "));
+      });
+    });
+    if (failures.length) {
+      failures.forEach((line) => console.error(line));
+      throw new Error("layout invariant check failed");
+    }
+    return true;
+  }
+
   const api = {
     NODE_W: NODE_W,
     NODE_H: NODE_H,
     computeLayout: computeLayout,
+    checkLayout: checkLayout,
+    selfCheck: selfCheck,
     renderSvg: renderSvg,
     edgePath: edgePath,
     settleWeb: settleWeb,
@@ -673,5 +794,11 @@
   };
 
   if (typeof window !== "undefined") window.AMRTreeCanvas = api;
-  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+    if (require.main === module) {
+      selfCheck();
+      console.log("tree layout self-check ok");
+    }
+  }
 })();
