@@ -2352,7 +2352,9 @@
     el.metaWms.textContent = "ACKs: pick=" + (r.acks.pick ? "OK" : "—") + " · transit=" + (r.acks.transit ? "OK" : "—") + " · drop=" + (r.acks.drop ? "OK" : "—");
     const ledger = document.getElementById("ledger-line");
     if (ledger) {
-      const summary = "Deck: " + (r.physicalLoad ? "loaded" : "no load") + " · Fleet: " + (r.fleetLoadId ? "tracked" : "idle") + " · WMS: " + (r.wmsLocation || "DOCK");
+      const fleetSummary = r.desync ? "DESYNC / none" : r.fleetLoadId ? "tracked" : "idle";
+      const wmsSummary = r.desync ? "EXCEPTION" : (r.wmsLocation || "DOCK");
+      const summary = "Deck: " + (r.physicalLoad ? "loaded" : "no load") + " · Fleet: " + fleetSummary + " · WMS: " + wmsSummary;
       ledger.textContent = summary;
       const headerSummary = document.getElementById("ledger-summary");
       if (headerSummary) headerSummary.textContent = summary;
@@ -2581,13 +2583,13 @@
       if (needsRender) {
         renderRobotsSvg();
         renderZones();
-        if (uiAccum > 0.25) {
-          uiAccum = 0;
-          renderKpis();
-          renderFleetCards();
-          renderSelectedInspector();
-          renderCopilot();
-        }
+      }
+      if (uiAccum > 0.25) {
+        uiAccum = 0;
+        renderKpis();
+        renderFleetCards();
+        renderSelectedInspector();
+        renderCopilot();
       }
     }
 

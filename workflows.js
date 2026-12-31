@@ -139,7 +139,7 @@
       isControl: false,
       label: "Not in TEST or MAINTENANCE?",
       icon: "?",
-      desc: "SUCCESS when both group flags are 0.",
+      desc: "SUCCESS when both group flags are False (0).",
       reads: "groupTest, groupMaint", writes: "None",
     },
     ROBOT_READY: {
@@ -412,7 +412,7 @@
       level: "Level 4 · PLC I/O",
       title: "Conveyor PLC Handshake Bug",
       brief:
-        "T3L2-07 brings a bound pallet to CONV-PLC and tries to hand it off, but the conveyor rejects it (PLC_HANDSHAKE_MISSING). Watch the PLC fields on the Blackboard to see which electrical interlock signals are still false!",
+        "T3L2-07 brings a bound pallet to CONV-PLC and tries to hand it off, but the conveyor rejects it (PLC_HANDSHAKE_MISSING). Watch the PLC fields on the Blackboard to see which electrical interlock signals are still False (0)!",
       hint:
         "Open the Tutorial Guide's Node Reference (PLC Handshake group) and check plcReady and plcAck on the Blackboard right before the crash. A conveyor must confirm readiness, receive a transfer request, and send back an ACK before ownership is released.",
       buildStarterTree: () =>
