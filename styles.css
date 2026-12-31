@@ -1931,6 +1931,185 @@ html, body {
     grid-template-columns: 1fr;
   }
 }
+/* ============================================================================
+   v11.1: MANUAL MOVE → LOST LOAD RECOVERY LAB
+   Logic uses 1/0 or on/off. Layout stacks on phone-width screens.
+   ============================================================================ */
+.btn-recovery {
+  border-color: rgba(251, 146, 60, 0.55);
+  color: #fed7aa;
+}
+.btn-recovery.active {
+  background: rgba(251, 146, 60, 0.18);
+}
+.recovery-lab-section {
+  padding: 12px 18px 0;
+}
+.recovery-lab-panel {
+  padding: 14px;
+}
+.rl-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.rl-lead, .rl-brief p, .rl-term {
+  color: #dbe7f5;
+  font-size: 13.5px;
+}
+.rl-term {
+  border-left: 3px solid #334a6e;
+  padding-left: 8px;
+  color: #cbd5e1;
+}
+.rl-toolbar, .rl-actions, .rl-cases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+.rl-case {
+  min-height: 40px;
+  min-width: 72px;
+  border: 1px solid var(--border-hi);
+  background: #0d1522;
+  color: #e6edf7;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.rl-case.active {
+  outline: 2px solid #e6edf7;
+}
+.rl-role {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+}
+.rl-role select {
+  min-height: 40px;
+  background: #0d1522;
+  color: #e6edf7;
+  border: 1px solid var(--border-hi);
+  border-radius: 8px;
+}
+.rl-hint, .rl-feedback {
+  padding: 10px;
+  border: 1px solid var(--border-hi);
+  border-radius: 8px;
+  margin: 8px 0;
+  background: #0d1522;
+}
+.rl-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.rl-status-grid, .rl-recon-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.rl-recon-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.rl-stat, .rl-recon-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  background: #0d1522;
+}
+.rl-stat span, .rl-recon-card span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.rl-pre {
+  max-height: 240px;
+  overflow: auto;
+  font-size: 11px;
+  background: #080e17;
+  padding: 8px;
+}
+.rl-debug-head, .rl-debug-row {
+  display: grid;
+  grid-template-columns: 78px 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.rl-debug-row {
+  min-height: 44px;
+  margin: 4px 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  background: #0d1522;
+  color: inherit;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.rl-debug-picked {
+  outline: 2px solid #e6edf7;
+}
+.rl-debug-steps, .rl-flow, .rl-goals ul, .rl-audit ul {
+  padding-left: 20px;
+}
+.rl-actions .btn {
+  min-height: 40px;
+}
+.rl-plant, .rl-cancelq, .rl-fix, .rl-faults, .rl-recover {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.rl-plant-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.rl-node, .rl-leaf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  margin: 6px 0;
+  background: #0d1522;
+}
+.rl-first-zero {
+  outline: 2px solid #e6edf7;
+}
+.rl-node small, .rl-leaf em {
+  width: 100%;
+  color: var(--muted);
+  font-style: normal;
+}
+.rl-fix label, .rl-faults label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0;
+  min-height: 36px;
+}
+
+@media (max-width: 900px) {
+  .rl-status-grid, .rl-recon-grid, .rl-debug-head, .rl-debug-row, .rl-plant-grid {
+    grid-template-columns: 1fr;
+  }
+  .recovery-lab-section {
+    padding: 10px 12px 0;
+  }
+}
+
 @media (max-width: 520px) {
   .v11-fault-btn-grid {
     grid-template-columns: 1fr;
