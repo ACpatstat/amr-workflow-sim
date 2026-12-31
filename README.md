@@ -1,3 +1,7 @@
+## What's New in v11.2
+- **Learning modes:** Beginner, Casual, and Advanced. Each mode explains the same sections at a different depth.
+- **Boolean logic:** a sectioned lesson on 1/0, AND, OR, NOT, and IF, with on/off switches you can try.
+
 ## What's New in v11.1.1
 - Pause/recover keeps a paused mission held and resumable after a manual move. The workflow suspends instead of cancelling, and records do not roll back to lineside.
 - REC holds the load as on robot, unconfirmed. Cart scan waits until `positionInitialized` is 1, then the confirmed scan reconciles WMS.

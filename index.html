@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sonic T3L2 AMR Fleet Simulator v11.1.1 — Manual Move Lost Load Recovery, 3-Agent Crew, 8-Level Workflow Lab &amp; 12-Part QPC Fleet</title>
+  <title>Sonic T3L2 AMR Fleet Simulator v11.2 — Beginner, Casual, and Advanced learning modes</title>
   <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
   <link rel="icon" href="data:," />
@@ -25,7 +25,7 @@
         <div>
           <div class="brand-row">
             <h1>Sonic T3L2 AMR Fleet Simulator</h1>
-            <span class="ver-badge">v11.1.1</span>
+            <span class="ver-badge">v11.2</span>
             <span class="model-badge">Sonic T3L2</span>
           </div>
           <p class="subtitle">Multi-AMR SCADA/HMI · Manual Move Lost Load Recovery, 3-Agent Industrial Crew &amp; 8-Level Workflow Lab</p>
@@ -160,6 +160,11 @@
       </div>
     </section>
 
+
+    <!-- LEARNING MODES AND BOOLEAN LOGIC -->
+    <section id="learn-modes-section" class="learn-modes-section" aria-label="Learning modes and boolean logic">
+      <div id="learn-modes-root" class="panel learn-modes-panel"></div>
+    </section>
 
     <!-- WORKFLOW TREE BUILDER & BEGINNER DEBUG LAB (v6) -->
     <section id="wf-lab-section" class="wf-lab-section" hidden aria-label="Workflow Tree Builder and Beginner Debug Lab">
@@ -1402,6 +1407,7 @@
   <script src="ai-dispatcher.js"></script>
   <script src="ai-crew.js"></script>
   <script src="recovery-lab.js"></script>
+  <script src="learn-modes.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
