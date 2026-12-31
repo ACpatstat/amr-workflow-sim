@@ -363,7 +363,7 @@
         localizationScore: 0.71,
       },
       brief:
-        "Same plant workflow. After the jog, look at HAS_GROUP_ID MAINTENANCE and HAS_GROUP_ID TEST. Ask what NOT does to a 1.",
+        "Same plant workflow. After the jog, look at HAS_GROUP_ID MAINTENANCE and HAS_GROUP_ID TEST. Ask what NOT does to True (1).",
     },
     W5: {
       id: "W5",
