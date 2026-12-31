@@ -1,3 +1,8 @@
+## What's New in v11.1
+- **Manual Move → Lost Load Recovery lab:** beginner recovery workflow after an operator pushes, jogs, or e-stops a T3L2 that is on a mission or carrying a load. Cases A–G, decisions D1–D5, VDA 5050 2.1.0 state, three-way ledger reconciliation, and a fleet-vs-WMS debug view.
+- **Plant workflow diagnosis (doc v1.1):** node tree with Complete vs SUCCESS/FAIL, live Load on Robot? constraint values, cancel-source debug question, snapshot vs wait-and-retry, fault toggles, fix-it re-run, and unconfirmed-load recovery.
+- Visible app version is **v11.1**.
+
 ## What's New in v8.0
 - **12-Part Manufacturing Catalog + QPC Bin Engine (`parts.js`):** 12 industrial parts with distinct order quantities. `binsRequired = ceil(Order Qty / QPC)` yields 4 parts with 1 bin, 4 with 2 bins and 4 with 3 bins (24 bins total). Each bin gets its own LPN such as `LPN-1009-B2OF3`.
 - **Parts & QPC (12) panel:** KPI pills, editable Order Qty / QPC steppers that recalculate bins and per-bin fill live, per-part delivery progress, Dispatch Part, Dispatch 12-Part Wave, and Reset Defaults.

@@ -14,6 +14,7 @@
   const AIDISP = window.AIDispatcher || null;
   const AICREW = window.SonicAiCrew || null;
   const PARTS = window.AMRParts;
+  const RECOVERY = window.AMRRecoveryLab || null;
   const WF_PASSED_KEY = "sonic_t3l2_wf_passed_v6";
   const WF_SAVED_KEY = "sonic_t3l2_wf_saved_v6";
 
@@ -222,6 +223,9 @@
     stackLightPill: document.getElementById("stack-light-pill"),
     stackLightText: document.getElementById("stack-light-text"),
     btnOpenWfLab: document.getElementById("btn-open-wf-lab"),
+    btnOpenRecoveryLab: document.getElementById("btn-open-recovery-lab"),
+    recoveryLabSection: document.getElementById("recovery-lab-section"),
+    recoveryLabRoot: document.getElementById("recovery-lab-root"),
     wfLabSection: document.getElementById("wf-lab-section"),
     btnCloseWfLab: document.getElementById("btn-close-wf-lab"),
     btnWfBlankTree: document.getElementById("btn-wf-blank-tree"),
@@ -4951,7 +4955,23 @@
   refreshDispatcherStations();
   resetAll(true);
   refreshDispatcherRobots();
-  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v11.0 ready! Try the 3-Agent Industrial Crew inside AI Dispatcher Lab or inject a Mid-Mission Shop-Floor Fault below!");
+  if (RECOVERY && el.recoveryLabRoot) {
+    RECOVERY.mount(el.recoveryLabRoot);
+  }
+  function toggleRecoveryLab(forceOpen) {
+    if (!el.recoveryLabSection) return;
+    const next = forceOpen !== undefined ? forceOpen : el.recoveryLabSection.hidden;
+    el.recoveryLabSection.hidden = !next;
+    if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.classList.toggle("active", next);
+    if (next) {
+      sim.playing = false;
+      if (RECOVERY) RECOVERY.open();
+      el.recoveryLabSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+  if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => toggleRecoveryLab());
+
+  addLog("info", "sync", "Sonic T3L2 SCADA/HMI v11.1 ready! Open Lost Load Recovery to practice a manual move, or try the 3-Agent Industrial Crew inside AI Dispatcher Lab.");
   renderAll();
   requestAnimationFrame(tick);
 })();
