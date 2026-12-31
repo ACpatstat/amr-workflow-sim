@@ -334,18 +334,43 @@
     return node;
   }
 
+  function collectTreeIds(node, ids, seen) {
+    if (!node || seen.has(node)) return;
+    seen.add(node);
+    if (node.id) ids.add(node.id);
+    if (Array.isArray(node.children)) {
+      node.children.forEach((child) => collectTreeIds(child, ids, seen));
+    }
+  }
+
+  function uniquePathId(path, ids) {
+    let id = "n_" + path;
+    let suffix = 2;
+    while (ids.has(id)) {
+      id = "n_" + path + "_" + suffix;
+      suffix += 1;
+    }
+    ids.add(id);
+    return id;
+  }
+
   function cloneTree(node) {
     if (!node) return null;
-    const copy = {
-      id: node.id || ("n_" + (idSeq++)),
-      type: node.type,
-      params: Object.assign({}, node.params || {}),
-      breakpoint: Boolean(node.breakpoint),
-    };
-    if (Array.isArray(node.children)) {
-      copy.children = node.children.map(cloneTree);
+    const ids = new Set();
+    collectTreeIds(node, ids, new Set());
+    function copyNode(src, path) {
+      const copy = {
+        id: src.id || uniquePathId(path, ids),
+        type: src.type,
+        params: Object.assign({}, src.params || {}),
+        breakpoint: Boolean(src.breakpoint),
+      };
+      if (Array.isArray(src.children)) {
+        copy.children = src.children.map((child, index) => copyNode(child, path + "_" + index));
+      }
+      return copy;
     }
-    return copy;
+    return copyNode(node, "0");
   }
 
   function createBlankTree() {

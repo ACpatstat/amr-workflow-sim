@@ -865,6 +865,22 @@
     } catch (err) {
       failures.push("idless: " + err.message);
     }
+    function idsOf(node, out) {
+      if (!node) return out;
+      out.push(node.id);
+      (node.children || []).forEach((child) => idsOf(child, out));
+      return out;
+    }
+    const mixed = { id: "n_0_0", type: "SEQUENCE", children: [{ type: "START" }] };
+    const mixedOnce = WF.cloneTree(mixed);
+    const mixedTwice = WF.cloneTree(mixed);
+    const mixedIds = idsOf(mixedOnce, []);
+    if (new Set(mixedIds).size !== mixedIds.length) failures.push("clone ids are not unique");
+    if (idsOf(mixedTwice, []).join(",") !== mixedIds.join(",")) failures.push("clone ids changed on re-import");
+    const bare = { type: "SEQUENCE", children: [{ type: "START" }, { type: "TRACK_LOAD" }] };
+    const bareOnce = idsOf(WF.cloneTree(bare), []).join(",");
+    const bareTwice = idsOf(WF.cloneTree(bare), []).join(",");
+    if (bareOnce !== bareTwice) failures.push("id-less clone ids changed on re-import");
     if (failures.length) {
       failures.forEach((line) => console.error(line));
       throw new Error("layout invariant check failed");
