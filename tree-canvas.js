@@ -104,7 +104,8 @@
     const title = String(def.label || node.type || "");
     const icon = String(def.icon || "");
     const text = icon + "  " + title;
-    const need = 28 + (order ? 24 : 0) + Math.ceil(text.length * 9.4) + 16;
+    const badge = order ? (String(order).length > 1 ? 40 : 24) : 0;
+    const need = 28 + badge + Math.ceil(text.length * 9.4) + 16;
     return Math.max(248, Math.min(320, need));
   }
 
@@ -243,6 +244,7 @@
         edges.push({ fromId: node.id, toId: child.id, index: i });
         walk(child, depth + 1, false);
         if ((node.type === "SEQUENCE" || node.type === "AND") && byId[child.id]) byId[child.id].order = i + 1;
+        if (node.type === "IF" && byId[child.id]) byId[child.id].badge = i === 0 ? "If" : i === 1 ? "Then" : "Else";
       });
     }
     function assignMissingIds(node, seen, used, path) {
@@ -431,8 +433,9 @@
     collectTree(root, collapsed, nodes, edges, byId);
     const catalog = (opts && opts.catalog) || {};
     nodes.forEach((item) => {
-      item.w = cardWidthFor(item.node, catalog, item.order);
-      item.h = cardHeightFor(item.node, catalog, item.w, item.order);
+      const mark = item.badge || item.order;
+      item.w = cardWidthFor(item.node, catalog, mark);
+      item.h = cardHeightFor(item.node, catalog, item.w, mark);
     });
     if (layoutMode === "bracket" && orient === "down") placeBracketDown(root, collapsed, byId);
     else if (layoutMode === "bracket") placeBracket(root, collapsed, byId);
@@ -651,14 +654,16 @@
             '<circle class="vc-port vc-port-in" cx="18" cy="0" r="6" fill="#0f172a" stroke="#94a3b8" stroke-width="1.6" />' +
             '<rect width="' + item.w + '" height="' + item.h + '" rx="12" fill="' + acc.bg + '" stroke="' + borderCol + '" stroke-width="' + (isSelected ? "2.4" : "1.5") + '" />' +
             '<rect x="0" y="0" width="6" height="' + item.h + '" rx="3" fill="' + acc.bar + '" />' +
-            (item.order
-              ? '<g class="vc-order"><circle cx="22" cy="22" r="11" fill="#0f172a" stroke="#67e8f9" /><text x="22" y="26" text-anchor="middle" fill="#e0f2fe" font-size="12" font-weight="700">' + item.order + "</text></g>"
+            ((item.badge || item.order)
+              ? (item.badge
+                ? '<g class="vc-order vc-if-badge"><rect x="8" y="10" width="' + (item.badge === "Then" || item.badge === "Else" ? 40 : 28) + '" height="20" rx="10" fill="#0f172a" stroke="#67e8f9" /><text x="' + (item.badge === "Then" || item.badge === "Else" ? 28 : 22) + '" y="24" text-anchor="middle" fill="#e0f2fe" font-size="12" font-weight="700">' + item.badge + "</text></g>"
+                : '<g class="vc-order"><circle cx="22" cy="22" r="11" fill="#0f172a" stroke="#67e8f9" /><text x="22" y="26" text-anchor="middle" fill="#e0f2fe" font-size="12" font-weight="700">' + item.order + "</text></g>")
               : "") +
-            titleLines((def.icon || "") + "  " + title, item.w, item.order).map((line, lineIndex) =>
-              '<text x="' + (item.order ? 42 : 18) + '" y="' + (lineIndex ? 68 : 50) + '" fill="#f8fafc" font-size="16" font-weight="700">' + escapeXml(line) + "</text>"
+            titleLines((def.icon || "") + "  " + title, item.w, item.badge || item.order).map((line, lineIndex) =>
+              '<text x="' + ((item.badge || item.order) ? 42 : 18) + '" y="' + (lineIndex ? 68 : 50) + '" fill="#f8fafc" font-size="16" font-weight="700">' + escapeXml(line) + "</text>"
             ).join("") +
-            (titleLines((def.icon || "") + "  " + title, item.w, item.order).length > 1 ? "" : "") +
-            '<text x="18" y="' + (titleLines((def.icon || "") + "  " + title, item.w, item.order).length > 1 ? 86 : 70) + '" fill="#94a3b8" font-size="12" font-weight="600">' + escapeXml(n.type) + (item.isRoot ? " · ROOT" : "") + '</text>' +
+            (titleLines((def.icon || "") + "  " + title, item.w, item.badge || item.order).length > 1 ? "" : "") +
+            '<text x="18" y="' + (titleLines((def.icon || "") + "  " + title, item.w, item.badge || item.order).length > 1 ? 86 : 70) + '" fill="#94a3b8" font-size="12" font-weight="600">' + escapeXml(n.type) + (item.isRoot ? " · ROOT" : "") + '</text>' +
             (def.isControl
               ? '<text class="vc-expand" x="' + (item.w - 52) + '" y="96" fill="#e6edf7" font-size="16" font-weight="700">' + (collapsed[n.id] ? "+" : "−") + "</text>"
               : "") +
@@ -899,10 +904,19 @@
     return { w: 536, h: 860 };
   }
 
-  function fitZoom(layout, viewW, viewH) {
+  function usableView(viewW, viewH, inset) {
+    const pad = inset || {};
+    return {
+      w: Math.max(80, viewW - (pad.w || 0)),
+      h: Math.max(80, viewH - (pad.h || 0)),
+    };
+  }
+
+  function fitZoom(layout, viewW, viewH, inset) {
+    const view = usableView(viewW, viewH, inset);
     const width = Math.max(1, (layout && layout.width) || 1);
     const height = Math.max(1, (layout && layout.height) || 1);
-    const fit = Math.min(Math.max(1, viewW) / width, Math.max(1, viewH) / height);
+    const fit = Math.min(view.w / width, view.h / height);
     return Math.min(1, fit);
   }
 
@@ -910,20 +924,51 @@
     return phone ? 0.5 : 0.6;
   }
 
-  function autoFitPolicy(layout, viewW, viewH, phone) {
-    const fit = fitZoom(layout, viewW, viewH);
+  function treeOrigin(layout) {
+    const nodes = (layout && layout.nodes) || [];
+    let minX = Infinity;
+    let minY = Infinity;
+    nodes.forEach((item) => {
+      minX = Math.min(minX, item.x);
+      minY = Math.min(minY, item.y);
+    });
+    if (!Number.isFinite(minX)) minX = 0;
+    if (!Number.isFinite(minY)) minY = 0;
+    return { x: minX, y: minY };
+  }
+
+  function autoFitPolicy(layout, viewW, viewH, phone, inset) {
+    const fit = fitZoom(layout, viewW, viewH, inset);
     const floor = readabilityFloor(phone);
     const fitAll = fit + 1e-6 >= floor;
     const zoom = fitAll ? fit : floor;
-    const root = layout && layout.nodes && layout.nodes[0];
-    const pad = 16;
-    let scrollLeft = 0;
-    let scrollTop = 0;
-    if (!fitAll && root) {
-      scrollLeft = Math.max(0, root.x * zoom - pad);
-      scrollTop = Math.max(0, root.y * zoom - pad);
-    }
+    const origin = treeOrigin(layout);
+    const pad = 24;
+    const scrollLeft = Math.max(0, origin.x * zoom - pad);
+    const scrollTop = Math.max(0, origin.y * zoom - pad);
     return { zoom: zoom, fitAll: fitAll, scrollLeft: scrollLeft, scrollTop: scrollTop, floor: floor };
+  }
+
+  function cardClearOfInset(item, viewW, viewH, zoom, scrollLeft, scrollTop, inset) {
+    if (!item) return false;
+    if (cardsInsideView({ nodes: [item] }, viewW, viewH, zoom, scrollLeft, scrollTop).length) return false;
+    if (!inset || (!inset.w && !inset.h)) return true;
+    const box = renderedCardRect(item);
+    const left = box.x * zoom - (scrollLeft || 0);
+    const top = box.y * zoom - (scrollTop || 0);
+    const right = left + box.w * zoom;
+    const bottom = top + box.h * zoom;
+    const insetLeft = viewW - (inset.w || 0);
+    const insetTop = viewH - (inset.h || 0);
+    return !(left < viewW && right > insetLeft && top < viewH && bottom > insetTop);
+  }
+
+  function firstChildNode(layout) {
+    const root = layout && layout.nodes && layout.nodes[0];
+    if (!root) return null;
+    const edge = ((layout && layout.edges) || []).find((item) => item.fromId === root.id);
+    if (!edge) return null;
+    return ((layout && layout.nodes) || []).find((item) => item.id === edge.toId) || null;
   }
 
   function cardsInsideView(layout, viewW, viewH, zoom, scrollLeft, scrollTop) {
@@ -1048,16 +1093,21 @@
         fitModes.forEach((spec) => {
           const orient = phone && spec.mode === "bracket" ? "down" : spec.orient;
           const layout = computeLayout(item.tree, {}, {}, spec.mode, { orient: orient, catalog: WF.NODE_CATALOG });
-          const fitViewZoom = fitZoom(layout, view.w, view.h);
+          const inset = phone ? { w: 0, h: 0 } : { w: 160, h: 108 };
+          const fitViewZoom = fitZoom(layout, view.w, view.h, inset);
           const fitClipped = cardsInsideView(layout, view.w, view.h, fitViewZoom, 0, 0);
           if (fitClipped.length) failures.push("Fit View " + item.name + " " + spec.mode + " @" + width + ": " + fitClipped.slice(0, 3).join("; "));
-          const auto = autoFitPolicy(layout, view.w, view.h, phone);
+          const auto = autoFitPolicy(layout, view.w, view.h, phone, inset);
           const autoClipped = cardsInsideView(layout, view.w, view.h, auto.zoom, auto.scrollLeft, auto.scrollTop);
           if (!(auto.zoom + 1e-6 >= auto.floor || autoClipped.length === 0)) {
             failures.push("auto-fit " + item.name + " " + spec.mode + " @" + width + " zoom " + auto.zoom);
           }
           if (!rootFullyVisible(layout, view.w, view.h, auto.zoom, auto.scrollLeft, auto.scrollTop)) {
             failures.push("auto-fit root hidden " + item.name + " " + spec.mode + " @" + width);
+          }
+          const first = firstChildNode(layout);
+          if (first && !cardClearOfInset(first, view.w, view.h, auto.zoom, auto.scrollLeft, auto.scrollTop, { w: 0, h: 0 })) {
+            failures.push("auto-fit first child hidden " + item.name + " " + spec.mode + " @" + width);
           }
         });
       });

@@ -2608,6 +2608,23 @@ html, body {
   background: #0b1220;
   cursor: pointer;
   box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+  transition: opacity 120ms ease;
+}
+.wf-minimap.is-faded { opacity: 0.15; }
+.wf-map-toggle {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 5;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #0b1220;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
 }
 .hero-workbench .wf-visual-wrap {
   height: calc(100vh - 112px);

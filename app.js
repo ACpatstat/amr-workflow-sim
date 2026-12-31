@@ -3337,6 +3337,16 @@
     return 0.2;
   }
 
+  function minimapInset() {
+    if (window.innerWidth < 600 && !minimapOpen()) return { w: 0, h: 0 };
+    return { w: 160, h: 108 };
+  }
+
+  function minimapOpen() {
+    if (window.innerWidth >= 600) return true;
+    try { return localStorage.getItem("amrsim.pref.minimap") === "1"; } catch (_) { return false; }
+  }
+
   function canvasAvail() {
     return {
       w: Math.max(160, el.wfVisualWrap.clientWidth - 16),
@@ -3347,19 +3357,22 @@
   function fitAllZoom(layout) {
     if (!layout || !el.wfVisualWrap) return;
     const avail = canvasAvail();
-    const fit = TC && TC.fitZoom ? TC.fitZoom(layout, avail.w, avail.h) : Math.min(avail.w / Math.max(1, layout.width), avail.h / Math.max(1, layout.height), 1);
+    const inset = minimapInset();
+    const fit = TC && TC.fitZoom ? TC.fitZoom(layout, avail.w, avail.h, inset) : Math.min(avail.w / Math.max(1, layout.width), avail.h / Math.max(1, layout.height), 1);
     sim.wfLab.zoom = Number(Math.min(1, fit).toFixed(2));
     sim.wfLab.userZoom = false;
     sim.wfLab.fitPending = false;
     sim.wfLab.fitMode = "all";
+    if (el.vcZoomLabel) el.vcZoomLabel.textContent = Math.round(sim.wfLab.zoom * 100) + "%";
   }
 
   function fitReadableZoom(layout) {
     if (!layout || !el.wfVisualWrap) return;
     const avail = canvasAvail();
     const phone = window.innerWidth <= 900;
+    const inset = minimapInset();
     const policy = TC && TC.autoFitPolicy
-      ? TC.autoFitPolicy(layout, avail.w, avail.h, phone)
+      ? TC.autoFitPolicy(layout, avail.w, avail.h, phone, inset)
       : { zoom: Math.min(1, avail.w / Math.max(1, layout.width), avail.h / Math.max(1, layout.height)), fitAll: true, scrollLeft: 0, scrollTop: 0 };
     sim.wfLab.zoom = Number(Math.min(1, policy.zoom).toFixed(2));
     sim.wfLab.userZoom = false;
@@ -3379,9 +3392,14 @@
       el.wfVisualWrap.scrollLeft = 0;
       el.wfVisualWrap.scrollTop = 0;
     } else if (layout.nodes[0]) {
-      const root = layout.nodes[0];
-      el.wfVisualWrap.scrollLeft = Math.max(0, root.x * zoom - 16);
-      el.wfVisualWrap.scrollTop = Math.max(0, root.y * zoom - 16);
+      let minX = Infinity;
+      let minY = Infinity;
+      layout.nodes.forEach((item) => {
+        minX = Math.min(minX, item.x);
+        minY = Math.min(minY, item.y);
+      });
+      el.wfVisualWrap.scrollLeft = Math.max(0, minX * zoom - 24);
+      el.wfVisualWrap.scrollTop = Math.max(0, minY * zoom - 24);
     }
     updateCanvasChrome(layout);
   }
@@ -3401,8 +3419,12 @@
     if (top) top.hidden = !(overflowY && wrap.scrollTop > 2);
     if (bottom) bottom.hidden = !(overflowY && wrap.scrollTop + wrap.clientHeight < wrap.scrollHeight - 2);
     const mini = document.getElementById("wf-minimap");
+    const mapToggle = document.getElementById("wf-map-toggle");
     if (!mini) return;
-    const show = overflowX || overflowY;
+    const overflow = overflowX || overflowY;
+    const phoneMap = window.innerWidth < 600;
+    if (mapToggle) mapToggle.hidden = !(phoneMap && overflow);
+    const show = overflow && (!phoneMap || minimapOpen());
     mini.hidden = !show;
     if (!show) return;
     const ctx = mini.getContext("2d");
@@ -3425,6 +3447,20 @@
       (wrap.clientWidth / zoom) * scale,
       (wrap.clientHeight / zoom) * scale
     );
+    updateMinimapFade();
+  }
+
+  function updateMinimapFade() {
+    const mini = document.getElementById("wf-minimap");
+    const svg = el.wfVisualSvg;
+    if (!mini || mini.hidden || !svg) return;
+    const miniBox = mini.getBoundingClientRect();
+    const hover = mini.matches(":hover");
+    const hit = [...svg.querySelectorAll(".vc-node rect")].some((rect) => {
+      const box = rect.getBoundingClientRect();
+      return box.left < miniBox.right && box.right > miniBox.left && box.top < miniBox.bottom && box.bottom > miniBox.top;
+    });
+    mini.classList.toggle("is-faded", hover || hit);
   }
 
   function bindMinimap() {
@@ -3444,6 +3480,22 @@
       wrap.scrollTop = Math.max(0, y * zoom - wrap.clientHeight / 2);
       sim.wfLab.userZoom = true;
       updateCanvasChrome(layout);
+    }
+    mini.addEventListener("pointerenter", () => mini.classList.add("is-faded"));
+    mini.addEventListener("pointerleave", () => updateMinimapFade());
+    const mapToggle = document.getElementById("wf-map-toggle");
+    if (mapToggle && mapToggle.dataset.bound !== "1") {
+      mapToggle.dataset.bound = "1";
+      mapToggle.addEventListener("click", () => {
+        const next = !minimapOpen();
+        safeStorageSet("amrsim.pref.minimap", next ? "1" : "0");
+        updateCanvasChrome(currentTreeLayout());
+        if (!sim.wfLab.userZoom) {
+          sim.wfLab.fitPending = true;
+          sim.wfLab.fitMode = "auto";
+          renderWfLab();
+        }
+      });
     }
     mini.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -3838,7 +3890,7 @@
       if (!sim.wfLab.userZoom && sim.wfLab.fitMode !== "all" && el.wfVisualWrap) {
         const avail = canvasAvail();
         const policy = TC.autoFitPolicy
-          ? TC.autoFitPolicy(layout, avail.w, avail.h, window.innerWidth <= 900)
+          ? TC.autoFitPolicy(layout, avail.w, avail.h, window.innerWidth <= 900, minimapInset())
           : { zoom: Math.min(1, avail.w / Math.max(1, layout.width), avail.h / Math.max(1, layout.height)) };
         const nextZoom = Number(Math.min(1, policy.zoom).toFixed(2));
         if (nextZoom !== sim.wfLab.zoom) {
@@ -3873,7 +3925,7 @@
           const fitted = currentTreeLayout();
           const avail = canvasAvail();
           const policy = TC.autoFitPolicy
-            ? TC.autoFitPolicy(fitted, avail.w, avail.h, window.innerWidth <= 900)
+            ? TC.autoFitPolicy(fitted, avail.w, avail.h, window.innerWidth <= 900, minimapInset())
             : { zoom: Math.min(1, avail.w / Math.max(1, fitted.width), avail.h / Math.max(1, fitted.height)) };
           const nextZoom = Number(Math.min(1, policy.zoom).toFixed(2));
           if (nextZoom !== sim.wfLab.zoom) {
@@ -4168,6 +4220,7 @@
     fitAllZoom(layout);
     renderWfLab();
     panTreeIntoView(layout);
+    if (el.vcZoomLabel) el.vcZoomLabel.textContent = Math.round(sim.wfLab.zoom * 100) + "%";
   });
   const relayoutBtn = document.getElementById("btn-vc-relayout");
   if (relayoutBtn) {
