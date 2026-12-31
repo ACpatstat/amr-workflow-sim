@@ -709,7 +709,7 @@
       errors.push({
         errorType: "LOAD_STATE_DESYNC",
         errorLevel: "FATAL",
-        errorDescription: "Deck photo-eye TRUE (" + robot.physicalLoad + ") while Fleet loadId is NULL.",
+        errorDescription: "Deck photo-eye 1 (" + robot.physicalLoad + ") while Fleet loadId is none.",
       });
     }
     if (robot.pathBlocked) {
@@ -1186,7 +1186,7 @@
             '<span>' + e.id + ' · ' + e.robotId + '</span>' +
             '<span class="sync-chip ' + (e.resolved ? "chip-ok" : "chip-error") + '">' + (e.resolved ? "RESOLVED" : "OPEN") + '</span>' +
           '</div>' +
-          '<div class="recon-desc">' + e.reason + ' (Physical: <strong>' + e.physicalLpn + '</strong> vs Fleet: <strong>' + (e.fleetLpn || "NULL") + '</strong>)' +
+          '<div class="recon-desc">' + e.reason + ' (Physical: <strong>' + e.physicalLpn + '</strong> vs Fleet: <strong>' + (e.fleetLpn || "none") + '</strong>)' +
             (e.partInfo ? ' &middot; <strong style="color:#fbbf24;">' + e.partInfo.partNumber + ' ' + e.partInfo.partName + ' · ' + e.partInfo.binLabel + ' (' + e.partInfo.binQty + ' pcs)</strong>' : "") + '</div>' +
           (e.resolved ? "" : '<button class="btn btn-success btn-sm recon-btn" data-exc="' + e.id + '" type="button">Handheld Scan &amp; Reconcile</button>') +
         '</div>'
@@ -1343,7 +1343,7 @@
       setPartBinStatus(m, "GHOST");
       sim.kpis.failedHandoffs += 1;
       robot.physicalLoad = null;
-      addLog("error", "fault", "[" + robot.id + " DROP REJECTED] Physical pallet offloaded at " + m.dest + " with loadId=NULL! Open WMS Exception requires Handheld Scan.");
+      addLog("error", "fault", "[" + robot.id + " DROP REJECTED] Physical pallet offloaded at " + m.dest + " with loadId=none. Open WMS Exception requires Handheld Scan.");
     } else {
       m.status = "COMPLETED";
       setPartBinStatus(m, "DELIVERED");
@@ -1429,7 +1429,7 @@
           robot.desync = true;
           sim.kpis.failedHandoffs += 1;
           createException(robot, "Mission boundary at BUF-02 wiped ephemeral loadId");
-          addLog("error", "fault", "[" + robot.id + " GHOST LOAD] Mission-scoped state wiped loadId -> NULL at BUF-02! Physical " + robot.physicalLoad + " still on deck (Photo-Eye only).");
+          addLog("error", "fault", "[" + robot.id + " GHOST LOAD] Mission-scoped state wiped loadId to none at BUF-02. Physical " + robot.physicalLoad + " still on deck (Photo-Eye only).");
         }
       } else {
         robot.fleetLoadId = robot.persistentLedgerId || robot.physicalLoad;
@@ -1515,7 +1515,7 @@
         sim.kpis.totalHandoffs += 1;
         sim.kpis.failedHandoffs += 1;
         createException(r, "CONV-PLC Handshake Timeout orphaned loadId (no 2PC)");
-        addLog("error", "fault", "[" + r.id + " PLC TIMEOUT · GHOST LOAD] TRANSFER_ACK dropped in Mode A! Physical " + r.physicalLoad + " orphaned with loadId=NULL.");
+        addLog("error", "fault", "[" + r.id + " PLC TIMEOUT · GHOST LOAD] TRANSFER_ACK dropped in Mode A. Physical " + r.physicalLoad + " orphaned with loadId=none.");
       }
       publishBrokerEvent(r.id, "state", buildVdaPacket(r), "FAULT PLC_TIMEOUT");
       renderAll();
@@ -1548,7 +1548,7 @@
         r.desync = true;
         sim.kpis.failedHandoffs += 1;
         createException(r, type + " purged stateless loadId while deck occupied");
-        addLog("error", "fault", "[" + r.id + " " + type + "] Stateless controller wiped loadId -> NULL while " + r.physicalLoad + " is still on deck!");
+        addLog("error", "fault", "[" + r.id + " " + type + "] Stateless controller wiped loadId to none while " + r.physicalLoad + " is still on deck.");
       }
     } else {
       addLog("warn", "fault", "[" + r.id + " " + type + "] Sonic T3L2 halted. " + (sim.mode === "persistent" ? "Persistent ledger preserved " + (r.persistentLedgerId || "empty deck") + "." : "Press Recover T3L2 to resume."));
@@ -2328,13 +2328,13 @@
     el.chipPhysical.textContent = r.desync ? "GHOST LOAD" : r.physicalLoad ? "OCCUPIED" : "CLEAR";
     const physPart = r.physicalLoad ? findPartInfoForLpn(r.physicalLoad) : null;
     el.valPhysical.textContent = r.physicalLoad ? r.physicalLoad + " on lift deck" + (physPart ? " · " + physPart.partNumber + " " + physPart.partName + " " + physPart.binLabel + " (" + physPart.binQty + " pcs)" + (physPart.materialGroup ? " · " + partMaterialText(physPart) + " · " + PARTS.handlingFlagsLabel(physPart) : "") : "") : "No physical load";
-    el.metaPhysical.textContent = "Photo-eye: " + (r.physicalLoad ? "TRUE" : "FALSE") + " · " + sensorTxt;
+    el.metaPhysical.textContent = "Photo-eye: " + (r.physicalLoad ? "1" : "0") + " · " + sensorTxt;
 
     el.cardFleet.className = "sync-card" + (r.desync ? " state-error" : r.fleetLoadId ? " state-ok" : "");
     el.chipFleet.className = "sync-chip " + (r.desync ? "chip-error" : r.fleetLoadId ? "chip-ok" : "chip-neutral");
-    el.chipFleet.textContent = r.desync ? "DESYNC / NULL" : r.fleetLoadId ? "TRACKED" : "IDLE";
+    el.chipFleet.textContent = r.desync ? "DESYNC / none" : r.fleetLoadId ? "TRACKED" : "IDLE";
     const fleetPart = r.fleetLoadId ? findPartInfoForLpn(r.fleetLoadId) : null;
-    el.valFleet.textContent = r.fleetLoadId ? "loadId: " + r.fleetLoadId + (fleetPart ? " · " + fleetPart.partNumber + " " + fleetPart.binLabel + (fleetPart.materialGroup ? " · " + fleetPart.materialGroup + " · " + fleetPart.binWeightKg + " kg" : "") : "") : "loadId: null";
+    el.valFleet.textContent = r.fleetLoadId ? "loadId: " + r.fleetLoadId + (fleetPart ? " · " + fleetPart.partNumber + " " + fleetPart.binLabel + (fleetPart.materialGroup ? " · " + fleetPart.materialGroup + " · " + fleetPart.binWeightKg + " kg" : "") : "") : "loadId: none";
     el.metaFleet.textContent = mode === "persistent"
       ? "Scope: Persistent Vehicle Asset Ledger"
       : "Scope: Mission-scoped (ephemeral)";
@@ -4810,7 +4810,7 @@
     PLC_TIMEOUT: {
       title: "PLC Conveyor Timeout",
       code: "PLC_TIMEOUT",
-      statelessImpact: "Stateless Mode A drops TRANSFER_ACK, clears fleet loadId -> NULL, and creates an orphaned Ghost Load on deck requiring manual floor intervention.",
+      statelessImpact: "Stateless Mode A drops TRANSFER_ACK, clears fleet loadId to none, and creates an orphaned Ghost Load on deck requiring manual floor intervention.",
       persistentImpact: "Persistent Asset-Ledger (Mode B) holds the LPN in 2PC PENDING_COMMIT while AI Auto-Recovery resets the 24V interlock, re-pulses TRANSFER_REQ, and completes the 6-LED handshake with 0 asset loss.",
       recoverySteps: [
         "Hold Asset LPN in 2PC PENDING_COMMIT (zero stateless loadId purge)",
@@ -4822,7 +4822,7 @@
     WIFI_DROP: {
       title: "Wi-Fi Roaming Drop",
       code: "WIFI_DROP",
-      statelessImpact: "Stateless Mode A loses MQTT session during AP roaming blackout and purges in-memory loadId -> NULL while the tote is still physically on the AMR deck.",
+      statelessImpact: "Stateless Mode A loses MQTT session during AP roaming blackout and purges in-memory loadId to none while the tote is still physically on the AMR deck.",
       persistentImpact: "Persistent Asset-Ledger (Mode B) retains the durable LPN binding across CONNECTIONBROKEN while AI Auto-Recovery buffers VDA 5050 state, re-authenticates on the next AP, and resumes transit seamlessly.",
       recoverySteps: [
         "Detect VDA 5050 CONNECTIONBROKEN; freeze mission state with durable LPN lock",
@@ -4834,7 +4834,7 @@
     ZONE_DEADLOCK: {
       title: "Zone-Lock Deadlock",
       code: "ZONE_DEADLOCK",
-      statelessImpact: "Stateless Mode A stalls both T3L2 units nose-to-nose in the contested aisle, aborts the lower-priority mission, and drops its loadId -> NULL.",
+      statelessImpact: "Stateless Mode A stalls both T3L2 units nose-to-nose in the contested aisle, aborts the lower-priority mission, and drops its loadId to none.",
       persistentImpact: "Persistent Asset-Ledger (Mode B) + AI Auto-Recovery assigns priority via mission urgency, backs the secondary T3L2 to a staging node without dropping either LPN, and reroutes via clear corridor.",
       recoverySteps: [
         "Detect dual-AMR aisle lock contention; hold both Persistent Asset LPNs safely",
@@ -4846,7 +4846,7 @@
     WEIGHT_MISMATCH: {
       title: "Bin Weight Mismatch",
       code: "WEIGHT_MISMATCH",
-      statelessImpact: "Stateless Mode A rejects the conveyor scale check, aborts transfer, and wipes loadId -> NULL — leaving an untraceable overweight bin stranded on deck.",
+      statelessImpact: "Stateless Mode A rejects the conveyor scale check, aborts transfer, and wipes loadId to none, leaving an untraceable overweight bin stranded on deck.",
       persistentImpact: "Persistent Asset-Ledger (Mode B) + AI Auto-Recovery pauses conveyor transfer, cross-checks deck load cell (+6.4 kg variance) against QPC/material catalog, binds a QC-HOLD tag to the LPN, and reroutes to inspection buffer with full traceability.",
       recoverySteps: [
         "Halt transfer on scale variance (+6.4 kg vs. QPC/material nominal weight)",
@@ -4911,7 +4911,7 @@
         r.desync = true;
         sim.kpis.failedHandoffs += 1;
         createException(r, "Zone-Lock Deadlock aborted stateless mission & orphaned " + lpn);
-        addLog("error", "fault", "[" + r.id + " ZONE DEADLOCK · STATELESS LOSS] Contested aisle stalled " + r.id + (partner ? " & " + partner.id : "") + "; stateless loadId wiped -> NULL!");
+        addLog("error", "fault", "[" + r.id + " ZONE DEADLOCK · STATELESS LOSS] Contested aisle stalled " + r.id + (partner ? " & " + partner.id : "") + "; stateless loadId wiped to none.");
       } else {
         addLog("warn", "fault", "[" + r.id + " ZONE DEADLOCK · LEDGER HELD] Contested aisle detected between " + r.id + (partner ? " & " + partner.id : "") + ". Persistent ledger preserving " + lpn + ".");
       }
@@ -4933,7 +4933,7 @@
         r.desync = true;
         sim.kpis.failedHandoffs += 1;
         createException(r, "Bin Weight Mismatch (+6.4 kg) dropped stateless loadId on " + lpn);
-        addLog("error", "fault", "[" + r.id + " WEIGHT MISMATCH · GHOST LOAD] Scale sensor (+6.4 kg) rejected transfer in Mode A and wiped loadId -> NULL for " + lpn + "!");
+        addLog("error", "fault", "[" + r.id + " WEIGHT MISMATCH · GHOST LOAD] Scale sensor (+6.4 kg) rejected transfer in Mode A and wiped loadId to none for " + lpn + ".");
       } else {
         addLog("warn", "fault", "[" + r.id + " WEIGHT MISMATCH · QC HOLD] Scale sensor (+6.4 kg) disagrees with QPC/material weight. Mode B holding " + lpn + " in Persistent Asset Ledger.");
       }
@@ -4953,7 +4953,7 @@
           time: nowShortTime(),
           status: sim.mode === "stateless" ? "err" : "info",
           text: sim.mode === "stateless"
-            ? "[MODE A · STATELESS] " + spec.title + " on " + r.id + " -> loadId wiped to NULL while " + lpn + " remains physically on deck!"
+            ? "[MODE A · STATELESS] " + spec.title + " on " + r.id + " -> loadId wiped to none while " + lpn + " remains physically on deck."
             : "[MODE B · PERSISTENT LEDGER] " + spec.title + " detected on " + r.id + " -> " + lpn + " safely locked in Persistent Asset Ledger.",
         },
       ],

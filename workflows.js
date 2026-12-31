@@ -651,14 +651,14 @@
         bb.deckOccupied = true;
         bb.physicalLpn = bb.partBinLpn || "LPN-401";
         if (bb.robotPos === "PICK-01") bb.pickedAtPick01 = true;
-        return { status: "SUCCESS", msg: "Raised lift deck at " + bb.robotPos + ": physically carrying " + bb.physicalLpn + " (photo-eye TRUE).", level: "ok" };
+        return { status: "SUCCESS", msg: "Raised lift deck at " + bb.robotPos + ": physically carrying " + bb.physicalLpn + " (photo-eye 1).", level: "ok" };
       }
 
       case "CHECK_DECK_SENSOR": {
         if (bb.deckOccupied) {
-          return { status: "SUCCESS", msg: "Photo-eye sensor confirmed deckOccupied = true.", level: "ok" };
+          return { status: "SUCCESS", msg: "Photo-eye sensor confirmed deckOccupied = 1.", level: "ok" };
         }
-        return { status: "FAILURE", msg: "Failed: Photo-eye sensor reports deckOccupied = false (deck is empty).", level: "error" };
+        return { status: "FAILURE", msg: "Failed: Photo-eye sensor reports deckOccupied = 0 (deck is empty).", level: "error" };
       }
 
       case "SCAN_LPN_RFID": {

@@ -2401,7 +2401,7 @@ html, body {
   grid-template-columns: 1fr;
 }
 .hero-workbench .wf-workspace-grid {
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: minmax(240px, 28%) minmax(0, 1fr);
   gap: 12px;
   padding: 12px;
 }
@@ -2514,8 +2514,8 @@ html, body {
 .wf-palette { gap: 0; }
 .wf-pal-group {
   display: grid;
-  grid-template-columns: 96px 1fr;
-  gap: 8px;
+  grid-template-columns: 1fr;
+  gap: 6px;
   align-items: start;
   background: transparent;
   border: 0;
@@ -2524,24 +2524,33 @@ html, body {
   padding: 8px 0;
 }
 .wf-pal-group-title {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   font-family: var(--mono);
   font-size: 11px;
+  font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
   margin: 0;
-  padding-top: 6px;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
 }
 .wf-pal-group.is-collapsed .wf-pal-btns { display: none; }
 .wf-pal-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .wf-pal-btn {
-  height: 26px;
-  padding: 0 8px;
+  min-height: 26px;
+  height: auto;
+  padding: 4px 8px;
   font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
   max-width: 100%;
   border-radius: 6px;
+  line-height: 1.2;
 }
 .wf-blackboard {
   display: grid;
