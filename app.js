@@ -3547,10 +3547,14 @@
     // 5. Blackboard Inspector
     const bb = runner.getBlackboard();
     function fmtBb(v) {
-      if (v === true || v === "true") return "1";
-      if (v === false || v === "false") return "0";
+      if (v === true || v === "true") return "1 (True)";
+      if (v === false || v === "false") return "0 (False)";
       if (v == null || v === "" || v === "null") return "none";
       return String(v);
+    }
+    function fmtLogic(v) {
+      if (v === true || v === 1 || v === "1" || v === "true") return "1 (True)";
+      return "0 (False)";
     }
     if (!sim.wfLab.prevBb) sim.wfLab.prevBb = {};
     const bbCards = [
@@ -3563,8 +3567,8 @@
     ];
     if (sim.wfLab.labId === "lab9") {
       bbCards.push(
-        { k: "hasLoad", v: fmtBb(bb.hasLoad), cls: bb.hasLoad === 1 ? "bb-ok" : "bb-err" },
-        { k: "inAutomatic", v: fmtBb(bb.inAutomatic), cls: bb.inAutomatic === 1 ? "bb-ok" : "bb-err" },
+        { k: "hasLoad", v: fmtLogic(bb.hasLoad), cls: bb.hasLoad === 1 ? "bb-ok" : "bb-err" },
+        { k: "inAutomatic", v: fmtLogic(bb.inAutomatic), cls: bb.inAutomatic === 1 ? "bb-ok" : "bb-err" },
         { k: "robotLoadId", v: fmtBb(bb.robotLoadId), cls: "" },
         { k: "fleetLocation", v: fmtBb(bb.fleetLocation), cls: "" }
       );
@@ -5144,7 +5148,7 @@
   const overflow = document.getElementById("sim-overflow");
   if (overflow) overflow.open = false;
 
-  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.4 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
+  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.5 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
   renderAll();
   requestAnimationFrame(tick);
 })();
