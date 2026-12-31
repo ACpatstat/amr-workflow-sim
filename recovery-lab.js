@@ -1,8 +1,8 @@
 (() => {
   "use strict";
 
-  // Sonic T3L2 AMR Fleet Simulator v11.2.2
-  // Lab: Manual Move → Lost Load Recovery
+  // Sonic T3L2 AMR Fleet Simulator v11.2.3
+  // Lab: Manual Move Recovery. A mismatched load record is one possible bug.
   // Follows the signed-off workflow (10 steps, decisions D1–D5) and VDA 5050 2.1.0.
 
   const LOAD_ID = "LPN-401";
@@ -2190,10 +2190,10 @@
     const hint = HINTS[state.hintKey] || HINTS.start;
     root.innerHTML =
       '<div class="rl-head">' +
-        '<div><span class="tag tag-cyan">v11.2.2 · RECOVERY LAB</span> <strong>Manual Move → Lost Load Recovery</strong></div>' +
+        '<div><span class="tag tag-cyan">v11.2.3 · RECOVERY LAB</span> <strong>Manual Move Recovery</strong></div>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-rl="close">Hide ×</button>' +
       "</div>" +
-      '<p class="rl-lead">An ' + "AMR" + " is a robot that moves carts by itself. " + esc(GLOSSARY.AMR) + " This lab walks a lost-load recovery after a manual move. Terms are explained the first time they appear. Logic uses 1/0 or on/off.</p>" +
+      '<p class="rl-lead">An ' + "AMR" + " is a robot that moves carts by itself. " + esc(GLOSSARY.AMR) + " This lab is one recovery exercise after a manual move. A mismatched load record is one possible bug. Terms are explained the first time they appear. Logic uses 1/0 or on/off.</p>" +
       '<div class="rl-toolbar">' +
         '<div class="rl-cases" role="tablist" aria-label="QA cases">' +
           Object.keys(CASES).map((id) => '<button type="button" class="rl-case' + (id === state.caseId ? " active" : "") + '" data-rl-case="' + id + '">Case ' + id + "</button>").join("") +

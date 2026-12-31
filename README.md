@@ -1,3 +1,8 @@
+## What's New in v11.2.3
+- The simulator is a workflow lab with many possible faults. A lost or mismatched load record is one of those faults, not the main story.
+- The first screen leads with the Workflow Lab and the factory floor. Open faults count blocked paths, PLC timeouts, and load-record mismatches together.
+- The Manual Move Lab is still available as one recovery exercise.
+
 ## What's New in v11.2.2
 - The Workflow Lab and the live factory floor sit together at the top. On a wide screen they sit side by side. On a phone they stack, lab first, then the floor.
 - Running a workflow still drives T3L2-07 on the floor, so you can build a tree and watch the robot and loads react.
@@ -42,7 +47,7 @@
 
 **Live Demo:** https://acpatstat.github.io/amr-workflow-sim/
 
-An interactive, zero-dependency dark-mode **Sonic T3L2 multi-AMR SCADA/HMI simulator** and **Beginner Behavior Tree Workflow Debug Lab** demonstrating why Autonomous Mobile Robots lose asset/load state across factory workflows — and letting you build, step through, and debug AMR Behavior Trees yourself!
+An interactive, zero-dependency dark-mode **Sonic T3L2 multi-AMR SCADA/HMI simulator** and **Beginner Behavior Tree Workflow Debug Lab**. Build a workflow, watch the factory floor, and debug many possible faults. A lost or mismatched load record is one possible bug.
 
 ## What's New in v6 — Workflow Tree Builder & Beginner Debug Lab
 
@@ -52,7 +57,7 @@ An interactive, zero-dependency dark-mode **Sonic T3L2 multi-AMR SCADA/HMI simul
 - **Step-by-Step Debugger & Live Blackboard:**
   - **▶ Run Tree**, **⏭ Step Next**, **⏸ Pause**, and **↺ Reset Run** drive **`T3L2-07` live on the 2D SVG factory floor**, toggle **CONV-PLC LEDs**, and stream **VDA 5050 MQTT packets** while updating the live Blackboard (`robotPos`, `deckOccupied`, `scannedLpn`, `boundLoadId`, `wmsLedgerLoadId`, `plcReady / plcAck`).
 - **5 Progressive Beginner Debug Labs (with Auto-Pass Verification & Hints):**
-  1. **Level 1 (Start Here): The Ghost Load Bug** — Fix a 4-node workflow that drops pallets with `boundLoadId = null`.
+  1. **Level 1: Missing load bind** — Fix a 4-node workflow that drops pallets with `boundLoadId = null`. This is one possible bug.
   2. **Level 2: Wrong Order (Backwards Lift & Early Wipe)** — Remove `CLEAR_LOAD_LOCAL` and fix `LIFT_DOWN` running before `MOVE_TO DROP-04`.
   3. **Level 3: Fault Recovery with a Fallback Branch** — Recover `boundLoadId` after a simulated mid-transit Wi-Fi glitch.
   4. **Level 4: Conveyor PLC Handshake Bug** — Insert the 3-step electrical handshake (`WAIT_PLC_READY` → `SEND_TRANSFER_REQ` → `WAIT_TRANSFER_ACK`) before `RELEASE_LOAD_ON_ACK`.

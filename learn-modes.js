@@ -14,7 +14,7 @@
         "A load ID is the name of one cart or pallet, such as LPN-401. LPN means license plate number.",
       ],
       casual: [
-        "Use the floor to watch missions, robot mode, and load location. Open a lab when you want a guided fault.",
+        "Use the floor to watch missions, robot mode, and load location. Open a lab when you want one guided fault. Many different faults are possible.",
       ],
       advanced: [
         "Mode A is mission-scoped and can drop loadId at a boundary. Mode B keeps a persistent ledger. Compare both before you trust a single screen.",
@@ -39,9 +39,10 @@
     },
     {
       id: "recovery",
-      title: "3. Lost Load Recovery",
+      title: "3. Manual move recovery",
       beginner: [
-        "This lab starts when someone pushes a robot, or moves a cart, during a job.",
+        "This lab is one recovery exercise. It starts when someone pushes a robot, or moves a cart, during a job.",
+        "A lost or mismatched load record is one possible bug. Other labs cover blocked paths, PLC timeouts, and wrong routes.",
         "Pause holds a job so it can continue. Cancel deletes the job. Those are different choices.",
         "Before you release the robot, the fleet record, the WMS record, and the cart scan must name the same place.",
       ],

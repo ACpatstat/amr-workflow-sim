@@ -312,7 +312,7 @@
 
         '<div class="tut-card">' +
           '<h4>2. The Blackboard (Robot Memory)</h4>' +
-          '<p>Think of the <strong>Blackboard</strong> as the robot&apos;s live scratchpad. Ghost Loads happen when the <em>Physical Deck</em>, <em>Fleet Memory</em>, and <em>WMS Ledger</em> disagree:</p>' +
+          '<p>Think of the <strong>Blackboard</strong> as the robot&apos;s live scratchpad. One possible bug is a load-record mismatch, when the <em>Physical Deck</em>, <em>Fleet Memory</em>, and <em>WMS Ledger</em> disagree:</p>' +
           '<table class="tut-table mono">' +
             '<tr><th>Key</th><th>What It Tracks</th></tr>' +
             '<tr><td>robotPos</td><td>Current station on the factory floor</td></tr>' +
@@ -340,7 +340,7 @@
         '<div class="tut-card">' +
           '<h4>5. No-Spoilers Lab Briefings (Symptoms &amp; Goals)</h4>' +
           '<ul class="tut-briefings">' +
-            '<li><strong>Level 1 (The Ghost Load Bug):</strong> <em>Symptom:</em> Drop rejected at outbound station. <em>Goal:</em> Deliver pallet cleanly with zero Ghost Loads.</li>' +
+            '<li><strong>Level 1 (Missing load bind):</strong> <em>Symptom:</em> Drop rejected at outbound station. <em>Goal:</em> Bind the load record and deliver the pallet. This is one possible bug.</li>' +
             '<li><strong>Level 2 (Wrong Order):</strong> <em>Symptom:</em> Workflow fails early and memory clears unexpectedly. <em>Goal:</em> Clean up ordering and deliver to DROP-04 intact.</li>' +
             '<li><strong>Level 3 (Fault Recovery):</strong> <em>Symptom:</em> Mid-transit Wi-Fi glitch erases local memory. <em>Goal:</em> Restore digital asset identity before dropping.</li>' +
             '<li><strong>Level 4 (PLC Handshake):</strong> <em>Symptom:</em> Conveyor rejects release with handshake error. <em>Goal:</em> Complete full electrical interlock handshake cleanly.</li>' +
