@@ -1,5 +1,6 @@
 ## What's New in v11.2.5
 - User-facing logic values show Python `True (1)` and `False (0)`. Missing values show `None`. Raw JSON exports still use true, false, and null.
+- Agents in this repo follow `.cursor/rules/python-logic-style.mdc`: True/False first, then 1/0, with `and` / `or` / `not` in code.
 - The Workflow Lab has a Python tab that turns the nodes you placed into commented Python, with Copy and Download .py.
 
 ## What's New in v11.2.4
@@ -36,7 +37,7 @@
 - Pause/recover keeps a paused mission held and resumable after a manual move. The workflow suspends instead of cancelling, and records do not roll back to lineside.
 - REC holds the load as on robot, unconfirmed. Cart scan waits until `positionInitialized` is 1, then the confirmed scan reconciles WMS.
 - Case F starts with fleet and WMS still showing the load on the robot.
-- Learner-facing logic labels use 1/0. The VDA JSON snapshot notes that true = 1.
+- Learner-facing logic labels use True (1) and False (0). The VDA JSON snapshot still prints true, false, and null.
 
 ## What's New in v11.1
 - **Manual Move → Lost Load Recovery lab:** beginner recovery workflow after an operator pushes, jogs, or e-stops a T3L2 that is on a mission or carrying a load. Cases A–G, decisions D1–D5, VDA 5050 2.1.0 state, three-way ledger reconciliation, and a fleet-vs-WMS debug view.

@@ -89,10 +89,10 @@
 
     <div class="lab-toolbar" id="lab-toolbar">
       <div class="lab-tabs" role="tablist" aria-label="Labs">
-        <button id="btn-open-wf-lab" class="lab-tab active" type="button" role="tab" aria-selected="true">Workflow</button>
-        <button id="btn-open-ai-lab" class="lab-tab" type="button" role="tab" aria-selected="false">AI Dispatcher</button>
-        <button id="btn-open-parts" class="lab-tab" type="button" role="tab" aria-selected="false">Parts &amp; QPC</button>
-        <button id="btn-open-recovery-lab" class="lab-tab" type="button" role="tab" aria-selected="false">Manual Move</button>
+        <button id="btn-open-wf-lab" class="lab-tab active" type="button" role="tab" aria-selected="true" tabindex="0">Workflow</button>
+        <button id="btn-open-ai-lab" class="lab-tab" type="button" role="tab" aria-selected="false" tabindex="-1">AI Dispatcher</button>
+        <button id="btn-open-parts" class="lab-tab" type="button" role="tab" aria-selected="false" tabindex="-1">Parts &amp; QPC</button>
+        <button id="btn-open-recovery-lab" class="lab-tab" type="button" role="tab" aria-selected="false" tabindex="-1">Manual Move</button>
         <button id="btn-open-config" class="lab-tab" type="button">T3L2 Config</button>
         <button id="btn-open-benchmark" class="lab-tab" type="button">Run A/B</button>
       </div>
@@ -765,6 +765,55 @@
             </svg>
           </div>
 
+        <!-- CONTROLS PANEL -->
+          <div class="fleet-sim-label">Fleet simulation</div>
+        <div class="fleet-sim-toolbar" id="sim-controls-bar" aria-label="Fleet simulation">
+          <div class="controls-row">
+            <div class="control-group">
+              <span class="group-label">PLAYBACK &amp; WORKLOAD</span>
+              <div class="btn-row">
+                <button id="btn-play" class="btn btn-primary" type="button">&#9654; Play Fleet</button>
+                <button id="btn-demo-wave" class="btn btn-secondary" type="button">+ Demo Wave</button>
+                <button id="btn-stress-test" class="btn btn-warn" type="button">+6 Stress Test</button>
+                <button id="btn-reset" class="btn btn-ghost" type="button">&#8634; Reset</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <span class="group-label">SPEED <strong class="mono" id="speed-label">1.0x</strong></span>
+              <div class="speed-btns" role="group" aria-label="Playback Speed">
+                <button class="speed-btn" data-speed="0.5" type="button">0.5x</button>
+                <button class="speed-btn active" data-speed="1" type="button">1x</button>
+                <button class="speed-btn" data-speed="2" type="button">2x</button>
+                <button class="speed-btn" data-speed="4" type="button">4x</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <span class="group-label">A* FLOOR OBSTACLES</span>
+              <div class="btn-row">
+                <button id="btn-drop-forklift" class="btn btn-warn" type="button">Drop Forklift Blockage</button>
+                <button id="btn-clear-obstacles" class="btn btn-ghost" type="button">Clear Obstacles</button>
+              </div>
+            </div>
+          </div>
+
+                    <div class="controls-row controls-row-divider">
+            <div class="control-group fault-group">
+              <span class="group-label">FAULT INJECTION (<span id="fault-target-label">T3L2-07</span>)</span>
+              <div class="btn-row">
+                <button id="btn-fault-estop" class="btn btn-danger" type="button">E-Stop</button>
+                <button id="btn-fault-wifi" class="btn btn-warn" type="button">Wi-Fi Drop</button>
+                <button id="btn-fault-abort" class="btn btn-danger" type="button">Mission Abort</button>
+                <button id="btn-fault-plc" class="btn btn-danger" type="button">PLC Handshake Timeout</button>
+                <button id="btn-drain-bat" class="btn btn-warn" type="button">Low Battery</button>
+                <button id="btn-recover" class="btn btn-success" type="button" disabled>Recover T3L2</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        </div>
+
           <!-- SHIFT TIMELINE SCRUBBER & INCIDENT REPLAY BAR -->
           <div id="timeline-panel" class="timeline-bar" data-panel="timeline" aria-label="Shift Timeline Scrubber and Incident Replay">
             <div class="timeline-top">
@@ -786,7 +835,7 @@
           </div>
 
           <!-- 3-WAY SOURCE OF TRUTH SYNC BAR -->
-          <p id="ledger-line" class="ledger-line">Deck: empty · Fleet: idle · WMS: DOCK</p>
+          <p id="ledger-line" class="ledger-line">Deck: no load · Fleet: idle · WMS: DOCK</p>
           <div class="sync-grid" data-panel="state-cards" aria-label="Three-Way State Synchronization for Selected Sonic T3L2">
             <div class="sync-card" id="card-physical">
               <div class="sync-head">
@@ -815,7 +864,6 @@
               <div class="sync-meta" id="meta-wms">ACKs: awaiting mission</div>
             </div>
           </div>
-        </div>
 
         <!-- FLEET SELECTOR STRIP -->
         <div class="panel fleet-strip-panel" data-panel="fleet">
@@ -1184,59 +1232,6 @@
     </details>
 
   </div>
-
-        <!-- CONTROLS PANEL -->
-        <div class="panel controls-panel" id="sim-controls-bar">
-          <div class="controls-row">
-            <div class="control-group">
-              <span class="group-label">PLAYBACK &amp; WORKLOAD</span>
-              <div class="btn-row">
-                <button id="btn-play" class="btn btn-primary" type="button">&#9654; Play Fleet</button>
-                <button id="btn-demo-wave" class="btn btn-secondary" type="button">+ Demo Wave</button>
-                <button id="btn-stress-test" class="btn btn-warn" type="button">+6 Stress Test</button>
-                <button id="btn-reset" class="btn btn-ghost" type="button">&#8634; Reset</button>
-              </div>
-            </div>
-
-            <div class="control-group">
-              <span class="group-label">SPEED <strong class="mono" id="speed-label">1.0x</strong></span>
-              <div class="speed-btns" role="group" aria-label="Playback Speed">
-                <button class="speed-btn" data-speed="0.5" type="button">0.5x</button>
-                <button class="speed-btn active" data-speed="1" type="button">1x</button>
-                <button class="speed-btn" data-speed="2" type="button">2x</button>
-                <button class="speed-btn" data-speed="4" type="button">4x</button>
-              </div>
-            </div>
-
-            <div class="control-group">
-              <span class="group-label">A* FLOOR OBSTACLES</span>
-              <div class="btn-row">
-                <button id="btn-drop-forklift" class="btn btn-warn" type="button">Drop Forklift Blockage</button>
-                <button id="btn-clear-obstacles" class="btn btn-ghost" type="button">Clear Obstacles</button>
-              </div>
-            </div>
-          </div>
-
-          <details class="sim-overflow" id="sim-overflow">
-            <summary>More</summary>
-            <div class="sim-overflow-body">
-          <div class="controls-row controls-row-divider">
-            <div class="control-group fault-group">
-              <span class="group-label">FAULT INJECTION (<span id="fault-target-label">T3L2-07</span>)</span>
-              <div class="btn-row">
-                <button id="btn-fault-estop" class="btn btn-danger" type="button">E-Stop</button>
-                <button id="btn-fault-wifi" class="btn btn-warn" type="button">Wi-Fi Drop</button>
-                <button id="btn-fault-abort" class="btn btn-danger" type="button">Mission Abort</button>
-                <button id="btn-fault-plc" class="btn btn-danger" type="button">PLC Handshake Timeout</button>
-                <button id="btn-drain-bat" class="btn btn-warn" type="button">Low Battery</button>
-                <button id="btn-recover" class="btn btn-success" type="button" disabled>Recover T3L2</button>
-              </div>
-            </div>
-          </div>
-            </div>
-          </details>
-        </div>
-
 
   <!-- TOAST NOTIFICATION -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

@@ -37,7 +37,7 @@
     payload: "The payload sensor is the robot's on/off detector for 'is a load sitting on my deck right now?' On means a load is present. Off means the deck is empty.",
     cartScan: "A cart ID scan reads the label on the cart (RFID or QR). RFID is a radio tag. QR is a square barcode. The scan proves which cart is where.",
     localizationScore: "localizationScore is a number from 0 to 1 that estimates how sure the robot is about its map position. 0 means unknown. 1 means fully known. VDA 5050 says this value is only for logging and visualization, so this lab never uses it to decide whether the robot may be released.",
-    positionInitialized: "positionInitialized is a required VDA 5050 true/false field on agvPosition. 1 means the robot's map position has been initialized. 0 means it has not. This lab blocks release until positionInitialized is 1.",
+    positionInitialized: "positionInitialized is a required VDA 5050 true/false field on agvPosition. True (1) means the robot's map position has been initialized. False (0) means it has not. This lab blocks release until positionInitialized is True (1).",
     initPosition: "initPosition is the VDA 5050 instant action that resets the robot's pose. Its parameters are x, y, theta, mapId, and lastNodeId. Its actionStatus goes INITIALIZING, then FINISHED or FAILED.",
     loads: "loads[] is the VDA 5050 list of loads the robot is carrying. If the robot cannot tell whether it has a load, the whole loads field is omitted. An empty list [] means the robot is unloaded. Those two states are not the same.",
     loadIdEmpty: "Each load has loadId, loadType, and loadPosition. If the robot can identify loads but has not identified this one yet, loadId is an empty string.",
@@ -296,7 +296,7 @@
         localizationScore: 0.71,
       },
       brief:
-        "Core plant workflow. T3L2-07 is carrying CART-401 / LPN-401. Watch the node tree: Start, Track Load, Load at Lineside?, Load on Robot?, Load at Tophatt?, Tophatt Vacant?, Track Load In Location. After a jog, read the Load on Robot? constraint with live 1/0 values.",
+        "Core plant workflow. T3L2-07 is carrying CART-401 / LPN-401. Watch the node tree: Start, Track Load, Load at Lineside?, Load on Robot?, Load at Tophatt?, Tophatt Vacant?, Track Load In Location. After a jog, read the Load on Robot? constraint with live True (1) and False (0) values.",
     },
     W2: {
       id: "W2",
@@ -441,7 +441,7 @@
         localizationScore: 0.84,
       },
       brief:
-        "The robot is carrying CART-401. Robot.LOAD_ID currently reads LPN-999. One OR branch compares Robot.LOAD_ID to LOAD_ID. Watch that comparison with live 1/0 values, then decide what LOAD_ID should mean.",
+        "The robot is carrying CART-401. Robot.LOAD_ID currently reads LPN-999. One OR branch compares Robot.LOAD_ID to LOAD_ID. Watch that comparison with live True (1) and False (0) values, then decide what LOAD_ID should mean.",
     },
     REC: {
       id: "REC",
@@ -517,7 +517,7 @@
     recon: "Line up the three columns by load ID LPN-401. Release stays blocked while any column names a different place, or while the load is unknown.",
     debug: "Start at the top of both logs. Find the first timestamp where the fleet location for LPN-401 and the WMS location for LPN-401 are not the same, or where one system moved the record and the other did not.",
     escalate: "If the payload sensor and the cart scan disagree, or a fixed record jumps back, which role is allowed to override a load record?",
-    plant: "Open the constraint view. HAS_LOAD is one input of an AND. Which other input is 0 after the jog? If any AND input is 0, what happens to Load on Robot??",
+    plant: "Open the constraint view. HAS_LOAD is one input of an AND. Which other input is False (0) after the jog? If any AND input is False (0), what happens to Load on Robot??",
     fix: "If HAS_LOAD is still 1, should a mode or group flag be allowed to answer the question 'is the load on the robot?' Where does FAIL currently send the load record?",
     tautology: "Look at both sides of Robot.LOAD_ID == LOAD_ID. If LOAD_ID resolves to the robot's own LOAD_ID, can that comparison ever be 0? What ID should the tracked load contribute?",
     recover: "VDA 5050 clears the order when the robot enters MANUAL. loads[] is a separate report and is not wiped by that clear. After a jog, should the load record jump back to lineside, or wait in an unconfirmed state until a scan?",
@@ -1050,7 +1050,7 @@
     state.phase = "after_move";
     let msg = "Step 2–4 happened. ";
     if (state.caseId === "G") {
-      msg += "The robot stayed idle at BAY-1. There was no mission, so Pause did not mark the robot paused and did not create an order. paused is 0 and order present is 0. ";
+      msg += "The robot stayed idle at BAY-1. There was no mission, so Pause did not mark the robot paused and did not create an order. paused is False (0) and order present is False (0). ";
     } else {
       msg += "operatingMode is now " + state.operatingMode + ". ";
       if (state.d1 === "pause") {
@@ -1088,7 +1088,7 @@
       }
     } else {
       if (reallyLost) {
-        setFeedback("You marked the robot as not lost. Look again: map pin=" + state.robotMap + ", floor=" + state.robotFloor + ", positionInitialized=" + state.positionInitialized + ". Release will stay blocked while positionInitialized is 0. Do you want to change this decision?");
+        setFeedback("You marked the robot as not lost. Look again: map pin=" + state.robotMap + ", floor=" + state.robotFloor + ", positionInitialized=" + (window.PyLabels ? window.PyLabels.boolText(state.positionInitialized) : state.positionInitialized) + ". Release will stay blocked while positionInitialized is False (0). Do you want to change this decision?");
         state.phase = "d2_retry";
         state.step = 5;
       } else {
@@ -1313,7 +1313,7 @@
     advance(1);
     if (state.positionInitialized !== 1) {
       state.blocked = 1;
-      setFeedback("Release blocked. positionInitialized is 0. localizationScore is " + state.localizationScore.toFixed(2) + ", but that number is only for logging and visualization. Re-localize until positionInitialized is 1.");
+      setFeedback("Release blocked. positionInitialized is False (0). localizationScore is " + state.localizationScore.toFixed(2) + ", but that number is only for logging and visualization. Re-localize until positionInitialized is True (1).");
       render();
       return;
     }
@@ -1410,7 +1410,7 @@
     return [
       { id: "g1", label: "1. Mission paused, cancelled, or e-stopped (or cart-only case started)", ok: state.d1 != null },
       { id: "g2", label: "2. Manual move or cart move injected and new mode or location observed", ok: state.phase !== "brief" && state.phase !== "d1" && state.fleetLog.length > 2 },
-      { id: "g3", label: "3. Robot positionInitialized is 1 before release", ok: state.positionInitialized === 1 && (state.released === 1 || state.d2 != null) },
+      { id: "g3", label: "3. Robot positionInitialized is True (1) before release", ok: state.positionInitialized === 1 && (state.released === 1 || state.d2 != null) },
       { id: "g4", label: "4. Load checked with payload sensor and cart scan", ok: state.sensorRead === 1 && (state.cartScan === CART_ID || state.loadUnknown === 1) },
       { id: "g5", label: "5. Fleet, WMS, and sensor agree on " + LOAD_ID, ok: threeAgree() },
       { id: "g6", label: "6. Release stayed blocked until the three records agreed", ok: state.released === 1 },
@@ -1813,7 +1813,7 @@
   function renderFixChoices() {
     const unlocked = state.foundFirstZero === 1 && state.cancelFound === 1;
     if (!unlocked) {
-      return '<div class="rl-fix" id="rl-fix-view"><h5>Fix-it exercise</h5><p>The fix choices stay hidden until you mark the first 0 in the constraint and answer who cancelled the run.</p></div>';
+      return '<div class="rl-fix" id="rl-fix-view"><h5>Fix-it exercise</h5><p>The fix choices stay hidden until you mark the first False (0) in the constraint and answer who cancelled the run.</p></div>';
     }
     function choice(group, id, label) {
       return '<button type="button" class="btn btn-sm" data-rl-fixchoice="' + group + '" data-choice="' + id + '">' + label + "</button>";
@@ -1836,7 +1836,7 @@
         "</div>" +
         "<p>If the robot is not ready, what should the ready check do?</p>" +
         '<div class="rl-actions">' +
-          choice("wait", "retry", "Wait and retry until position initialized is 1 and the robot is automatic") +
+          choice("wait", "retry", "Wait and retry until position initialized is True (1) and the robot is automatic") +
           choice("wait", "fail", "Fail once and stop") +
           choice("wait", "skip", "Skip the ready check") +
         "</div>" +
@@ -1892,7 +1892,7 @@
     ).join("");
     const leafHtml = c.leaves.map((lf) => {
       const first = state.foundFirstZero && c.firstZero === lf.id ? " rl-first-zero" : "";
-      const found = state.foundFirstZero && c.firstZero === lf.id ? '<em>you marked this 0</em>' : "";
+      const found = state.foundFirstZero && c.firstZero === lf.id ? '<em>you marked this False (0)</em>' : "";
       return '<button type="button" class="rl-leaf' + first + '" data-rl-leaf="' + esc(lf.id) + '"><span>' + esc(lf.label) + '</span><strong class="mono">' + pyBit(lf.value) + "</strong>" + found + "</button>";
     }).join("");
     const listHtml =
@@ -1912,7 +1912,7 @@
     return (
       '<div class="rl-plant" id="rl-plant-view">' +
         "<h4>Plant workflow and Load on Robot? constraint</h4>" +
-        '<p class="small-muted">Complete means the node ran. SUCCESS or FAIL is a separate result. Cancelled can mean the whole run was cancelled. Logic uses 1/0.</p>' +
+        '<p class="small-muted">Complete means the node ran. SUCCESS or FAIL is a separate result. Cancelled can mean the whole run was cancelled. Logic uses True (1) and False (0).</p>' +
         explainOnce("HAS_LOAD") +
         explainOnce("CARRIER_ID") +
         explainOnce("IN_AUTO") +
@@ -2025,7 +2025,7 @@
         enterManual();
       }
       applyPlantAfterJog();
-      setFeedback("The robot was jogged. Read the constraint 1/0 values, the node status and result, and the RUN_CANCEL or RUN_PAUSE line in the log.");
+      setFeedback("The robot was jogged. Read the constraint True (1) and False (0) values, the node status and result, and the RUN_CANCEL or RUN_PAUSE line in the log.");
       render();
       return true;
     }
@@ -2060,7 +2060,7 @@
     }
     if (act === "rec-scan") {
       if (state.positionInitialized !== 1) {
-        setFeedback("Cart scan is blocked. positionInitialized is 0. Re-localize first, then scan.");
+        setFeedback("Cart scan is blocked. positionInitialized is False (0). Re-localize first, then scan.");
         render();
         return true;
       }
@@ -2124,7 +2124,7 @@
       leaveManualToAuto();
       state.inAutomatic = 1;
       runPlantWorkflow();
-      setFeedback("Robot is back in AUTOMATIC. IN_AUTOMATIC_OP_MODE is 1. If Robot Ready? is waiting, read its result now.");
+      setFeedback("Robot is back in AUTOMATIC. IN_AUTOMATIC_OP_MODE is True (1). If Robot Ready? is waiting, read its result now.");
       render();
       return true;
     }
@@ -2163,7 +2163,7 @@
       return "Next: Step 2 of 10. Click Jog robot and re-run, then watch operatingMode.";
     }
     if (/^W|^FIX$|^REC$/.test(state.caseId) && state.plantJogged && !state.foundFirstZero) {
-      return "Next: tap the first constraint row whose value is 0.";
+      return "Next: tap the first constraint row whose value is False (0).";
     }
     if (/^W|^FIX$|^REC$/.test(state.caseId) && state.foundFirstZero && !state.cancelFound) {
       return "Next: answer who cancelled the run.";
@@ -2198,7 +2198,7 @@
         '<div><span class="tag tag-cyan">v11.2.5 · RECOVERY LAB</span> <strong>Manual Move Recovery</strong></div>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-rl="close">Hide ×</button>' +
       "</div>" +
-      '<p class="rl-lead">An ' + "AMR" + " is a robot that moves carts by itself. " + esc(GLOSSARY.AMR) + " This lab is one recovery exercise after a manual move. A mismatched load record is one possible bug. Terms are explained the first time they appear. Logic uses 1/0 or on/off.</p>" +
+      '<p class="rl-lead">An ' + "AMR" + " is a robot that moves carts by itself. " + esc(GLOSSARY.AMR) + " This lab is one recovery exercise after a manual move. A mismatched load record is one possible bug. Terms are explained the first time they appear. Logic uses True (1) and False (0), or on/off.</p>" +
       '<div class="rl-toolbar">' +
         '<div class="rl-cases" role="tablist" aria-label="QA cases">' +
           Object.keys(CASES).map((id) => '<button type="button" class="rl-case' + (id === state.caseId ? " active" : "") + '" data-rl-case="' + id + '">Case ' + id + "</button>").join("") +
@@ -2236,7 +2236,7 @@
           '<span title="Lineside is the pickup spot next to the line. In this lab that spot is PICK-01.">Lineside</span> · ' +
           '<span title="LPN means license plate number, the load ID on the cart.">LPN</span> · ' +
           '<span title="CARRIER_ID is the cart ID on the job.">CARRIER_ID</span> · ' +
-          '<span title="HAS_GROUP_ID is a 1/0 flag that says whether the robot belongs to a named group.">HAS_GROUP_ID</span> · ' +
+          '<span title="HAS_GROUP_ID is a True (1) or False (0) flag that says whether the robot belongs to a named group.">HAS_GROUP_ID</span> · ' +
           '<span title="WMS means warehouse management system, the software that records where loads are.">WMS</span> · ' +
           '<span title="Jog means moving the robot by hand.">jog</span> · ' +
           '<span title="VDA 5050 is the message format robots and fleet software use to talk to each other.">VDA 5050</span>' +
@@ -2327,7 +2327,7 @@
         setFeedback("You marked a 0. Check whether any earlier condition is also 0. The fix choices stay hidden until the cancel source is answered too.");
       } else {
         state.foundFirstZero = 0;
-        setFeedback("That condition is not the first 0. Read the constraint from the top and tap the first condition whose value is 0.");
+        setFeedback("That condition is not the first False (0). Read the constraint from the top and tap the first condition whose value is False (0).");
       }
       render();
       return;

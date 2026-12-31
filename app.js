@@ -2352,7 +2352,10 @@
     el.metaWms.textContent = "ACKs: pick=" + (r.acks.pick ? "OK" : "—") + " · transit=" + (r.acks.transit ? "OK" : "—") + " · drop=" + (r.acks.drop ? "OK" : "—");
     const ledger = document.getElementById("ledger-line");
     if (ledger) {
-      ledger.textContent = "Deck: " + (r.physicalLoad ? "loaded" : "empty") + " · Fleet: " + (r.fleetLoadId ? "tracked" : "idle") + " · WMS: " + (r.wmsLocation || "DOCK");
+      const summary = "Deck: " + (r.physicalLoad ? "loaded" : "no load") + " · Fleet: " + (r.fleetLoadId ? "tracked" : "idle") + " · WMS: " + (r.wmsLocation || "DOCK");
+      ledger.textContent = summary;
+      const headerSummary = document.getElementById("ledger-summary");
+      if (headerSummary) headerSummary.textContent = summary;
     }
 
     if (sim.jsonView === "factsheet" && BROKER) {
@@ -3202,7 +3205,7 @@
               nodes
                 .map(
                   (n) =>
-                    '<button type="button" draggable="true" class="wf-pal-btn cat-' + n.category + '" data-ntype="' + n.type + '" title="' + n.desc + '">' +
+                    '<button type="button" draggable="true" class="wf-pal-btn cat-' + n.category + (String(n.label).length > 14 ? " wide" : "") + '" data-ntype="' + n.type + '" title="' + n.desc + '">' +
                       n.label +
                     '</button>'
                 )
@@ -3658,10 +3661,20 @@
     toggleAiLab(id === "ai");
     togglePartsPanel(id === "parts");
     toggleRecoveryLab(id === "recovery");
-    if (el.btnOpenWfLab) el.btnOpenWfLab.classList.toggle("active", id === "workflow");
-    if (el.btnOpenAiLab) el.btnOpenAiLab.classList.toggle("active", id === "ai");
-    if (el.btnOpenParts) el.btnOpenParts.classList.toggle("active", id === "parts");
-    if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.classList.toggle("active", id === "recovery");
+    const tabs = [
+      { el: el.btnOpenWfLab, on: id === "workflow" },
+      { el: el.btnOpenAiLab, on: id === "ai" },
+      { el: el.btnOpenParts, on: id === "parts" },
+      { el: el.btnOpenRecoveryLab, on: id === "recovery" },
+    ];
+    tabs.forEach((tab) => {
+      if (!tab.el) return;
+      tab.el.classList.toggle("active", tab.on);
+      if (tab.el.getAttribute("role") === "tab") {
+        tab.el.setAttribute("aria-selected", tab.on ? "true" : "false");
+        tab.el.tabIndex = tab.on ? 0 : -1;
+      }
+    });
   }
   el.btnOpenWfLab.addEventListener("click", () => showLab("workflow"));
   el.btnCloseWfLab.addEventListener("click", () => showLab("workflow"));
@@ -3669,7 +3682,7 @@
     el.btnWfJog.addEventListener("click", () => {
       sim.wfLab.jogged = !sim.wfLab.jogged;
       resetWfRunner();
-      showToast(sim.wfLab.jogged ? "Robot jogged. Automatic mode is 0." : "Robot returned to automatic mode.");
+      showToast(sim.wfLab.jogged ? "Robot jogged. Automatic mode is False (0)." : "Robot returned to automatic mode.");
     });
   }
   toggleWfLab(true, { skipScroll: true });
@@ -5183,8 +5196,17 @@
     }
   }
   if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => showLab("recovery"));
-  const overflow = document.getElementById("sim-overflow");
-  if (overflow) overflow.open = false;
+  document.addEventListener("amr-panel-toggle", (e) => {
+    if (!e.detail || e.detail.id !== "floor" || !e.detail.open) return;
+    requestAnimationFrame(() => {
+      const svg = document.getElementById("floor-svg");
+      if (svg) {
+        svg.style.width = "100%";
+        svg.style.height = "auto";
+      }
+      renderAll();
+    });
+  });
 
   addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.5 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
   renderAll();

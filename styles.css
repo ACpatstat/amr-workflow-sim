@@ -2295,7 +2295,7 @@ html, body {
 .app-shell {
   max-width: 1440px;
   margin: 0 auto;
-  padding: 0 16px 64px;
+  padding: 0 16px 16px;
 }
 .topbar {
   height: 56px;
@@ -2555,11 +2555,15 @@ html, body {
   cursor: pointer;
 }
 .wf-pal-group.is-collapsed .wf-pal-btns { display: none; }
-.wf-pal-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.wf-pal-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
 .wf-pal-btn {
   min-height: 26px;
   height: auto;
-  padding: 4px 8px;
+  padding: 3px 6px;
   font-size: 11px;
   white-space: normal;
   overflow: visible;
@@ -2568,6 +2572,7 @@ html, body {
   border-radius: 6px;
   line-height: 1.2;
 }
+.wf-pal-btn.wide { grid-column: 1 / -1; }
 .wf-blackboard {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
@@ -2588,48 +2593,45 @@ html, body {
   font-size: 12px;
 }
 .wf-visual-wrap.is-empty .wf-canvas-placeholder { display: block; }
-.ledger-line {
-  margin: 0;
-  padding: 8px 12px;
+.ledger-line { display: none; }
+.panel-summary {
+  margin-left: auto;
+  max-width: 62%;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 11px;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.panel-toggle[aria-expanded="true"] .panel-summary { display: none; }
+.fleet-sim-label {
+  padding: 8px 12px 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.fleet-sim-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 12px;
+}
+.fleet-sim-toolbar .controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.fleet-sim-toolbar .group-label { display: none; }
+.fleet-sim-toolbar .control-group {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
 }
 .sync-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0; background: transparent; border: 0; }
 .btn, .btn-sm { height: 32px; min-height: 32px; border-radius: 6px; }
 .btn-row, .wf-debug-btns, .lab-toolbar-right { gap: 8px; }
-#sim-controls-bar {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 0;
-  width: min(1440px, 100%);
-  z-index: 30;
-  height: 48px;
-  min-height: 48px;
-  border-radius: 0;
-  border-left: 0;
-  border-right: 0;
-  background: var(--surface);
-  overflow: visible;
-}
-#sim-controls-bar .controls-row {
-  height: 48px;
-  padding: 0 16px;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: nowrap;
-}
-#sim-controls-bar .group-label { display: none; }
-#sim-controls-bar .control-group { flex-direction: row; align-items: center; }
-.sim-overflow { position: absolute; right: 16px; bottom: 48px; }
-.sim-overflow summary { display: none; }
-.sim-overflow[open] .sim-overflow-body {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px;
-}
 .workspace { padding: 16px 0 24px; gap: 16px; }
 .learn-modes-section { padding: 0 0 16px; }
 body.focus-mode .workspace,
@@ -2660,7 +2662,7 @@ body.focus-mode .learn-modes-section { display: none; }
 .panel-toggle-title { flex: 1; }
 
 @media (max-width: 390px) {
-  .app-shell { padding: 0 12px 72px; }
+  .app-shell { padding: 0 12px 16px; }
   .topbar { height: auto; min-height: 56px; flex-wrap: wrap; padding: 8px 0; }
   .model-badge { display: none; }
   .lab-toolbar {
@@ -2672,9 +2674,6 @@ body.focus-mode .learn-modes-section { display: none; }
   }
   .lab-tabs { width: 100%; order: 1; }
   .lab-toolbar-right { width: 100%; order: 2; flex-wrap: wrap; }
-  #sim-controls-bar { height: auto; min-height: 48px; }
-  #sim-controls-bar .controls-row { height: 48px; }
-  .sim-overflow summary { display: block; }
   .panel-toggle { height: 44px; }
   .panel-body { padding: 8px; }
   .hero-workbench, .workspace, .floor-hero { gap: 12px; }
@@ -2682,12 +2681,4 @@ body.focus-mode .learn-modes-section { display: none; }
   .sync-grid { grid-template-columns: 1fr; }
   [data-panel="wf-brief"] > .panel-body,
   [data-panel="state-cards"] > .panel-body { grid-template-columns: 1fr; }
-  #btn-play, #btn-demo-wave, #btn-stress-test,
-  #sim-controls-bar .control-group:has(#btn-drop-forklift) { display: none; }
-  .sim-overflow summary {
-    display: block;
-    padding: 8px 12px;
-    cursor: pointer;
-  }
-  .sim-overflow:not([open]) .sim-overflow-body { display: none; }
 }

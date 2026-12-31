@@ -37,7 +37,7 @@
       isControl: true,
       label: "AND",
       icon: "&",
-      desc: "AND is 1 only when every child is 1. If any child is 0, AND is 0.",
+      desc: "AND is True (1) only when every child is True (1). If any child is False (0), AND is False (0).",
       reads: "Child results", writes: "AND result",
     },
     OR: {
@@ -46,7 +46,7 @@
       isControl: true,
       label: "OR",
       icon: "|",
-      desc: "OR is 1 when at least one child is 1. OR is 0 only when every child is 0.",
+      desc: "OR is True (1) when at least one child is True (1). OR is False (0) only when every child is False (0).",
       reads: "Child results", writes: "OR result",
     },
     IF: {
@@ -55,7 +55,7 @@
       isControl: true,
       label: "IF",
       icon: "?",
-      desc: "IF asks child 1. If that answer is 1, run child 2 (yes). If that answer is 0, run child 3 (no).",
+      desc: "IF asks child 1. If that answer is True (1), run child 2 (yes). If that answer is False (0), run child 3 (no).",
       reads: "Question result", writes: "Chosen path",
     },
     START: {
@@ -91,7 +91,7 @@
       isControl: false,
       label: "Load on Robot?",
       icon: "?",
-      desc: "SUCCESS only when HAS_LOAD is 1, the load ID matches, automatic mode is 1, and the robot is not in TEST or MAINTENANCE.",
+      desc: "SUCCESS only when HAS_LOAD is True (1), the load ID matches, automatic mode is True (1), and the robot is not in TEST or MAINTENANCE.",
       reads: "hasLoad, robotLoadId, inAutomatic, groups", writes: "None",
     },
     HAS_LOAD: {
@@ -100,7 +100,7 @@
       isControl: false,
       label: "Load on deck?",
       icon: "?",
-      desc: "SUCCESS when HAS_LOAD is 1.",
+      desc: "SUCCESS when HAS_LOAD is True (1).",
       reads: "hasLoad", writes: "None",
     },
     ID_MATCH: {
@@ -875,7 +875,7 @@
     if (labId === "lab9") {
       const items = [
         { text: "Start the plant workflow", done: bb.plantStarted === 1 },
-        { text: "Load on Robot? passed while automatic mode is 1", done: runStatus === "SUCCESS" && bb.inAutomatic === 1 },
+        { text: "Load on Robot? passed while automatic mode is True (1)", done: runStatus === "SUCCESS" && bb.inAutomatic === 1 },
         { text: "Tree uses AND, OR, or IF", done: treeHasLogic(tree) },
       ];
       return { passed: items.every((i) => i.done), items: items };
