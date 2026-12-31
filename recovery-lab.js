@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  // Sonic T3L2 AMR Fleet Simulator v11.1
+  // Sonic T3L2 AMR Fleet Simulator v11.1.1
   // Lab: Manual Move → Lost Load Recovery
   // Follows the signed-off workflow (10 steps, decisions D1–D5) and VDA 5050 2.1.0.
 
@@ -573,6 +573,7 @@
       hasLoadResetReason: spec.plantFault === "has_load_reset" ? "relocalize" : "",
       rescanDifferentCarrier: spec.plantFault === "carrier_rescan" ? 1 : 0,
       pauseInsteadOfCancel: 0,
+      pendingSupervisor: 0,
       waitRetryFix: 0,
       runCancelled: 0,
       cancelSource: spec.plantFault === "cancel_operator" ? "operator" : spec.plantFault === "cancel_timeout" ? "timeout" : "",
@@ -851,10 +852,23 @@
     logWms("WMS accepted the cancel rollback. " + LOAD_ID + " set back to " + LINESIDE + ".", LINESIDE);
   }
 
+  function missionHeldByPause() {
+    return state.d1 === "pause" || state.pauseInsteadOfCancel === 1;
+  }
+
   function enterManual() {
     const leavingOrEntering = state.operatingMode !== "MANUAL";
     state.operatingMode = "MANUAL";
-    if (leavingOrEntering && state.orderPresent) {
+    state.inAutomatic = 0;
+    if (!leavingOrEntering) return;
+    if (missionHeldByPause() && state.orderPresent) {
+      state.paused = 1;
+      state.missionState = "PAUSED";
+      state.orderClearedByManual = 0;
+      logFleet("Robot entered MANUAL after startPause. The paused order stays on the robot and the workflow is suspended, not cancelled.", state.fleetLoad);
+      return;
+    }
+    if (state.orderPresent) {
       state.orderPresent = 0;
       state.orderClearedByManual = 1;
       state.paused = 0;
@@ -868,7 +882,11 @@
   function leaveManualToAuto() {
     if (state.operatingMode === "MANUAL") {
       state.operatingMode = "AUTOMATIC";
-      // Leaving MANUAL also clears orders (already cleared on enter).
+      state.inAutomatic = 1;
+      if (missionHeldByPause() && state.orderPresent) {
+        logFleet("Robot returned to AUTOMATIC. The paused order is still on the robot.", state.fleetLoad);
+        return;
+      }
       state.orderPresent = 0;
       logFleet("Robot left MANUAL and returned toward AUTOMATIC. Orders stay cleared.", state.fleetLoad);
     }
@@ -1003,14 +1021,7 @@
 
     if (state.d1 === "pause") {
       logWms("WMS still shows " + LOAD_ID + " at " + locLabel(state.wmsLoad) + " after the push. No cancel was sent.", state.wmsLoad);
-      // Timing collision from the debug checklist: an automatic retry restarts the job from lineside
-      // and writes WMS back, while the fleet record still holds the pre-push location.
-      if (state.pickupConfirmed && state.wmsLoad !== LINESIDE) {
-        advance(1);
-        state.wmsLoad = LINESIDE;
-        logFleet("Fleet record was not rolled back on pause. " + LOAD_ID + " still " + locLabel(state.fleetLoad) + ".", state.fleetLoad);
-        logWms("Stale WMS retry after MANUAL clear reset " + LOAD_ID + " to " + LINESIDE + ".", LINESIDE);
-      }
+      logFleet("Pause held the mission. Fleet record stays " + locLabel(state.fleetLoad) + ". The run was not cancelled and the record was not rolled back.", state.fleetLoad);
     } else if (state.caseId === "G") {
       logWms("WMS still shows " + LOAD_ID + " at " + locLabel(state.wmsLoad) + " after the cart moved.", state.wmsLoad);
     }
@@ -1024,14 +1035,16 @@
     let msg = "Step 2–4 happened. ";
     if (state.caseId !== "G") {
       msg += "operatingMode is now " + state.operatingMode + ". ";
-      if (state.orderClearedByManual) {
-        msg += "Entering MANUAL cleared the order, even if you had paused first. paused is now " + state.paused + ". ";
+      if (state.d1 === "pause") {
+        msg += "The mission is still paused. paused is " + state.paused + " and the order is still on the robot. ";
+      } else if (state.orderClearedByManual) {
+        msg += "Entering MANUAL cleared the order. paused is now " + state.paused + ". ";
       }
     }
     if (state.d1 === "cancel") {
       msg += "Because the mission was cancelled, the load record rolled back to " + LINESIDE + ". Compare that record with the payload sensor. ";
     } else if (state.d1 === "pause") {
-      msg += "Because you paused, the load record did not roll back at pause time. After MANUAL cleared the order, do the records still match the floor? ";
+      msg += "Because you paused, the load record did not roll back. Do the fleet and WMS records still match the floor? ";
     }
     msg += "Next decision: is the robot lost on the map?";
     applyPlantAfterJog();
@@ -1326,7 +1339,7 @@
     state.d5 = choice;
     advance(2);
     audit(state.role, "D5 choice: " + choice);
-    const canResume = state.paused === 1 && state.orderPresent === 1 && state.d1 === "pause" && !state.orderClearedByManual && state.physicalLoad === (state.pickupConfirmed ? "ON_ROBOT" : LINESIDE);
+    const canResume = state.d1 === "pause" && state.orderPresent === 1 && state.paused === 1 && !state.orderClearedByManual && state.positionInitialized === 1 && state.released === 1;
     if (choice === "resume") {
       if (canResume) {
         state.paused = 0;
@@ -1338,7 +1351,7 @@
         setFeedback("stopPause set paused to 0. The same order continued. That path is only open when the order still exists and nothing about the load changed.");
         state.phase = "done";
       } else {
-        setFeedback("Resume did not start a valid mission. Look at orderPresent=" + state.orderPresent + ", paused=" + state.paused + ", and whether MANUAL cleared the order. If the order is gone, what kind of mission must you send instead?");
+        setFeedback("Resume did not start. Look at paused=" + state.paused + ", order present=" + state.orderPresent + ", positionInitialized=" + state.positionInitialized + ", and whether the robot is ready. If the order is gone, what kind of mission must you send instead?");
       }
     } else if (choice === "redispatch") {
       if (state.released !== 1) {
@@ -1412,6 +1425,7 @@
         '<div class="rl-stat"><span>robot floor / map</span><strong class="mono">' + esc(state.robotFloor) + " / " + esc(state.robotMap) + "</strong></div>" +
         '<div class="rl-stat"><span>release blocked</span><strong class="mono">' + state.blocked + "</strong></div>" +
       "</div>" +
+      '<p class="small-muted">VDA JSON snapshot uses true and false. In that snapshot, true = 1 and false = 0. Learner-facing logic uses 1/0.</p>' +
       '<details class="rl-vda"><summary>VDA 5050 2.1.0 state snapshot for ' + ROBOT_ID + "</summary>" +
         '<p class="small-muted">loads[]: ' + esc(loadsText) + "</p>" +
         "<pre class=\"rl-pre mono\">" + esc(JSON.stringify(vda, null, 2)) + "</pre>" +
@@ -1583,11 +1597,11 @@
     const loadCheck = hasLoad && idOr ? 1 : 0;
     const mixed = hasLoad && idOr && auto && notTest && notMaint ? 1 : 0;
     const leaves = [
-      { id: "HAS_LOAD", label: "HAS_LOAD = true", value: hasLoad },
+      { id: "HAS_LOAD", label: "HAS_LOAD = 1", value: hasLoad },
       { id: "ID_CARRIER", label: "Robot.LOAD_ID == CARRIER_ID", value: eqCarrier },
       { id: "ID_LOAD", label: "Robot.LOAD_ID == LOAD_ID", value: eqLoad },
       { id: "ID_OR", label: "ID match OR", value: idOr },
-      { id: "AUTO", label: "IN_AUTOMATIC_OP_MODE = true", value: auto },
+      { id: "AUTO", label: "IN_AUTOMATIC_OP_MODE = 1", value: auto },
       { id: "NOT_TEST", label: "NOT HAS_GROUP_ID TEST", value: notTest },
       { id: "NOT_MAINT", label: "NOT HAS_GROUP_ID MAINTENANCE", value: notMaint },
     ];
@@ -1684,11 +1698,13 @@
         nodes.push({ name: "Track Load In Location", status: "Waiting", result: "—", note: "Recorded step: " + state.recordedStep, time: now() });
         nodes.push({ name: "Load In Location", status: "Waiting", result: "—", note: "", time: now() });
       } else if (loadResult === "FAIL") {
-        if (state.holdFix) {
-          state.plantHold = 1;
-          state.loadConfirmState = "on robot, unconfirmed";
-          nodes.push({ name: "Needs-confirmation hold", status: "Complete", result: "HOLD", note: "Supervisor must clear. Load was not sent to lineside.", time: now() });
-          nodes.push({ name: "Load at Tophatt?", status: "Waiting", result: "—", note: "Held", time: now() });
+        if (state.holdFix || state.caseId === "REC" || !state.plantJogged || state.d1 === "pause" || state.pauseInsteadOfCancel) {
+          if (state.holdFix || state.caseId === "REC") {
+            state.plantHold = 1;
+            state.loadConfirmState = state.payload === "on" ? "on robot, unconfirmed" : state.loadConfirmState;
+          }
+          nodes.push({ name: "Needs-confirmation hold", status: state.plantJogged ? "Complete" : "Waiting", result: state.plantJogged ? "HOLD" : "—", note: "Load record was not sent to lineside.", time: now() });
+          nodes.push({ name: "Load at Tophatt?", status: "Waiting", result: "—", note: "Held until the load is confirmed", time: now() });
         } else {
           state.plantRollback = 1;
           state.fleetLoad = LINESIDE;
@@ -1730,10 +1746,15 @@
   function applyPlantAfterJog() {
     state.plantJogged = 1;
     state.inAutomatic = state.operatingMode === "AUTOMATIC" ? 1 : 0;
-    if (state.pauseInsteadOfCancel) {
+    if (state.pauseInsteadOfCancel || state.d1 === "pause" || state.caseId === "REC") {
       state.runCancelled = 0;
       state.cancelSource = "";
-      state.missionState = "PAUSED";
+      if (state.d1 === "pause" || state.pauseInsteadOfCancel) {
+        state.missionState = "PAUSED";
+        state.paused = 1;
+        state.orderPresent = 1;
+        state.orderClearedByManual = 0;
+      }
       logFleet("RUN_PAUSE source=manual_move. Workflow suspended, not cancelled. Load stays " + locLabel(state.fleetLoad) + ".", state.fleetLoad);
       logWms("WMS kept last tracked location " + locLabel(state.wmsLoad) + " because the run was paused.", state.wmsLoad);
     } else {
@@ -1751,10 +1772,10 @@
     applyPlantFaultNow();
     if (state.holdFix || state.caseId === "REC") {
       state.loadConfirmState = "on robot, unconfirmed";
-      if (state.pauseInsteadOfCancel || state.holdFix) {
-        state.fleetLoad = "ON_ROBOT";
-        state.wmsLoad = "ON_ROBOT";
-      }
+      state.fleetLoad = "ON_ROBOT";
+      state.wmsLoad = "ON_ROBOT";
+      logFleet("Hold pattern: load is on robot, unconfirmed. Records were not rolled back to lineside.", "ON_ROBOT");
+      logWms("WMS holds " + LOAD_ID + " as on robot, unconfirmed.", "ON_ROBOT");
     }
     runPlantWorkflow();
   }
@@ -1777,12 +1798,12 @@
     }).join("");
     const listHtml =
       '<pre class="rl-pre mono">AND\n' +
-      "  HAS_LOAD = true                 → " + c.hasLoad + "\n" +
+      "  HAS_LOAD = 1                    → " + c.hasLoad + "\n" +
       "  AND\n" +
       "    OR\n" +
       "      Robot.LOAD_ID == CARRIER_ID → " + c.eqCarrier + "\n" +
       "      Robot.LOAD_ID == LOAD_ID    → " + c.eqLoad + "   (LOAD_ID binding: " + esc(state.idBinding) + ")\n" +
-      "    IN_AUTOMATIC_OP_MODE = true   → " + c.auto + "\n" +
+      "    IN_AUTOMATIC_OP_MODE = 1      → " + c.auto + "\n" +
       "  AND\n" +
       "    NOT HAS_GROUP_ID TEST         → " + c.notTest + "\n" +
       "    NOT HAS_GROUP_ID MAINTENANCE  → " + c.notMaint + "\n" +
@@ -1804,6 +1825,7 @@
           '<button type="button" class="btn btn-primary btn-sm" data-rl="plant-jog">Jog robot and re-run</button>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-rl="plant-view-tree">Tree view</button>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-rl="plant-view-list">List view</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-rl="return-auto">Return robot to AUTOMATIC</button>' +
         "</div>" +
         '<div class="rl-plant-grid">' +
           '<div><h5>Nodes</h5><div class="rl-node-list">' + nodeHtml + "</div></div>" +
@@ -1894,6 +1916,7 @@
       state.cancelFound = 1;
       state.cancelFeedback = "That matches the RUN_CANCEL or pause event in the log. Next, read whether load tracking kept the last confirmed location.";
     } else {
+      state.cancelFound = 0;
       state.cancelFeedback = "Read the RUN_CANCEL line in the fleet log. What source does it name?";
     }
     render();
@@ -1946,12 +1969,21 @@
       return true;
     }
     if (act === "rec-scan") {
+      if (state.positionInitialized !== 1) {
+        setFeedback("Cart scan is blocked. positionInitialized is 0. Re-localize first, then scan.");
+        render();
+        return true;
+      }
       scanCart("ROBOT");
       if (state.cartScan === CART_ID) {
         state.cartConfirmed = 1;
         state.loadConfirmState = "on robot, confirmed";
         state.recoveryStep = 3;
-        setFeedback("Cart scan confirmed. Choose whether to resume from the recorded step or skip the step.");
+        state.fleetLoad = "ON_ROBOT";
+        state.wmsLoad = "ON_ROBOT";
+        logFleet("Confirmed cart scan reconciled fleet record to on robot.", "ON_ROBOT");
+        logWms("Confirmed cart scan reconciled WMS record to on robot.", "ON_ROBOT");
+        setFeedback("Cart scan confirmed. Fleet and WMS now say the load is on the robot. Choose whether to resume from the recorded step or skip the step.");
       }
       render();
       return true;
@@ -1962,6 +1994,8 @@
         state.recoveryStep = 4;
         state.operatingMode = "AUTOMATIC";
         state.inAutomatic = 1;
+        state.fleetLoad = "ON_ROBOT";
+        state.wmsLoad = "ON_ROBOT";
         setFeedback("Resumed from recorded step " + state.recordedStep + ".");
       } else {
         setFeedback("Resume needs a confirmed cart scan and positionInitialized=1. Which of those is still 0?");
@@ -1973,10 +2007,34 @@
       if (state.cartConfirmed && state.positionInitialized === 1) {
         state.resumeChoice = "skip";
         state.recoveryStep = 4;
+        state.fleetLoad = "ON_ROBOT";
+        state.wmsLoad = "ON_ROBOT";
         setFeedback("Skipped the recorded step. The load record still has to agree with the scan.");
       } else {
         setFeedback("Skip still needs a confirmed scan and positionInitialized=1.");
       }
+      render();
+      return true;
+    }
+    if (act === "confirm-supervisor") {
+      state.role = "supervisor";
+      state.pendingSupervisor = 0;
+      audit("supervisor", "Confirmed Supervisor role in the training simulation");
+      setFeedback("Supervisor role confirmed for this training simulation.");
+      render();
+      return true;
+    }
+    if (act === "cancel-supervisor") {
+      state.pendingSupervisor = 0;
+      state.role = "operator";
+      render();
+      return true;
+    }
+    if (act === "return-auto") {
+      leaveManualToAuto();
+      state.inAutomatic = 1;
+      runPlantWorkflow();
+      setFeedback("Robot is back in AUTOMATIC. IN_AUTOMATIC_OP_MODE is 1. If Robot Ready? is waiting, read its result now.");
       render();
       return true;
     }
@@ -2017,7 +2075,7 @@
     const hint = HINTS[state.hintKey] || HINTS.start;
     root.innerHTML =
       '<div class="rl-head">' +
-        '<div><span class="tag tag-cyan">v11.1 · RECOVERY LAB</span> <strong>Manual Move → Lost Load Recovery</strong></div>' +
+        '<div><span class="tag tag-cyan">v11.1.1 · RECOVERY LAB</span> <strong>Manual Move → Lost Load Recovery</strong></div>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-rl="close">Hide ×</button>' +
       "</div>" +
       '<p class="rl-lead">An ' + "AMR" + " is a robot that moves carts by itself. " + esc(GLOSSARY.AMR) + " This lab walks a lost-load recovery after a manual move. Terms are explained the first time they appear. Logic uses 1/0 or on/off.</p>" +
@@ -2025,7 +2083,8 @@
         '<div class="rl-cases" role="tablist" aria-label="QA cases">' +
           Object.keys(CASES).map((id) => '<button type="button" class="rl-case' + (id === state.caseId ? " active" : "") + '" data-rl-case="' + id + '">Case ' + id + "</button>").join("") +
         "</div>" +
-        '<label class="rl-role">Role <select data-rl="role"><option value="operator"' + (state.role === "operator" ? " selected" : "") + '>Operator</option><option value="supervisor"' + (state.role === "supervisor" ? " selected" : "") + ">Supervisor</option></select></label>" +
+        '<label class="rl-role">Role <select data-rl="role"><option value="operator"' + (state.role === "operator" ? " selected" : "") + '>Operator</option><option value="supervisor"' + (state.role === "supervisor" || state.pendingSupervisor ? " selected" : "") + ">Supervisor</option></select></label>" +
+        (state.pendingSupervisor ? '<div class="rl-feedback" id="rl-supervisor-confirm"><p>Training simulation: switching to Supervisor is a practice step, not a real plant login. Confirm only if you are practicing the Supervisor role.</p><button type="button" class="btn btn-warn btn-sm" data-rl="confirm-supervisor">Confirm Supervisor role</button> <button type="button" class="btn btn-ghost btn-sm" data-rl="cancel-supervisor">Stay Operator</button></div>' : "") +
         '<label class="rl-role">Exception <select data-rl="exception">' +
           '<option value="none"' + (state.exception === "none" ? " selected" : "") + ">None</option>" +
           '<option value="sensor_mismatch"' + (state.exception === "sensor_mismatch" ? " selected" : "") + ">Sensor and scan disagree</option>" +
@@ -2183,8 +2242,14 @@
     const t = e.target;
     if (!t || !t.getAttribute) return;
     if (t.getAttribute("data-rl") === "role") {
-      state.role = t.value === "supervisor" ? "supervisor" : "operator";
-      audit(state.role, "Role switched to " + state.role);
+      if (t.value === "supervisor" && state.role !== "supervisor") {
+        state.pendingSupervisor = 1;
+        render();
+        return;
+      }
+      state.pendingSupervisor = 0;
+      state.role = "operator";
+      audit(state.role, "Role switched to operator");
       render();
     }
     if (t.getAttribute("data-rl") === "exception") {

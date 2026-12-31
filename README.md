@@ -1,3 +1,9 @@
+## What's New in v11.1.1
+- Pause/recover keeps a paused mission held and resumable after a manual move. The workflow suspends instead of cancelling, and records do not roll back to lineside.
+- REC holds the load as on robot, unconfirmed. Cart scan waits until `positionInitialized` is 1, then the confirmed scan reconciles WMS.
+- Case F starts with fleet and WMS still showing the load on the robot.
+- Learner-facing logic labels use 1/0. The VDA JSON snapshot notes that true = 1.
+
 ## What's New in v11.1
 - **Manual Move → Lost Load Recovery lab:** beginner recovery workflow after an operator pushes, jogs, or e-stops a T3L2 that is on a mission or carrying a load. Cases A–G, decisions D1–D5, VDA 5050 2.1.0 state, three-way ledger reconciliation, and a fleet-vs-WMS debug view.
 - **Plant workflow diagnosis (doc v1.1):** node tree with Complete vs SUCCESS/FAIL, live Load on Robot? constraint values, cancel-source debug question, snapshot vs wait-and-retry, fault toggles, fix-it re-run, and unconfirmed-load recovery.
