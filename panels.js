@@ -168,6 +168,8 @@
       btn.classList.toggle("active", next);
       btn.setAttribute("aria-pressed", next ? "true" : "false");
     }
+    const exitBtn = document.getElementById("btn-exit-focus");
+    if (exitBtn) exitBtn.hidden = !next;
   }
 
   function open(id) {
@@ -185,7 +187,7 @@
     const andonText = (document.getElementById("andon-active-count") || {}).textContent || "0";
     const alarms = parseInt(andonText, 10) || 0;
     setBadge("andon", alarms, true);
-    if (alarms > 0 && !isOpen("andon")) open("andon");
+    if (alarms > 0 && !isOpen("andon") && !document.body.classList.contains("focus-mode")) open("andon");
   }
 
   function mount() {
@@ -196,6 +198,11 @@
     if (collapseBtn) collapseBtn.addEventListener("click", collapseAll);
     if (expandBtn) expandBtn.addEventListener("click", expandAll);
     if (focusBtn) focusBtn.addEventListener("click", () => focusMode(!document.body.classList.contains("focus-mode")));
+    const exitBtn = document.getElementById("btn-exit-focus");
+    if (exitBtn) exitBtn.addEventListener("click", () => focusMode(false));
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && document.body.classList.contains("focus-mode")) focusMode(false);
+    });
     refreshBadges();
   }
 
