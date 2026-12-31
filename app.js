@@ -102,6 +102,13 @@
       selectedParentId: null,
       selectedNodeId: null,
       viewMode: "visual",
+      treeLayout: (function () {
+        try {
+          const value = localStorage.getItem("amrsim.pref.treeLayout");
+          if (value === "web" || value === "bracket" || value === "workflow") return value;
+        } catch (_) {}
+        return "workflow";
+      })(),
       zoom: 1,
       fitPending: true,
       userZoom: false,
@@ -186,7 +193,7 @@
 
   function createRobot(cfg) {
     const stations = getStationsMap();
-    const dockPos = stations[cfg.dock] || { x: 125, y: 370 };
+    const dockPos = stations[cfg.dock] || { x: 108, y: 370 };
     return {
       id: cfg.id,
       model: "Sonic T3L2",
@@ -347,6 +354,9 @@
     wfPythonCode: document.getElementById("wf-python-code"),
     btnWfCopyPython: document.getElementById("btn-wf-copy-python"),
     btnWfDownloadPython: document.getElementById("btn-wf-download-python"),
+    wfLayoutSwitch: document.getElementById("wf-layout-switch"),
+    wfLayoutSelect: document.getElementById("wf-layout-select"),
+    wfLayoutSelectWrap: document.getElementById("wf-layout-select-wrap"),
     wfZoomControls: document.getElementById("wf-zoom-controls"),
     btnVcZoomOut: document.getElementById("btn-vc-zoom-out"),
     btnVcZoomIn: document.getElementById("btn-vc-zoom-in"),
@@ -1984,7 +1994,7 @@
           : s.sub;
 
         // Place box neatly offset from aisle centerline so robots stay visible
-        const boxDy = s.y <= 190 ? -78 : (s.y >= 350 ? 46 : -56);
+        const boxDy = s.y <= 190 ? -78 : (s.y >= 350 ? (isCharge ? 98 : 46) : -56);
         const boxW = isCharge ? 98 : 132;
         const boxH = isCharge ? 54 : 72;
         const cls = "station station-node" + (editActive ? " editable" : "") + (selId === s.id ? " selected-edit" : "");
@@ -2093,8 +2103,32 @@
   // Sleek Top-Down Sonic T3L2 Industrial Lift-Deck AMR Chassis SVG
   function renderRobotsSvg(overrideRobots) {
     const list = overrideRobots || sim.robots;
-    const html = list
-      .map((r) => {
+    const draws = list.map((r) => ({ r: r, x: r.x, y: r.y, badgeDy: 0, labelDy: 0 }));
+    draws.forEach((draw) => {
+      const parked = draw.r.state === "IDLE" || draw.r.state === "CHARGING";
+      if (!parked) return;
+      const mates = draws.filter((other) => (
+        other.r.dock === draw.r.dock &&
+        (other.r.state === "IDLE" || other.r.state === "CHARGING") &&
+        Math.hypot(other.r.x - draw.r.x, other.r.y - draw.r.y) < 8
+      ));
+      if (mates.length < 2) return;
+      const idx = mates.findIndex((other) => other.r.id === draw.r.id);
+      draw.x += (idx - (mates.length - 1) / 2) * 28;
+    });
+    const ordered = draws.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+    for (let i = 0; i < ordered.length; i++) {
+      for (let j = i + 1; j < ordered.length; j++) {
+        const a = ordered[i];
+        const b = ordered[j];
+        if (Math.abs(a.x - b.x) >= 118 || Math.abs(a.y - b.y) >= 36) continue;
+        b.badgeDy = Math.min(b.badgeDy, a.badgeDy - 30);
+        b.labelDy = Math.max(b.labelDy, a.labelDy + 28);
+      }
+    }
+    const html = draws
+      .map((draw) => {
+        const r = draw.r;
         const isSel = r.id === sim.selectedAmrId;
         const isAlert = Boolean(r.desync || r.fault || r.pathBlocked);
         const isWarn = Boolean(r.yieldingZone || r.charging);
@@ -2117,7 +2151,7 @@
         const badgeStroke = isAlert ? "#f43f5e" : r.physicalLoad ? "#10b981" : r.color;
 
         return (
-          '<g class="amr-svg" data-id="' + r.id + '" transform="translate(' + r.x.toFixed(1) + ',' + r.y.toFixed(1) + ')" style="cursor:pointer;">' +
+          '<g class="amr-svg" data-id="' + r.id + '" transform="translate(' + draw.x.toFixed(1) + ',' + draw.y.toFixed(1) + ')" style="cursor:pointer;">' +
             (isSel ? '<circle r="46" fill="none" stroke="' + r.color + '" stroke-width="2.2" stroke-dasharray="4 3" filter="url(#glow-sel)" />' : "") +
             '<g transform="scale(1.85) rotate(' + r.angle.toFixed(1) + ')">' +
               // Dual Front & Rear LiDAR Safety Scan Arcs (scaled by T3L2 Config lidarRangeM)
@@ -2160,9 +2194,9 @@
               '<circle cx="17.5" cy="0" r="2.2" fill="' + lightbarCol + '" />' +
             '</g>' +
             // Status Badge & Serial Label
-            '<rect x="-52" y="-62" width="104" height="24" rx="5" fill="' + badgeFill + '" stroke="' + badgeStroke + '" stroke-width="1.4" />' +
-            '<text x="0" y="-45" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="13" font-weight="700">' + badgeText + '</text>' +
-            '<text x="0" y="54" text-anchor="middle" fill="' + r.color + '" font-family="monospace" font-size="22" font-weight="700">' + r.id + '</text>' +
+            '<rect class="amr-badge" x="-52" y="' + (-62 + draw.badgeDy) + '" width="104" height="24" rx="5" fill="' + badgeFill + '" stroke="' + badgeStroke + '" stroke-width="1.4" />' +
+            '<text class="amr-badge-text" x="0" y="' + (-45 + draw.badgeDy) + '" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="13" font-weight="700">' + badgeText + '</text>' +
+            '<text class="amr-id" x="0" y="' + (54 + draw.labelDy) + '" text-anchor="middle" fill="' + r.color + '" font-family="monospace" font-size="22" font-weight="700">' + r.id + '</text>' +
           '</g>'
         );
       })
@@ -3071,7 +3105,7 @@
 
     const stations = getStationsMap();
     const stKey = bb.robotPos === "CHARGE" ? r.dock : bb.robotPos;
-    const pos = stations[stKey] || stations["BAY-1"] || { x: 125, y: 370 };
+    const pos = stations[stKey] || stations["BAY-1"] || { x: 108, y: 370 };
     r.x = pos.x;
     r.y = pos.y;
     r.battery = bb.battery;
@@ -3264,8 +3298,41 @@
     renderWfLab();
   }
 
+  const TREE_LAYOUT_PREF = "amrsim.pref.treeLayout";
+
+  function readTreeLayoutPref() {
+    try {
+      const value = localStorage.getItem(TREE_LAYOUT_PREF);
+      if (value === "web" || value === "bracket" || value === "workflow") return value;
+    } catch (_) {}
+    return "workflow";
+  }
+
   function treePosKey() {
-    return "amrsim.treepos." + (sim.wfLab.labId || "tree");
+    return "amrsim.treepos." + (sim.wfLab.treeLayout || "workflow") + "." + (sim.wfLab.labId || "tree");
+  }
+
+  function currentTreeLayout() {
+    if (!TC || !sim.wfLab.tree) return null;
+    return TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "workflow");
+  }
+
+  function fitReadableZoom(layout) {
+    if (!layout || !el.wfVisualWrap) return;
+    const availW = Math.max(240, el.wfVisualWrap.clientWidth - 12);
+    const availH = Math.max(240, el.wfVisualWrap.clientHeight - 12);
+    const fit = Math.min(availW / Math.max(1, layout.width), availH / Math.max(1, layout.height));
+    sim.wfLab.zoom = Math.max(0.8, Math.min(1, Number(fit.toFixed(2))));
+    sim.wfLab.userZoom = false;
+    sim.wfLab.fitPending = false;
+  }
+
+  function panTreeIntoView(layout) {
+    if (!layout || !layout.nodes[0] || !el.wfVisualWrap) return;
+    const root = layout.nodes[0];
+    const zoom = sim.wfLab.zoom || 1;
+    el.wfVisualWrap.scrollLeft = Math.max(0, root.x * zoom - 24);
+    el.wfVisualWrap.scrollTop = Math.max(0, root.y * zoom - 24);
   }
 
   function readTreePos() {
@@ -3281,14 +3348,7 @@
   }
 
   function fitWebCanvas() {
-    if (!TC || !sim.wfLab.tree || !el.wfVisualWrap) return;
-    const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos());
-    const availW = Math.max(240, el.wfVisualWrap.clientWidth - 12);
-    const availH = Math.max(240, el.wfVisualWrap.clientHeight - 12);
-    const fit = Math.min(availW / Math.max(1, layout.width), availH / Math.max(1, layout.height));
-    if (fit >= 0.8) sim.wfLab.zoom = Math.min(1, Number(fit.toFixed(2)));
-    else sim.wfLab.zoom = 1;
-    sim.wfLab.fitPending = false;
+    fitReadableZoom(currentTreeLayout());
   }
 
   function bindWebCanvas(layout) {
@@ -3306,7 +3366,7 @@
         const from = nodeItem(path.getAttribute("data-from"));
         const to = nodeItem(path.getAttribute("data-to"));
         if (!from || !to) return;
-        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success"));
+        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", sim.wfLab.treeLayout || "workflow"));
       });
     }
 
@@ -3330,14 +3390,31 @@
           if (!moved) return;
           item.x = Math.max(8, origX + dx);
           item.y = Math.max(8, origY + dy);
-          g.setAttribute("transform", "translate(" + item.x.toFixed(1) + "," + item.y.toFixed(1) + ")");
+          if ((sim.wfLab.treeLayout || "workflow") === "web" && TC.settleWeb) {
+            const pinned = {};
+            pinned[nid] = true;
+            TC.settleWeb(layout.nodes, layout.edges, pinned, 6);
+          }
+          layout.nodes.forEach((nodeItemLive) => {
+            const live = svg.querySelector('.vc-node[data-nid="' + nodeItemLive.id + '"]');
+            if (live) live.setAttribute("transform", "translate(" + nodeItemLive.x.toFixed(1) + "," + nodeItemLive.y.toFixed(1) + ")");
+          });
           redrawEdges();
         };
         const onUp = (ev) => {
           window.removeEventListener("pointermove", onMove);
           window.removeEventListener("pointerup", onUp);
           if (moved) {
-            positions[nid] = { x: item.x, y: item.y };
+            if ((sim.wfLab.treeLayout || "workflow") === "web" && TC.settleWeb) {
+              const pinned = {};
+              pinned[nid] = true;
+              TC.settleWeb(layout.nodes, layout.edges, pinned, 36);
+              layout.nodes.forEach((nodeItemLive) => {
+                positions[nodeItemLive.id] = { x: nodeItemLive.x, y: nodeItemLive.y };
+              });
+            } else {
+              positions[nid] = { x: item.x, y: item.y };
+            }
             writeTreePos(positions);
             const target = document.elementFromPoint(ev.clientX, ev.clientY);
             const dropNode = target && target.closest ? target.closest(".vc-node") : null;
@@ -3587,6 +3664,17 @@
     const treeKids = sim.wfLab.tree && Array.isArray(sim.wfLab.tree.children) ? sim.wfLab.tree.children.length : 0;
     el.wfVisualWrap.classList.toggle("is-empty", treeKids === 0);
     el.wfZoomControls.hidden = !isVisual;
+    if (el.wfLayoutSwitch) el.wfLayoutSwitch.hidden = !isVisual;
+    if (el.wfLayoutSelectWrap) el.wfLayoutSelectWrap.hidden = !isVisual;
+    const layoutMode = sim.wfLab.treeLayout || "workflow";
+    if (el.wfLayoutSwitch) {
+      el.wfLayoutSwitch.querySelectorAll(".wf-layout-btn").forEach((btn) => {
+        const on = btn.getAttribute("data-layout") === layoutMode;
+        btn.classList.toggle("active", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    }
+    if (el.wfLayoutSelect) el.wfLayoutSelect.value = layoutMode;
     el.wfSelectedBar.hidden = !isVisual;
     el.wfTreeView.hidden = sim.wfLab.viewMode !== "list";
     if (el.wfPythonView) el.wfPythonView.hidden = !isPython;
@@ -3602,7 +3690,7 @@
       sim.wfLab.selectedNodeId = selNode.id;
 
       if (sim.wfLab.fitPending && !sim.wfLab.userZoom) fitWebCanvas();
-      const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos());
+      const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "workflow");
       TC.renderSvg(el.wfVisualSvg, layout, {
         statuses: statuses,
         messages: messages,
@@ -3612,6 +3700,7 @@
         catalog: WF.NODE_CATALOG,
         zoom: sim.wfLab.zoom,
         collapsed: sim.wfLab.collapsed,
+        layoutMode: sim.wfLab.treeLayout || "workflow",
       });
       el.vcZoomLabel.textContent = Math.round(sim.wfLab.zoom * 100) + "%";
 
@@ -3898,15 +3987,10 @@
   });
   el.btnVcFit.addEventListener("click", () => {
     if (!TC || !sim.wfLab.tree || !el.wfVisualWrap) return;
-    const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos());
-    const availW = Math.max(240, el.wfVisualWrap.clientWidth - 12);
-    const availH = Math.max(240, el.wfVisualWrap.clientHeight - 12);
-    const fit = Math.min(availW / Math.max(1, layout.width), availH / Math.max(1, layout.height));
-    sim.wfLab.zoom = Math.max(0.8, Math.min(1.15, Number(fit.toFixed(2))));
-    sim.wfLab.userZoom = true;
+    const layout = currentTreeLayout();
+    fitReadableZoom(layout);
     renderWfLab();
-    el.wfVisualWrap.scrollLeft = 0;
-    el.wfVisualWrap.scrollTop = 0;
+    panTreeIntoView(layout);
   });
   const relayoutBtn = document.getElementById("btn-vc-relayout");
   if (relayoutBtn) {
@@ -3915,6 +3999,81 @@
       sim.wfLab.fitPending = true;
       sim.wfLab.userZoom = false;
       renderWfLab();
+      panTreeIntoView(currentTreeLayout());
+    });
+  }
+
+  function applyTreeLayout(mode, animate) {
+    const next = mode === "web" || mode === "bracket" ? mode : "workflow";
+    if (next === (sim.wfLab.treeLayout || "workflow") && !animate) {
+      renderWfLab();
+      return;
+    }
+    const before = {};
+    if (el.wfVisualSvg) {
+      el.wfVisualSvg.querySelectorAll(".vc-node").forEach((g) => {
+        const match = /translate\(([-\d.]+),([-\d.]+)\)/.exec(g.getAttribute("transform") || "");
+        if (match) before[g.getAttribute("data-nid")] = { x: Number(match[1]), y: Number(match[2]) };
+      });
+    }
+    sim.wfLab.treeLayout = next;
+    try { localStorage.setItem(TREE_LAYOUT_PREF, next); } catch (_) {}
+    renderWfLab();
+    const layout = currentTreeLayout();
+    if (!animate || !layout || !el.wfVisualSvg) {
+      fitReadableZoom(layout);
+      renderWfLab();
+      panTreeIntoView(currentTreeLayout());
+      return;
+    }
+    const targets = layout.nodes.map((item) => ({ id: item.id, x: item.x, y: item.y }));
+    const start = performance.now();
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / 250);
+      const ease = 1 - Math.pow(1 - t, 3);
+      layout.nodes.forEach((item) => {
+        const from = before[item.id] || { x: item.x, y: item.y };
+        const target = targets.find((entry) => entry.id === item.id);
+        item.x = from.x + (target.x - from.x) * ease;
+        item.y = from.y + (target.y - from.y) * ease;
+        const g = el.wfVisualSvg.querySelector('.vc-node[data-nid="' + item.id + '"]');
+        if (g) g.setAttribute("transform", "translate(" + item.x.toFixed(1) + "," + item.y.toFixed(1) + ")");
+      });
+      el.wfVisualSvg.querySelectorAll(".vc-wire").forEach((path) => {
+        const from = layout.byId[path.getAttribute("data-from")];
+        const to = layout.byId[path.getAttribute("data-to")];
+        if (!from || !to) return;
+        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", next));
+      });
+      if (t < 1) {
+        requestAnimationFrame(tick);
+        return;
+      }
+      fitReadableZoom(currentTreeLayout());
+      renderWfLab();
+      panTreeIntoView(currentTreeLayout());
+    };
+    layout.nodes.forEach((item) => {
+      const from = before[item.id];
+      if (!from) return;
+      item.x = from.x;
+      item.y = from.y;
+      const g = el.wfVisualSvg.querySelector('.vc-node[data-nid="' + item.id + '"]');
+      if (g) g.setAttribute("transform", "translate(" + item.x.toFixed(1) + "," + item.y.toFixed(1) + ")");
+    });
+    requestAnimationFrame(tick);
+  }
+
+  if (el.wfLayoutSwitch) {
+    el.wfLayoutSwitch.addEventListener("click", (ev) => {
+      const btn = ev.target.closest ? ev.target.closest(".wf-layout-btn") : null;
+      if (!btn) return;
+      applyTreeLayout(btn.getAttribute("data-layout"), true);
+    });
+  }
+  if (el.wfLayoutSelect) {
+    el.wfLayoutSelect.addEventListener("change", () => {
+      applyTreeLayout(el.wfLayoutSelect.value, true);
     });
   }
 
@@ -5337,7 +5496,7 @@
   }
 
   // Boot
-  loadWfCompleted();
+    loadWfCompleted();
   loadSavedHwConfig();
   loadSavedLayout();
   refreshDispatcherStations();

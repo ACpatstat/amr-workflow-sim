@@ -244,6 +244,19 @@
                 <button id="btn-wf-view-list" class="wf-view-btn" type="button">List View</button>
                 <button id="btn-wf-view-python" class="wf-view-btn" type="button">Python</button>
               </div>
+              <div class="wf-layout-switch" id="wf-layout-switch" role="group" aria-label="Layout">
+                <span class="wf-layout-label">Layout</span>
+                <button type="button" class="wf-layout-btn active" data-layout="workflow" aria-pressed="true">Workflow</button>
+                <button type="button" class="wf-layout-btn" data-layout="web" aria-pressed="false">Spider web</button>
+                <button type="button" class="wf-layout-btn" data-layout="bracket" aria-pressed="false">Bracket</button>
+              </div>
+              <label class="wf-layout-select-wrap" id="wf-layout-select-wrap">Layout
+                <select id="wf-layout-select" aria-label="Layout">
+                  <option value="workflow">Workflow</option>
+                  <option value="web">Spider web</option>
+                  <option value="bracket">Bracket</option>
+                </select>
+              </label>
               <div class="wf-zoom-controls" id="wf-zoom-controls">
                 <button id="btn-vc-zoom-out" class="bt-act-btn" type="button" title="Zoom Out">&minus;</button>
                 <span id="vc-zoom-label" class="mono small-muted">100%</span>
@@ -681,7 +694,7 @@
           </div>
 
           <div class="floor-canvas-wrap">
-            <svg id="floor-svg" viewBox="0 0 920 460" preserveAspectRatio="xMidYMid meet" role="img" aria-label="2D Factory Floor Grid with Sonic T3L2 AMRs, Layout Editor, A* Obstacles, and Traffic Zones">
+            <svg id="floor-svg" viewBox="0 0 920 530" preserveAspectRatio="xMidYMid meet" role="img" aria-label="2D Factory Floor Grid with Sonic T3L2 AMRs, Layout Editor, A* Obstacles, and Traffic Zones">
               <defs>
                 <pattern id="grid-small" width="30" height="30" patternUnits="userSpaceOnUse">
                   <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#182336" stroke-width="1" />
@@ -700,8 +713,8 @@
               </defs>
 
               <!-- Background Grid -->
-              <rect width="920" height="460" fill="#0b111b" />
-              <rect width="920" height="460" fill="url(#grid-large)" />
+              <rect width="920" height="530" fill="#0b111b" />
+              <rect width="920" height="530" fill="url(#grid-large)" />
 
               <!-- Work Zones -->
               <rect x="20" y="20" width="210" height="210" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
@@ -713,17 +726,17 @@
               <rect x="690" y="20" width="210" height="210" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
               <text x="702" y="40" class="zone-label">OUTBOUND RECEIPT ZONE</text>
 
-              <rect x="20" y="315" width="340" height="128" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
+              <rect x="16" y="300" width="470" height="214" rx="8" fill="#0f1726" fill-opacity="0.55" stroke="#1f2e47" stroke-dasharray="6 4" />
               <text x="32" y="335" class="zone-label">SONIC T3L2 · 48V FAST CHARGE BAY</text>
 
               <!-- Guideway / Aisle Loop + Mid Bypass A* Detour Lanes -->
-              <path d="M 125 370 L 125 170 L 795 170 L 795 370 L 125 370" fill="none" stroke="#1b2940" stroke-width="22" stroke-linejoin="round" stroke-linecap="round" />
+              <path d="M 108 370 L 125 370 L 125 170 L 795 170 L 795 370 L 108 370" fill="none" stroke="#1b2940" stroke-width="22" stroke-linejoin="round" stroke-linecap="round" />
               <path d="M 125 270 L 795 270" fill="none" stroke="#182438" stroke-width="18" stroke-linecap="round" />
-              <path d="M 375 170 L 375 370 M 460 170 L 460 370 M 545 170 L 545 270" fill="none" stroke="#182438" stroke-width="16" stroke-linecap="round" />
+              <path d="M 375 170 L 375 270 L 520 370 M 460 170 L 460 270 L 650 370 M 545 170 L 545 270" fill="none" stroke="#182438" stroke-width="16" stroke-linecap="round" />
 
               <!-- Centerlines -->
-              <path d="M 125 370 L 125 170 L 795 170 L 795 370 L 125 370" fill="none" stroke="#2f476b" stroke-width="2" stroke-dasharray="8 8" stroke-linejoin="round" />
-              <path d="M 125 270 L 795 270 M 375 170 L 375 370 M 460 170 L 460 370 M 545 170 L 545 270" fill="none" stroke="#263b5c" stroke-width="1.6" stroke-dasharray="6 6" />
+              <path d="M 108 370 L 125 370 L 125 170 L 795 170 L 795 370 L 108 370" fill="none" stroke="#2f476b" stroke-width="2" stroke-dasharray="8 8" stroke-linejoin="round" />
+              <path d="M 125 270 L 795 270 M 375 170 L 375 270 L 520 370 M 460 170 L 460 270 L 650 370 M 545 170 L 545 270" fill="none" stroke="#263b5c" stroke-width="1.6" stroke-dasharray="6 6" />
               <text x="665" y="256" class="bypass-label">A* MID-BYPASS AISLE</text>
 
               <!-- TRAFFIC INTERSECTION ZONES -->

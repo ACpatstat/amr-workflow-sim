@@ -16,7 +16,35 @@
     return { x: item.x + item.w * 0.28, y: item.y + item.h };
   }
 
-  function edgePath(from, to, port) {
+  function edgePath(from, to, port, mode) {
+    const layoutMode = mode || "workflow";
+    if (layoutMode === "bracket") {
+      const x1 = from.x + from.w;
+      const y1 = from.y + from.h / 2;
+      const x2 = to.x;
+      const y2 = to.y + to.h / 2;
+      const mid = (x1 + x2) / 2;
+      return "M " + x1.toFixed(1) + " " + y1.toFixed(1) +
+        " L " + mid.toFixed(1) + " " + y1.toFixed(1) +
+        " L " + mid.toFixed(1) + " " + y2.toFixed(1) +
+        " L " + x2.toFixed(1) + " " + y2.toFixed(1);
+    }
+    if (layoutMode === "web") {
+      const ax = from.x + from.w / 2;
+      const ay = from.y + from.h / 2;
+      const bx = to.x + to.w / 2;
+      const by = to.y + to.h / 2;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len = Math.max(1, Math.hypot(dx, dy));
+      const insetA = Math.min(from.w, from.h) * 0.42;
+      const insetB = Math.min(to.w, to.h) * 0.42;
+      const x1 = ax + (dx / len) * insetA;
+      const y1 = ay + (dy / len) * insetA;
+      const x2 = bx - (dx / len) * insetB;
+      const y2 = by - (dy / len) * insetB;
+      return "M " + x1.toFixed(1) + " " + y1.toFixed(1) + " L " + x2.toFixed(1) + " " + y2.toFixed(1);
+    }
     const a = portPoint(from, port || "success");
     const b = portPoint(to, "in");
     const dy = Math.max(36, Math.abs(b.y - a.y) * 0.45);
@@ -30,18 +58,13 @@
     return a.x < b.x + b.w + 18 && a.x + a.w + 18 > b.x && a.y < b.y + b.h + 18 && a.y + a.h + 18 > b.y;
   }
 
-  function computeLayout(root, collapsed, saved) {
-    if (!root) return { width: 480, height: 280, nodes: [], edges: [] };
-    const nodes = [];
-    const edges = [];
-    const byId = {};
-
-    function place(node, x, y, depth, isRoot) {
+  function collectTree(root, collapsed, nodes, edges, byId) {
+    function walk(node, depth, isRoot) {
       const item = {
         id: node.id,
         node: node,
-        x: x,
-        y: y,
+        x: PAD,
+        y: PAD,
         w: NODE_W,
         h: NODE_H,
         depth: depth,
@@ -49,16 +72,151 @@
       };
       nodes.push(item);
       byId[node.id] = item;
-      const kids = visibleKids(node, collapsed);
-      kids.forEach((child, i) => {
-        const cx = x + 120 + i * 72;
-        const cy = y + NODE_H + 78 + i * (NODE_H + 36);
+      visibleKids(node, collapsed).forEach((child, i) => {
         edges.push({ fromId: node.id, toId: child.id, index: i });
-        place(child, cx, cy, depth + 1, false);
+        walk(child, depth + 1, false);
       });
     }
+    walk(root, 0, true);
+  }
 
-    place(root, PAD, PAD, 0, true);
+  function placeWorkflow(root, collapsed, byId) {
+    function place(node, x, y) {
+      const item = byId[node.id];
+      item.x = x;
+      item.y = y;
+      visibleKids(node, collapsed).forEach((child, i) => {
+        place(child, x + 120 + i * 72, y + NODE_H + 78 + i * (NODE_H + 36));
+      });
+    }
+    place(root, PAD, PAD);
+  }
+
+  function placeBracket(root, collapsed, byId) {
+    const colGap = 78;
+    const rowGap = 28;
+    function place(node, depth, cursorY) {
+      const kids = visibleKids(node, collapsed);
+      const item = byId[node.id];
+      item.x = PAD + depth * (NODE_W + colGap);
+      if (!kids.length) {
+        item.y = cursorY;
+        return cursorY + NODE_H + rowGap;
+      }
+      let nextY = cursorY;
+      const childYs = [];
+      kids.forEach((child) => {
+        nextY = place(child, depth + 1, nextY);
+        childYs.push(byId[child.id].y);
+      });
+      item.y = (childYs[0] + childYs[childYs.length - 1]) / 2;
+      return nextY;
+    }
+    place(root, 0, PAD);
+  }
+
+  function settleWeb(nodes, edges, pinned, steps) {
+    const pin = pinned || {};
+    const count = Math.max(1, steps || 1);
+    for (let step = 0; step < count; step++) {
+      const fx = {};
+      const fy = {};
+      nodes.forEach((n) => { fx[n.id] = 0; fy[n.id] = 0; });
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const a = nodes[i];
+          const b = nodes[j];
+          let dx = (a.x + a.w / 2) - (b.x + b.w / 2);
+          let dy = (a.y + a.h / 2) - (b.y + b.h / 2);
+          let dist = Math.hypot(dx, dy);
+          if (dist < 1) {
+            dx = (i % 2 === 0 ? 1 : -1) * 0.8;
+            dy = (j % 2 === 0 ? 1 : -1) * 0.8;
+            dist = Math.hypot(dx, dy);
+          }
+          const minDist = Math.hypot(NODE_W, NODE_H) * 0.72;
+          const force = dist < minDist ? (minDist - dist) * 0.18 : 4200 / (dist * dist);
+          const ux = dx / dist;
+          const uy = dy / dist;
+          fx[a.id] += ux * force;
+          fy[a.id] += uy * force;
+          fx[b.id] -= ux * force;
+          fy[b.id] -= uy * force;
+        }
+      }
+      edges.forEach((edge) => {
+        const a = nodes.find((n) => n.id === edge.fromId);
+        const b = nodes.find((n) => n.id === edge.toId);
+        if (!a || !b) return;
+        const dx = (b.x + b.w / 2) - (a.x + a.w / 2);
+        const dy = (b.y + b.h / 2) - (a.y + a.h / 2);
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        const rest = 280;
+        const pull = (dist - rest) * 0.045;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        fx[a.id] += ux * pull;
+        fy[a.id] += uy * pull;
+        fx[b.id] -= ux * pull;
+        fy[b.id] -= uy * pull;
+      });
+      nodes.forEach((n) => {
+        if (pin[n.id]) return;
+        n.x = Math.max(8, n.x + Math.max(-18, Math.min(18, fx[n.id])));
+        n.y = Math.max(8, n.y + Math.max(-18, Math.min(18, fy[n.id])));
+      });
+    }
+  }
+
+  function placeWeb(root, collapsed, nodes, edges, byId) {
+    const cx = 520;
+    const cy = 360;
+    byId[root.id].x = cx - NODE_W / 2;
+    byId[root.id].y = cy - NODE_H / 2;
+    const kidsOf = {};
+    edges.forEach((edge) => {
+      if (!kidsOf[edge.fromId]) kidsOf[edge.fromId] = [];
+      kidsOf[edge.fromId].push(edge.toId);
+    });
+    function seed(id, angle, depth) {
+      const kids = kidsOf[id] || [];
+      const spread = Math.PI * 1.35;
+      kids.forEach((childId, i) => {
+        const t = kids.length === 1 ? 0.5 : i / (kids.length - 1);
+        const childAngle = angle - spread / 2 + spread * t + depth * 0.35;
+        const radius = 250 + depth * 40;
+        const item = byId[childId];
+        item.x = cx + Math.cos(childAngle) * radius * (depth + 1) - NODE_W / 2;
+        item.y = cy + Math.sin(childAngle) * radius * (depth + 1) - NODE_H / 2;
+        seed(childId, childAngle, depth + 1);
+      });
+    }
+    seed(root.id, -Math.PI / 2, 0);
+    settleWeb(nodes, edges, {}, 90);
+    let minX = Infinity;
+    let minY = Infinity;
+    nodes.forEach((item) => {
+      minX = Math.min(minX, item.x);
+      minY = Math.min(minY, item.y);
+    });
+    const dx = PAD - minX;
+    const dy = PAD - minY;
+    nodes.forEach((item) => {
+      item.x += dx;
+      item.y += dy;
+    });
+  }
+
+  function computeLayout(root, collapsed, saved, mode) {
+    if (!root) return { width: 480, height: 280, nodes: [], edges: [], mode: mode || "workflow" };
+    const layoutMode = mode === "web" || mode === "bracket" ? mode : "workflow";
+    const nodes = [];
+    const edges = [];
+    const byId = {};
+    collectTree(root, collapsed, nodes, edges, byId);
+    if (layoutMode === "bracket") placeBracket(root, collapsed, byId);
+    else if (layoutMode === "web") placeWeb(root, collapsed, nodes, edges, byId);
+    else placeWorkflow(root, collapsed, byId);
 
     const locked = saved || {};
     nodes.forEach((item) => {
@@ -103,7 +261,7 @@
     edges.forEach((edge) => {
       const from = byId[edge.fromId];
       const to = byId[edge.toId];
-      edge.d = edgePath(from, to, "success");
+      edge.d = edgePath(from, to, "success", layoutMode);
     });
 
     return {
@@ -112,6 +270,7 @@
       nodes: nodes,
       edges: edges,
       byId: byId,
+      mode: layoutMode,
     };
   }
 
@@ -184,7 +343,7 @@
         const from = byId[e.fromId];
         const to = byId[e.toId];
         const port = childSt === "FAILURE" ? "fail" : "success";
-        const d = from && to ? edgePath(from, to, port) : e.d;
+        const d = from && to ? edgePath(from, to, port, layout.mode || o.layoutMode || "workflow") : e.d;
         const taken = childSt === "SUCCESS" || childSt === "FAILURE" || childSt === "RUNNING" || e.toId === activeNodeId;
         const stroke = childSt === "SUCCESS" ? "#10b981" : childSt === "FAILURE" ? "#f43f5e" : childSt === "RUNNING" ? "#22d3ee" : "#64748b";
         const marker = childSt === "SUCCESS" ? "url(#arrow-ok)" : childSt === "FAILURE" ? "url(#arrow-fail)" : "url(#arrow-idle)";
@@ -215,9 +374,17 @@
             (def.isControl
               ? '<text class="vc-expand" x="' + (item.w - 52) + '" y="78" fill="#e6edf7" font-size="16" font-weight="700">' + (collapsed[n.id] ? "+" : "−") + "</text>"
               : "") +
-            '<g class="vc-bug" data-bug="' + n.id + '">' +
+            '<g class="vc-bug" data-bug="' + n.id + '" role="button" aria-label="Debug">' +
+              '<title>Debug</title>' +
               '<circle cx="' + (item.w - 22) + '" cy="72" r="11" fill="' + (n.breakpoint ? "#7f1d1d" : "#0f172a") + '" stroke="#94a3b8" />' +
-              '<text x="' + (item.w - 22) + '" y="76" text-anchor="middle" fill="#e2e8f0" font-size="11">bug</text>' +
+              '<g transform="translate(' + (item.w - 29) + ',65)" fill="none" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none">' +
+                '<ellipse cx="7" cy="8.4" rx="2.6" ry="3.5" />' +
+                '<circle cx="7" cy="4.3" r="1.5" />' +
+                '<path d="M5.8 3.2 L4.6 1.8 M8.2 3.2 L9.4 1.8" />' +
+                '<path d="M4.4 6.6 L2.2 5.4 M9.6 6.6 L11.8 5.4" />' +
+                '<path d="M4.3 8.4 H1.8 M9.7 8.4 H12.2" />' +
+                '<path d="M4.5 10.4 L2.3 12.1 M9.5 10.4 L11.7 12.1" />' +
+              '</g>' +
             '</g>' +
             '<g class="vc-pill">' +
               '<rect x="' + (item.w - 92) + '" y="-12" width="84" height="22" rx="11" fill="' + pill.fill + '" stroke="' + pill.stroke + '" />' +
@@ -341,6 +508,7 @@
     computeLayout: computeLayout,
     renderSvg: renderSvg,
     edgePath: edgePath,
+    settleWeb: settleWeb,
     buildTutorialHtml: buildTutorialHtml,
   };
 
