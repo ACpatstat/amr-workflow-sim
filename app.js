@@ -107,7 +107,7 @@
           const value = localStorage.getItem("amrsim.pref.treeLayout");
           if (value === "web" || value === "bracket" || value === "workflow") return value;
         } catch (_) {}
-        return "workflow";
+        return (typeof window !== "undefined" && window.innerWidth <= 900) ? "bracket" : "workflow";
       })(),
       zoom: 1,
       fitPending: true,
@@ -1994,7 +1994,7 @@
           : s.sub;
 
         // Place box neatly offset from aisle centerline so robots stay visible
-        const boxDy = s.y <= 190 ? -78 : (s.y >= 350 ? (isCharge ? 98 : 46) : -56);
+        const boxDy = s.y <= 190 ? -78 : (s.y >= 350 ? (isCharge ? 118 : 46) : -56);
         const boxW = isCharge ? 98 : 132;
         const boxH = isCharge ? 54 : 72;
         const cls = "station station-node" + (editActive ? " editable" : "") + (selId === s.id ? " selected-edit" : "");
@@ -2194,9 +2194,11 @@
               '<circle cx="17.5" cy="0" r="2.2" fill="' + lightbarCol + '" />' +
             '</g>' +
             // Status Badge & Serial Label
-            '<rect class="amr-badge" x="-52" y="' + (-62 + draw.badgeDy) + '" width="104" height="24" rx="5" fill="' + badgeFill + '" stroke="' + badgeStroke + '" stroke-width="1.4" />' +
-            '<text class="amr-badge-text" x="0" y="' + (-45 + draw.badgeDy) + '" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="13" font-weight="700">' + badgeText + '</text>' +
-            '<text class="amr-id" x="0" y="' + (54 + draw.labelDy) + '" text-anchor="middle" fill="' + r.color + '" font-family="monospace" font-size="22" font-weight="700">' + r.id + '</text>' +
+            '<line class="amr-leader" x1="0" y1="-50" x2="0" y2="' + (-78 + draw.badgeDy) + '" stroke="' + badgeStroke + '" stroke-width="1.2" />' +
+            '<rect class="amr-badge" x="-52" y="' + (-102 + draw.badgeDy) + '" width="104" height="24" rx="5" fill="' + badgeFill + '" stroke="' + badgeStroke + '" stroke-width="1.4" />' +
+            '<text class="amr-badge-text" x="0" y="' + (-85 + draw.badgeDy) + '" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="13" font-weight="700">' + badgeText + '</text>' +
+            '<line class="amr-leader" x1="0" y1="46" x2="0" y2="' + (62 + draw.labelDy) + '" stroke="' + r.color + '" stroke-width="1.2" />' +
+            '<text class="amr-id" x="0" y="' + (78 + draw.labelDy) + '" text-anchor="middle" fill="' + r.color + '" font-family="monospace" font-size="22" font-weight="700">' + r.id + '</text>' +
           '</g>'
         );
       })
@@ -3312,17 +3314,27 @@
     return "amrsim.treepos." + (sim.wfLab.treeLayout || "workflow") + "." + (sim.wfLab.labId || "tree");
   }
 
+  function treeLayoutOrient() {
+    return window.innerWidth <= 900 ? "down" : "right";
+  }
+
   function currentTreeLayout() {
     if (!TC || !sim.wfLab.tree) return null;
-    return TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "workflow");
+    return TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "workflow", { orient: treeLayoutOrient() });
   }
 
   function fitReadableZoom(layout) {
     if (!layout || !el.wfVisualWrap) return;
-    const availW = Math.max(240, el.wfVisualWrap.clientWidth - 12);
-    const availH = Math.max(240, el.wfVisualWrap.clientHeight - 12);
+    const availW = Math.max(160, el.wfVisualWrap.clientWidth - 16);
+    const availH = Math.max(160, el.wfVisualWrap.clientHeight - 16);
     const fit = Math.min(availW / Math.max(1, layout.width), availH / Math.max(1, layout.height));
-    sim.wfLab.zoom = Math.max(0.8, Math.min(1, Number(fit.toFixed(2))));
+    const phone = window.innerWidth <= 900;
+    const floor = phone ? 0.35 : 0.7;
+    const widthFit = availW / Math.max(1, layout.width);
+    let zoom = Math.min(1, fit);
+    if (phone) zoom = Math.min(1, widthFit);
+    else zoom = Math.max(floor, Math.min(1, fit));
+    sim.wfLab.zoom = Number(zoom.toFixed(2));
     sim.wfLab.userZoom = false;
     sim.wfLab.fitPending = false;
   }
@@ -3343,8 +3355,16 @@
     }
   }
 
+  function safeStorageSet(key, value) {
+    try { localStorage.setItem(key, value); } catch (_) {}
+  }
+
+  function safeStorageRemove(key) {
+    try { localStorage.removeItem(key); } catch (_) {}
+  }
+
   function writeTreePos(map) {
-    localStorage.setItem(treePosKey(), JSON.stringify(map || {}));
+    safeStorageSet(treePosKey(), JSON.stringify(map || {}));
   }
 
   function fitWebCanvas() {
@@ -3366,7 +3386,7 @@
         const from = nodeItem(path.getAttribute("data-from"));
         const to = nodeItem(path.getAttribute("data-to"));
         if (!from || !to) return;
-        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", sim.wfLab.treeLayout || "workflow"));
+        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", sim.wfLab.treeLayout || "workflow", layout.nodes, layout.edges, layout.orient));
       });
     }
 
@@ -3463,19 +3483,26 @@
       if (!pan) return;
       wrap.scrollLeft = pan.left - (e.clientX - pan.x);
       wrap.scrollTop = pan.top - (e.clientY - pan.y);
+      if (Math.abs(e.clientX - pan.x) + Math.abs(e.clientY - pan.y) > 4) sim.wfLab.userZoom = true;
     };
     wrap.onpointerup = () => { pan = null; };
 
     wrap.onwheel = (e) => {
       e.preventDefault();
       const next = sim.wfLab.zoom + (e.deltaY < 0 ? 0.08 : -0.08);
-      sim.wfLab.zoom = Math.max(0.8, Math.min(1.6, Number(next.toFixed(2))));
+      sim.wfLab.zoom = Math.max(window.innerWidth <= 900 ? 0.35 : 0.7, Math.min(1.6, Number(next.toFixed(2))));
       sim.wfLab.userZoom = true;
       renderWfLab();
     };
 
-    const pointers = new Map();
     wrap.ontouchstart = null;
+    bindCanvasPinch(svg, wrap);
+  }
+
+  function bindCanvasPinch(svg, wrap) {
+    if (!svg || svg.dataset.pinchBound === "1") return;
+    svg.dataset.pinchBound = "1";
+    const pointers = new Map();
     svg.addEventListener("pointerdown", (e) => {
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     });
@@ -3487,13 +3514,17 @@
       if (!wrap._pinchDist) wrap._pinchDist = dist;
       const ratio = dist / wrap._pinchDist;
       if (Math.abs(ratio - 1) > 0.04) {
-        sim.wfLab.zoom = Math.max(0.8, Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2))));
+        sim.wfLab.zoom = Math.max(window.innerWidth <= 900 ? 0.35 : 0.7, Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2))));
         sim.wfLab.userZoom = true;
         wrap._pinchDist = dist;
         renderWfLab();
       }
     });
     svg.addEventListener("pointerup", (e) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) wrap._pinchDist = 0;
+    });
+    svg.addEventListener("pointercancel", (e) => {
       pointers.delete(e.pointerId);
       if (pointers.size < 2) wrap._pinchDist = 0;
     });
@@ -3690,7 +3721,7 @@
       sim.wfLab.selectedNodeId = selNode.id;
 
       if (sim.wfLab.fitPending && !sim.wfLab.userZoom) fitWebCanvas();
-      const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "workflow");
+      const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "workflow", { orient: treeLayoutOrient() });
       TC.renderSvg(el.wfVisualSvg, layout, {
         statuses: statuses,
         messages: messages,
@@ -3976,7 +4007,7 @@
 
   // v7: Visual Canvas Zoom & Fit View
   el.btnVcZoomOut.addEventListener("click", () => {
-    sim.wfLab.zoom = Math.max(0.8, Number((sim.wfLab.zoom - 0.1).toFixed(2)));
+    sim.wfLab.zoom = Math.max(window.innerWidth <= 900 ? 0.35 : 0.7, Number((sim.wfLab.zoom - 0.1).toFixed(2)));
     sim.wfLab.userZoom = true;
     renderWfLab();
   });
@@ -3995,7 +4026,7 @@
   const relayoutBtn = document.getElementById("btn-vc-relayout");
   if (relayoutBtn) {
     relayoutBtn.addEventListener("click", () => {
-      localStorage.removeItem(treePosKey());
+      safeStorageRemove(treePosKey());
       sim.wfLab.fitPending = true;
       sim.wfLab.userZoom = false;
       renderWfLab();
@@ -4043,7 +4074,7 @@
         const from = layout.byId[path.getAttribute("data-from")];
         const to = layout.byId[path.getAttribute("data-to")];
         if (!from || !to) return;
-        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", next));
+        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", next, layout.nodes, layout.edges, layout.orient));
       });
       if (t < 1) {
         requestAnimationFrame(tick);
@@ -5526,6 +5557,16 @@
       }
       renderAll();
     });
+  });
+
+  let treeResizeTimer = 0;
+  window.addEventListener("resize", () => {
+    window.clearTimeout(treeResizeTimer);
+    treeResizeTimer = window.setTimeout(() => {
+      if (!sim.wfLab.tree || sim.wfLab.viewMode !== "visual" || sim.wfLab.userZoom) return;
+      sim.wfLab.fitPending = true;
+      renderWfLab();
+    }, 160);
   });
 
   addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.6 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");

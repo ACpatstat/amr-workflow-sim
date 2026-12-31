@@ -3,7 +3,7 @@
 
   const NODE_W = 248;
   const NODE_H = 132;
-  const PAD = 48;
+  const PAD = 8;
 
   function visibleKids(node, collapsed) {
     if (!node || (collapsed && collapsed[node.id])) return [];
@@ -16,46 +16,119 @@
     return { x: item.x + item.w * 0.28, y: item.y + item.h };
   }
 
-  function edgePath(from, to, port, mode) {
+  function rectsHit(ax, ay, bx, by, card) {
+    const left = Math.min(ax, bx);
+    const right = Math.max(ax, bx);
+    const top = Math.min(ay, by);
+    const bottom = Math.max(ay, by);
+    const pad = 6;
+    return left < card.x + card.w + pad && right > card.x - pad && top < card.y + card.h + pad && bottom > card.y - pad;
+  }
+
+  function pathHitsCards(points, nodes, fromId, toId) {
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+      for (let n = 0; n < nodes.length; n++) {
+        const card = nodes[n];
+        if (card.id === fromId || card.id === toId) continue;
+        if (rectsHit(a.x, a.y, b.x, b.y, card)) return true;
+      }
+    }
+    return false;
+  }
+
+  function polyPath(points) {
+    return points.map((p, i) => (i ? "L " : "M ") + p.x.toFixed(1) + " " + p.y.toFixed(1)).join(" ");
+  }
+
+  function curveInto(points) {
+    if (points.length < 2) return polyPath(points);
+    const end = points[points.length - 1];
+    const prev = points[points.length - 2];
+    const head = points.slice(0, -1);
+    const cx = prev.x;
+    const cy = end.y;
+    return polyPath(head) + " Q " + cx.toFixed(1) + " " + cy.toFixed(1) + " " + end.x.toFixed(1) + " " + end.y.toFixed(1);
+  }
+
+  function workflowTrunkPath(from, to, port, nodes, edges) {
+    const fail = port === "fail";
+    const siblings = (edges || [])
+      .filter((edge) => edge.fromId === from.id)
+      .map((edge) => (nodes || []).find((node) => node.id === edge.toId))
+      .filter(Boolean);
+    const left = siblings.length ? Math.min.apply(null, siblings.map((node) => node.x)) : to.x;
+    let trunkX = left - (fail ? 54 : 30);
+    const start = portPoint(from, fail ? "fail" : "success");
+    const end = portPoint(to, "in");
+    const dropY = from.y + from.h + 16;
+    const joinY = Math.max(dropY + 8, to.y - 18);
+    for (let guard = 0; guard < 8; guard++) {
+      const points = [
+        start,
+        { x: start.x, y: dropY },
+        { x: trunkX, y: dropY },
+        { x: trunkX, y: joinY },
+        { x: end.x - 16, y: joinY },
+        end,
+      ];
+      if (!pathHitsCards(points, nodes || [], from.id, to.id)) return curveInto(points);
+      trunkX -= 18;
+    }
+    return curveInto([
+      start,
+      { x: start.x, y: dropY },
+      { x: trunkX, y: dropY },
+      { x: trunkX, y: joinY },
+      end,
+    ]);
+  }
+
+  function routeAround(from, to, nodes, prefer) {
+    const start = prefer === "bracket-down"
+      ? { x: from.x + from.w / 2, y: from.y + from.h }
+      : prefer === "bracket"
+        ? { x: from.x + from.w, y: from.y + from.h / 2 }
+        : { x: from.x + from.w / 2, y: from.y + from.h / 2 };
+    const end = prefer === "bracket-down"
+      ? { x: to.x + to.w / 2, y: to.y }
+      : prefer === "bracket"
+        ? { x: to.x, y: to.y + to.h / 2 }
+        : { x: to.x + to.w / 2, y: to.y + to.h / 2 };
+    const midX = (start.x + end.x) / 2;
+    const midY = (start.y + end.y) / 2;
+    const candidates = prefer === "bracket-down"
+      ? [
+          [start, { x: start.x, y: midY }, { x: end.x, y: midY }, end],
+          [start, { x: start.x, y: start.y + 20 }, { x: Math.min(start.x, end.x) - 36, y: start.y + 20 }, { x: Math.min(start.x, end.x) - 36, y: end.y - 16 }, { x: end.x, y: end.y - 16 }, end],
+        ]
+      : prefer === "bracket"
+        ? [
+            [start, { x: midX, y: start.y }, { x: midX, y: end.y }, end],
+            [start, { x: start.x + 24, y: start.y }, { x: start.x + 24, y: Math.min(start.y, end.y) - 28 }, { x: end.x - 24, y: Math.min(start.y, end.y) - 28 }, { x: end.x - 24, y: end.y }, end],
+          ]
+        : [
+            [start, end],
+            [start, { x: start.x, y: midY }, { x: end.x, y: midY }, end],
+            [start, { x: midX, y: start.y }, { x: midX, y: end.y }, end],
+          ];
+    for (let i = 0; i < candidates.length; i++) {
+      if (!pathHitsCards(candidates[i], nodes || [], from.id, to.id)) return polyPath(candidates[i]);
+    }
+    const side = Math.min(from.x, to.x) - 40;
+    return polyPath([start, { x: side, y: start.y }, { x: side, y: end.y }, end]);
+  }
+
+  function edgePath(from, to, port, mode, nodes, edges, orient) {
     const layoutMode = mode || "workflow";
-    if (layoutMode === "bracket") {
-      const x1 = from.x + from.w;
-      const y1 = from.y + from.h / 2;
-      const x2 = to.x;
-      const y2 = to.y + to.h / 2;
-      const mid = (x1 + x2) / 2;
-      return "M " + x1.toFixed(1) + " " + y1.toFixed(1) +
-        " L " + mid.toFixed(1) + " " + y1.toFixed(1) +
-        " L " + mid.toFixed(1) + " " + y2.toFixed(1) +
-        " L " + x2.toFixed(1) + " " + y2.toFixed(1);
-    }
-    if (layoutMode === "web") {
-      const ax = from.x + from.w / 2;
-      const ay = from.y + from.h / 2;
-      const bx = to.x + to.w / 2;
-      const by = to.y + to.h / 2;
-      const dx = bx - ax;
-      const dy = by - ay;
-      const len = Math.max(1, Math.hypot(dx, dy));
-      const insetA = Math.min(from.w, from.h) * 0.42;
-      const insetB = Math.min(to.w, to.h) * 0.42;
-      const x1 = ax + (dx / len) * insetA;
-      const y1 = ay + (dy / len) * insetA;
-      const x2 = bx - (dx / len) * insetB;
-      const y2 = by - (dy / len) * insetB;
-      return "M " + x1.toFixed(1) + " " + y1.toFixed(1) + " L " + x2.toFixed(1) + " " + y2.toFixed(1);
-    }
-    const a = portPoint(from, port || "success");
-    const b = portPoint(to, "in");
-    const dy = Math.max(36, Math.abs(b.y - a.y) * 0.45);
-    return "M " + a.x.toFixed(1) + " " + a.y.toFixed(1) +
-      " C " + a.x.toFixed(1) + " " + (a.y + dy).toFixed(1) +
-      ", " + b.x.toFixed(1) + " " + (b.y - dy).toFixed(1) +
-      ", " + b.x.toFixed(1) + " " + b.y.toFixed(1);
+    if (layoutMode === "bracket") return routeAround(from, to, nodes, orient === "down" ? "bracket-down" : "bracket");
+    if (layoutMode === "web") return routeAround(from, to, nodes, "web");
+    return workflowTrunkPath(from, to, port, nodes, edges);
   }
 
   function boxesOverlap(a, b) {
-    return a.x < b.x + b.w + 18 && a.x + a.w + 18 > b.x && a.y < b.y + b.h + 18 && a.y + a.h + 18 > b.y;
+    return a.x < b.x + b.w + 2 && a.x + a.w + 2 > b.x && a.y < b.y + b.h + 2 && a.y + a.h + 2 > b.y;
   }
 
   function collectTree(root, collapsed, nodes, edges, byId) {
@@ -75,6 +148,7 @@
       visibleKids(node, collapsed).forEach((child, i) => {
         edges.push({ fromId: node.id, toId: child.id, index: i });
         walk(child, depth + 1, false);
+        if ((node.type === "SEQUENCE" || node.type === "AND") && byId[child.id]) byId[child.id].order = i + 1;
       });
     }
     walk(root, 0, true);
@@ -86,8 +160,25 @@
       item.x = x;
       item.y = y;
       visibleKids(node, collapsed).forEach((child, i) => {
-        place(child, x + 120 + i * 72, y + NODE_H + 78 + i * (NODE_H + 36));
+        place(child, x + 112 + i * 18, y + NODE_H + 20 + i * (NODE_H + 4));
       });
+    }
+    place(root, PAD, PAD);
+  }
+
+  function placeBracketDown(root, collapsed, byId) {
+    const rowGap = 36;
+    const indent = 28;
+    function place(node, x, cursorY) {
+      const kids = visibleKids(node, collapsed);
+      const item = byId[node.id];
+      item.x = x;
+      item.y = cursorY;
+      let nextY = cursorY + NODE_H + rowGap;
+      kids.forEach((child) => {
+        nextY = place(child, x + indent, nextY);
+      });
+      return nextY;
     }
     place(root, PAD, PAD);
   }
@@ -207,14 +298,16 @@
     });
   }
 
-  function computeLayout(root, collapsed, saved, mode) {
+  function computeLayout(root, collapsed, saved, mode, opts) {
     if (!root) return { width: 480, height: 280, nodes: [], edges: [], mode: mode || "workflow" };
     const layoutMode = mode === "web" || mode === "bracket" ? mode : "workflow";
+    const orient = opts && opts.orient === "down" ? "down" : "right";
     const nodes = [];
     const edges = [];
     const byId = {};
     collectTree(root, collapsed, nodes, edges, byId);
-    if (layoutMode === "bracket") placeBracket(root, collapsed, byId);
+    if (layoutMode === "bracket" && orient === "down") placeBracketDown(root, collapsed, byId);
+    else if (layoutMode === "bracket") placeBracket(root, collapsed, byId);
     else if (layoutMode === "web") placeWeb(root, collapsed, nodes, edges, byId);
     else placeWorkflow(root, collapsed, byId);
 
@@ -251,6 +344,21 @@
       if (!moved) break;
     }
 
+    let minX = Infinity;
+    let minY = Infinity;
+    nodes.forEach((item) => {
+      minX = Math.min(minX, item.x);
+      minY = Math.min(minY, item.y);
+    });
+    const shiftX = minX < PAD ? PAD - minX : 0;
+    const shiftY = minY < PAD ? PAD - minY : 0;
+    if (shiftX || shiftY) {
+      nodes.forEach((item) => {
+        item.x += shiftX;
+        item.y += shiftY;
+      });
+    }
+
     let maxX = 320;
     let maxY = 220;
     nodes.forEach((item) => {
@@ -261,7 +369,7 @@
     edges.forEach((edge) => {
       const from = byId[edge.fromId];
       const to = byId[edge.toId];
-      edge.d = edgePath(from, to, "success", layoutMode);
+      edge.d = edgePath(from, to, "success", layoutMode, nodes, edges, orient);
     });
 
     return {
@@ -271,6 +379,7 @@
       edges: edges,
       byId: byId,
       mode: layoutMode,
+      orient: orient,
     };
   }
 
@@ -343,7 +452,7 @@
         const from = byId[e.fromId];
         const to = byId[e.toId];
         const port = childSt === "FAILURE" ? "fail" : "success";
-        const d = from && to ? edgePath(from, to, port, layout.mode || o.layoutMode || "workflow") : e.d;
+        const d = from && to ? edgePath(from, to, port, layout.mode || o.layoutMode || "workflow", layout.nodes, layout.edges, layout.orient) : e.d;
         const taken = childSt === "SUCCESS" || childSt === "FAILURE" || childSt === "RUNNING" || e.toId === activeNodeId;
         const stroke = childSt === "SUCCESS" ? "#10b981" : childSt === "FAILURE" ? "#f43f5e" : childSt === "RUNNING" ? "#22d3ee" : "#64748b";
         const marker = childSt === "SUCCESS" ? "url(#arrow-ok)" : childSt === "FAILURE" ? "url(#arrow-fail)" : "url(#arrow-idle)";
@@ -369,15 +478,18 @@
             '<circle class="vc-port vc-port-in" cx="18" cy="0" r="6" fill="#0f172a" stroke="#94a3b8" stroke-width="1.6" />' +
             '<rect width="' + item.w + '" height="' + item.h + '" rx="12" fill="' + acc.bg + '" stroke="' + borderCol + '" stroke-width="' + (isSelected ? "2.4" : "1.5") + '" />' +
             '<rect x="0" y="0" width="6" height="' + item.h + '" rx="3" fill="' + acc.bar + '" />' +
-            '<text x="18" y="32" fill="#f8fafc" font-size="16" font-weight="700">' + escapeXml((def.icon || "") + "  " + title) + '</text>' +
-            '<text x="18" y="54" fill="#94a3b8" font-size="12" font-weight="600">' + escapeXml(n.type) + (item.isRoot ? " · ROOT" : "") + '</text>' +
+            (item.order
+              ? '<g class="vc-order"><circle cx="22" cy="22" r="11" fill="#0f172a" stroke="#67e8f9" /><text x="22" y="26" text-anchor="middle" fill="#e0f2fe" font-size="12" font-weight="700">' + item.order + "</text></g>"
+              : "") +
+            '<text x="' + (item.order ? 42 : 18) + '" y="50" fill="#f8fafc" font-size="16" font-weight="700">' + escapeXml((def.icon || "") + "  " + title) + '</text>' +
+            '<text x="18" y="70" fill="#94a3b8" font-size="12" font-weight="600">' + escapeXml(n.type) + (item.isRoot ? " · ROOT" : "") + '</text>' +
             (def.isControl
-              ? '<text class="vc-expand" x="' + (item.w - 52) + '" y="78" fill="#e6edf7" font-size="16" font-weight="700">' + (collapsed[n.id] ? "+" : "−") + "</text>"
+              ? '<text class="vc-expand" x="' + (item.w - 52) + '" y="96" fill="#e6edf7" font-size="16" font-weight="700">' + (collapsed[n.id] ? "+" : "−") + "</text>"
               : "") +
             '<g class="vc-bug" data-bug="' + n.id + '" role="button" aria-label="Debug">' +
               '<title>Debug</title>' +
-              '<circle cx="' + (item.w - 22) + '" cy="72" r="11" fill="' + (n.breakpoint ? "#7f1d1d" : "#0f172a") + '" stroke="#94a3b8" />' +
-              '<g transform="translate(' + (item.w - 29) + ',65)" fill="none" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none">' +
+              '<circle cx="' + (item.w - 22) + '" cy="90" r="11" fill="' + (n.breakpoint ? "#7f1d1d" : "#0f172a") + '" stroke="#94a3b8" />' +
+              '<g transform="translate(' + (item.w - 29) + ',83)" fill="none" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none">' +
                 '<ellipse cx="7" cy="8.4" rx="2.6" ry="3.5" />' +
                 '<circle cx="7" cy="4.3" r="1.5" />' +
                 '<path d="M5.8 3.2 L4.6 1.8 M8.2 3.2 L9.4 1.8" />' +
@@ -387,13 +499,13 @@
               '</g>' +
             '</g>' +
             '<g class="vc-pill">' +
-              '<rect x="' + (item.w - 92) + '" y="-12" width="84" height="22" rx="11" fill="' + pill.fill + '" stroke="' + pill.stroke + '" />' +
-              '<text x="' + (item.w - 50) + '" y="3" text-anchor="middle" fill="' + pill.color + '" font-size="11" font-weight="700">' + pill.text + '</text>' +
+              '<rect x="' + (item.w - 92) + '" y="8" width="84" height="22" rx="11" fill="' + pill.fill + '" stroke="' + pill.stroke + '" />' +
+              '<text x="' + (item.w - 50) + '" y="23" text-anchor="middle" fill="' + pill.color + '" font-size="12" font-weight="700">' + pill.text + '</text>' +
             '</g>' +
             '<circle class="vc-port vc-port-success" cx="' + (item.w * 0.28) + '" cy="' + item.h + '" r="6" fill="#052e1c" stroke="#10b981" stroke-width="1.6" />' +
-            '<text x="' + (item.w * 0.28) + '" y="' + (item.h - 12) + '" text-anchor="middle" fill="#6ee7b7" font-size="10" font-weight="700">SUCCESS</text>' +
+            '<text x="' + (item.w * 0.28) + '" y="' + (item.h - 12) + '" text-anchor="middle" fill="#6ee7b7" font-size="12" font-weight="700">SUCCESS</text>' +
             '<circle class="vc-port vc-port-fail" cx="' + (item.w * 0.72) + '" cy="' + item.h + '" r="6" fill="#3f1219" stroke="#f43f5e" stroke-width="1.6" />' +
-            '<text x="' + (item.w * 0.72) + '" y="' + (item.h - 12) + '" text-anchor="middle" fill="#fda4af" font-size="10" font-weight="700">FAIL</text>' +
+            '<text x="' + (item.w * 0.72) + '" y="' + (item.h - 12) + '" text-anchor="middle" fill="#fda4af" font-size="12" font-weight="700">FAIL</text>' +
             (isTargetParent
               ? '<text x="' + (item.w / 2) + '" y="' + (item.h + 18) + '" text-anchor="middle" fill="#a5f3fc" font-size="11" font-weight="700">Add child here</text>'
               : "") +

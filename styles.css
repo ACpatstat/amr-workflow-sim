@@ -28,7 +28,14 @@ html, body {
   line-height: 1.45;
   min-height: 100vh;
   max-width: 100%;
+  scrollbar-color: #334155 #0a0f18;
+  scrollbar-width: thin;
 }
+* { scrollbar-color: #334155 #0a0f18; scrollbar-width: thin; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: #0a0f18; }
+::-webkit-scrollbar-thumb { background: #334155; border-radius: 8px; border: 2px solid #0a0f18; }
+::-webkit-scrollbar-thumb:hover { background: #4b6284; }
 
 .mono { font-family: var(--mono); }
 .small-muted { font-size: 11px; color: var(--muted); }
@@ -40,7 +47,9 @@ html, body {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
-  max-width: 100vw;
+  max-width: min(2400px, 100%);
+  margin-left: auto;
+  margin-right: auto;
   overflow-x: hidden;
 }
 
@@ -1400,7 +1409,7 @@ html, body {
   min-height: 480px;
   max-height: none;
   -webkit-overflow-scrolling: touch;
-  padding: 4px;
+  padding: 0;
   touch-action: none;
   cursor: grab;
 }
@@ -2399,6 +2408,14 @@ html, body {
   gap: 4px;
   min-width: 0;
   overflow-x: auto;
+  position: relative;
+}
+@media (max-width: 390px) {
+  .lab-toolbar { position: sticky; }
+  .lab-tabs {
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+  }
 }
 .lab-tab {
   height: 32px;
@@ -2495,14 +2512,13 @@ html, body {
   overflow: visible;
 }
 .hero-workbench .floor-canvas-wrap {
-  min-height: 55vh;
-  display: flex;
-  align-items: center;
+  min-height: 0;
+  display: block;
 }
 .hero-workbench #floor-svg {
   width: 100%;
   height: auto;
-  min-height: 55vh;
+  min-height: 0;
 }
 .hero-workbench:has(#wf-lab-section[hidden]):has(#parts-panel[hidden]):has(#recovery-lab-section[hidden]):has(#ai-lab-section[hidden]) {
   grid-template-columns: 1fr;
@@ -2552,7 +2568,11 @@ html, body {
   height: auto;
   min-width: 0;
 }
-.hero-workbench .wf-visual-wrap { min-height: 480px; }
+.hero-workbench .wf-visual-wrap {
+  height: calc(100vh - 112px);
+  min-height: 560px;
+  max-height: none;
+}
 @media (min-width: 1600px) {
   .hero-workbench [data-panel="wf-tree"] > .panel-body {
     display: grid;
