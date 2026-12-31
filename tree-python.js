@@ -356,9 +356,18 @@
       if (!ch[0]) {
         lines.push("    return False");
       } else {
-        lines.push("    if " + fnOf(ch[0]) + "():");
-        lines.push("        return " + (ch[1] ? fnOf(ch[1]) + "()" : "False"));
-        lines.push("    return " + (ch[2] ? fnOf(ch[2]) + "()" : "False"));
+        lines.push("    question_ok = " + fnOf(ch[0]) + "()");
+        lines.push("    if question_ok:");
+        if (ch[1]) {
+          lines.push("        return " + fnOf(ch[1]) + "()");
+        } else {
+          lines.push("        return True");
+        }
+        if (ch[2]) {
+          lines.push("    return " + fnOf(ch[2]) + "()");
+        } else {
+          lines.push("    return False");
+        }
       }
     } else {
       leafBody(node).forEach((line) => lines.push("    " + line));
@@ -433,7 +442,53 @@
     ]);
   }
 
-  const api = { render: render, sampleRobot: sampleRobot, referenceLab9: referenceLab9 };
+  function runGenerated(tree, bb) {
+    const fs = require("fs");
+    const os = require("os");
+    const path = require("path");
+    const { spawnSync } = require("child_process");
+    const file = path.join(os.tmpdir(), "amr-tree-python-self-check.py");
+    fs.writeFileSync(file, render(tree, bb));
+    const ran = spawnSync("python3", [file], { encoding: "utf8" });
+    return { code: ran.status, out: String(ran.stdout || "").trim(), err: String(ran.stderr || "").trim() };
+  }
+
+  function assertAgrees(name, tree, labId, jogged) {
+    const WF = require("./workflows.js");
+    const runner = WF.createRunner(tree, labId, null, { jogged: Boolean(jogged) });
+    const bb = runner.getBlackboard();
+    const ui = runner.runToCompletion();
+    const py = runGenerated(tree, bb);
+    const uiOk = ui.status === "SUCCESS";
+    const pyOk = py.code === 0 && py.out === "True (1)";
+    const pyFail = py.code === 1 && py.out === "False (0)";
+    if (uiOk !== pyOk || (!uiOk && !pyFail)) {
+      throw new Error(name + " mismatch: UI " + ui.status + ", Python " + py.out + " exit " + py.code + (py.err ? " " + py.err : ""));
+    }
+  }
+
+  function selfCheck() {
+    const WF = require("./workflows.js");
+    assertAgrees("Level 9 tree", referenceLab9(), "lab9", false);
+    assertAgrees("Level 9 tree after jog", referenceLab9(), "lab9", true);
+    const ifOnly = WF.makeNode("SEQUENCE", {}, [
+      WF.makeNode("IF", {}, [WF.makeNode("HAS_LOAD")]),
+    ]);
+    assertAgrees("IF with only the question", ifOnly, "lab9", false);
+    const ifNoPath = WF.makeNode("SEQUENCE", {}, [
+      WF.makeNode("IF", {}, [WF.makeNode("LOAD_AT_LINESIDE")]),
+    ]);
+    assertAgrees("IF with only the question and a False answer", ifNoPath, "lab9", false);
+    return true;
+  }
+
+  const api = { render: render, sampleRobot: sampleRobot, referenceLab9: referenceLab9, selfCheck: selfCheck };
   if (typeof window !== "undefined") window.AMRTreePython = api;
-  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+    if (require.main === module) {
+      selfCheck();
+      console.log("tree python self-check ok");
+    }
+  }
 })();
