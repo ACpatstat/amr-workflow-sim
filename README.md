@@ -1,6 +1,7 @@
 ## What's New in v11.1
 - **Manual Move → Lost Load Recovery lab:** beginner recovery workflow after an operator pushes, jogs, or e-stops a T3L2 that is on a mission or carrying a load. Cases A–G, decisions D1–D5, VDA 5050 2.1.0 state, three-way ledger reconciliation, and a fleet-vs-WMS debug view.
 - **Plant workflow diagnosis (doc v1.1):** node tree with Complete vs SUCCESS/FAIL, live Load on Robot? constraint values, cancel-source debug question, snapshot vs wait-and-retry, fault toggles, fix-it re-run, and unconfirmed-load recovery.
+- **Beginner tree programmer:** tap a node, edit numbered conditions with plain-English labels, and choose where SUCCESS and FAIL go. A short how-to starts at step 1.
 - Visible app version is **v11.1**.
 
 ## What's New in v8.0

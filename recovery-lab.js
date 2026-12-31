@@ -513,7 +513,7 @@
     debug: "Start at the top of both logs. Find the first timestamp where the fleet location for LPN-401 and the WMS location for LPN-401 are not the same, or where one system moved the record and the other did not.",
     escalate: "If the payload sensor and the cart scan disagree, or a fixed record jumps back, which role is allowed to override a load record?",
     plant: "Open the constraint view. HAS_LOAD is one input of an AND. Which other input is 0 after the jog? If any AND input is 0, what happens to Load on Robot??",
-    fix: "If HAS_LOAD is still 1, should a mode or group flag be allowed to answer the question 'is the load on the robot?' Where does FAIL currently send the load record?",
+    fix: "Tap Load on Robot? and read its conditions. Which conditions ask whether a load is on the robot, and which ask whether the robot is ready? Then look at the FAIL target.",
     tautology: "Look at both sides of Robot.LOAD_ID == LOAD_ID. If LOAD_ID resolves to the robot's own LOAD_ID, can that comparison ever be 0? What ID should the tracked load contribute?",
     recover: "VDA 5050 clears the order when the robot enters MANUAL. loads[] is a separate report and is not wiped by that clear. After a jog, should the load record jump back to lineside, or wait in an unconfirmed state until a scan?",
   };
@@ -561,6 +561,8 @@
       splitFix: 0,
       holdFix: 0,
       plantView: "tree",
+      selectedNodeId: "onrobot",
+      program: null,
       robotLoadId: spec.plantFault === "tautology" ? "LPN-999" : LOAD_ID,
       carrierId: CART_ID,
       loadId: LOAD_ID,
@@ -1566,7 +1568,115 @@
     return jobLoadId();
   }
 
+  function defaultProgram() {
+    return {
+      startId: "start",
+      nodes: {
+        start: { id: "start", name: "Start", kind: "start", success: "track", fail: "" },
+        track: { id: "track", name: "Track Load", kind: "action", success: "lineside", fail: "hold" },
+        lineside: {
+          id: "lineside", name: "Load at Lineside?", kind: "decision", success: "inloc", fail: "onrobot",
+          join: "AND",
+          clauses: [{ prop: "FLEET_AT_LINESIDE", test: "eq", value: "1" }],
+        },
+        inloc: { id: "inloc", name: "Load In Location", kind: "action", success: "pickup", fail: "" },
+        pickup: { id: "pickup", name: "Update - PICK", kind: "action", success: "deliver", fail: "" },
+        deliver: { id: "deliver", name: "Update - Deliver", kind: "action", success: "load", fail: "" },
+        load: { id: "load", name: "Load", kind: "action", success: "", fail: "" },
+        onrobot: {
+          id: "onrobot", name: "Load on Robot?", kind: "decision", success: "tophatt", fail: "inloc",
+          join: "AND",
+          clauses: [
+            { prop: "HAS_LOAD", test: "eq", value: "1" },
+            { prop: "Robot.LOAD_ID", test: "eq", value: "CARRIER_ID", group: "id" },
+            { prop: "Robot.LOAD_ID", test: "eq", value: "LOAD_ID", group: "id" },
+            { prop: "IN_AUTOMATIC_OP_MODE", test: "eq", value: "1" },
+            { prop: "HAS_GROUP_ID_TEST", test: "eq", value: "0" },
+            { prop: "HAS_GROUP_ID_MAINTENANCE", test: "eq", value: "0" },
+          ],
+        },
+        tophatt: {
+          id: "tophatt", name: "Load at Tophatt?", kind: "decision", success: "vacant", fail: "",
+          join: "AND",
+          clauses: [{ prop: "AT_TOPHATT", test: "eq", value: "1" }],
+        },
+        vacant: {
+          id: "vacant", name: "Tophatt Vacant?", kind: "decision", success: "trackloc", fail: "",
+          join: "AND",
+          clauses: [{ prop: "TOPHATT_VACANT", test: "eq", value: "1" }],
+        },
+        trackloc: { id: "trackloc", name: "Track Load In Location", kind: "action", success: "", fail: "" },
+        hold: { id: "hold", name: "Needs-confirmation hold", kind: "hold", success: "", fail: "" },
+      },
+    };
+  }
+
+  function ensureProgram() {
+    if (!state.program) state.program = defaultProgram();
+    if (!state.program.nodes[state.selectedNodeId]) state.selectedNodeId = "onrobot";
+  }
+
+  function propValue(prop) {
+    if (prop === "HAS_LOAD") return state.hasLoad ? "1" : "0";
+    if (prop === "Robot.LOAD_ID") return state.robotLoadId || "";
+    if (prop === "CARRIER_ID") return jobCarrierId();
+    if (prop === "LOAD_ID") return state.idBinding === "robot_self" ? (state.robotLoadId || "") : jobLoadId();
+    if (prop === "IN_AUTOMATIC_OP_MODE") return state.inAutomatic ? "1" : "0";
+    if (prop === "HAS_GROUP_ID_TEST") return state.groupTest ? "1" : "0";
+    if (prop === "HAS_GROUP_ID_MAINTENANCE") return state.groupMaint ? "1" : "0";
+    if (prop === "positionInitialized") return state.positionInitialized ? "1" : "0";
+    if (prop === "FLEET_AT_LINESIDE") return state.fleetLoad === LINESIDE && state.payload !== "on" ? "1" : "0";
+    if (prop === "AT_TOPHATT") return state.robotFloor === DROP ? "1" : "0";
+    if (prop === "TOPHATT_VACANT") return "1";
+    return "";
+  }
+
+  function clauseRight(cl) {
+    if (cl.value === "CARRIER_ID" || cl.value === "LOAD_ID" || cl.value === "Robot.LOAD_ID") return propValue(cl.value);
+    return String(cl.value);
+  }
+
+  function evalClause(cl) {
+    if (cl.prop === "Robot.LOAD_ID" && cl.value === "LOAD_ID" && state.idBinding === "robot_self") return 1;
+    const left = propValue(cl.prop);
+    const right = clauseRight(cl);
+    if (cl.test === "neq") return left !== right ? 1 : 0;
+    if (cl.prop === "Robot.LOAD_ID" && (left === "" || right === "")) return 0;
+    return left === right ? 1 : 0;
+  }
+
+  function evalNodeConstraint(node) {
+    if (!node || !node.clauses || !node.clauses.length) return 1;
+    const idClauses = node.clauses.filter((c) => c.group === "id");
+    const other = node.clauses.filter((c) => c.group !== "id");
+    const idOr = idClauses.length ? (idClauses.some((c) => evalClause(c) === 1) ? 1 : 0) : 1;
+    const bits = other.map(evalClause);
+    if (node.join === "OR") return bits.concat([idOr]).some((v) => v === 1) ? 1 : 0;
+    return bits.every((v) => v === 1) && idOr === 1 ? 1 : 0;
+  }
+
+  function syncFlagsFromProgram() {
+    ensureProgram();
+    const ready = state.program.nodes.ready;
+    const onrobot = state.program.nodes.onrobot;
+    state.splitFix = ready ? 1 : 0;
+    state.waitRetryFix = ready && ready.waitRetry ? 1 : 0;
+    state.holdFix = onrobot && onrobot.fail === "hold" ? 1 : 0;
+  }
+
+  function programIsTaughtFix() {
+    ensureProgram();
+    const onrobot = state.program.nodes.onrobot;
+    const ready = state.program.nodes.ready;
+    if (!onrobot || !ready) return false;
+    const loadOnly = onrobot.clauses.every((c) => c.prop === "HAS_LOAD" || c.group === "id");
+    const readyHasInit = ready.clauses.some((c) => c.prop === "positionInitialized");
+    return state.pauseInsteadOfCancel && loadOnly && ready.waitRetry && readyHasInit && onrobot.fail === "hold" && !state.plantRollback;
+  }
+
   function evalPlantConstraint() {
+    ensureProgram();
+    syncFlagsFromProgram();
     const hasLoad = state.hasLoad ? 1 : 0;
     const eqCarrier = state.robotLoadId !== "" && jobCarrierId() !== "" && state.robotLoadId === jobCarrierId() ? 1 : 0;
     const rhs = compareRhsLoadId();
@@ -1580,8 +1690,10 @@
     const readyWait = state.waitRetryFix
       ? (state.positionInitialized === 1 && auto === 1 && notTest === 1 && notMaint === 1 ? 1 : 0)
       : auto;
-    const loadCheck = hasLoad && idOr ? 1 : 0;
-    const mixed = hasLoad && idOr && auto && notTest && notMaint ? 1 : 0;
+    const programmedLoad = evalNodeConstraint(state.program.nodes.onrobot);
+    const programmedReady = state.program.nodes.ready ? evalNodeConstraint(state.program.nodes.ready) : 1;
+    const loadCheck = programmedLoad;
+    const mixed = programmedLoad;
     const leaves = [
       { id: "HAS_LOAD", label: "HAS_LOAD = true", value: hasLoad },
       { id: "ID_CARRIER", label: "Robot.LOAD_ID == CARRIER_ID", value: eqCarrier },
@@ -1611,7 +1723,7 @@
       notMaint: notMaint,
       mixed: mixed,
       loadCheck: loadCheck,
-      robotReady: state.splitFix ? readyWait : mixed,
+      robotReady: state.splitFix ? (state.waitRetryFix ? (programmedReady && state.positionInitialized === 1 ? 1 : 0) : programmedReady) : mixed,
       leaves: leaves,
       firstZero: firstZero,
       snapshot: state.waitRetryFix ? 0 : 1,
@@ -1629,6 +1741,8 @@
   }
 
   function runPlantWorkflow() {
+    ensureProgram();
+    syncFlagsFromProgram();
     const c = evalPlantConstraint();
     state.plantEval = c;
     const atLineside = state.fleetLoad === LINESIDE || state.physicalLoad === LINESIDE;
@@ -1657,7 +1771,7 @@
       nodes.push(nodeRec("Update - PICK", 1, "SUCCESS", ""));
       nodes.push({ name: "Load on Robot?", status: "Waiting", result: "—", note: "Lineside SUCCESS path", time: now() });
     } else {
-      const loadResult = state.splitFix ? (c.loadCheck ? "SUCCESS" : "FAIL") : (c.mixed ? "SUCCESS" : "FAIL");
+      const loadResult = c.loadCheck ? "SUCCESS" : "FAIL";
       const evalNote = c.snapshot
         ? "Evaluated once as a snapshot. IN_AUTOMATIC_OP_MODE=" + c.auto
         : "Wait-and-retry gate";
@@ -1684,8 +1798,10 @@
         nodes.push({ name: "Track Load In Location", status: "Waiting", result: "—", note: "Recorded step: " + state.recordedStep, time: now() });
         nodes.push({ name: "Load In Location", status: "Waiting", result: "—", note: "", time: now() });
       } else if (loadResult === "FAIL") {
-        if (state.holdFix) {
+        const failTarget = (state.program.nodes.onrobot && state.program.nodes.onrobot.fail) || "inloc";
+        if (failTarget === "hold") {
           state.plantHold = 1;
+          state.holdFix = 1;
           state.loadConfirmState = "on robot, unconfirmed";
           nodes.push({ name: "Needs-confirmation hold", status: "Complete", result: "HOLD", note: "Supervisor must clear. Load was not sent to lineside.", time: now() });
           nodes.push({ name: "Load at Tophatt?", status: "Waiting", result: "—", note: "Held", time: now() });
@@ -1693,7 +1809,7 @@
           state.plantRollback = 1;
           state.fleetLoad = LINESIDE;
           state.wmsLoad = LINESIDE;
-          nodes.push({ name: "Load at Tophatt?", status: "Cancelled", result: "—", note: "FAIL path", time: now() });
+          nodes.push({ name: "Load at Tophatt?", status: "Cancelled", result: "—", note: "FAIL path to " + failTarget, time: now() });
           nodes.push({ name: "Tophatt Vacant?", status: "Cancelled", result: "—", note: "", time: now() });
           nodes.push({ name: "Track Load In Location", status: "Cancelled", result: "—", note: "", time: now() });
           nodes.push(nodeRec("Load In Location", 1, "SUCCESS", "Fallback to lineside"));
@@ -1759,17 +1875,107 @@
     runPlantWorkflow();
   }
 
+  const PROP_CHOICES = [
+    { id: "HAS_LOAD", label: "HAS_LOAD (is a load on the deck? 1 = yes)" },
+    { id: "Robot.LOAD_ID", label: "Robot.LOAD_ID (the ID the robot thinks it carries)" },
+    { id: "CARRIER_ID", label: "CARRIER_ID (the cart ID on the job)" },
+    { id: "LOAD_ID", label: "LOAD_ID (the load ID on the job)" },
+    { id: "IN_AUTOMATIC_OP_MODE", label: "IN_AUTOMATIC_OP_MODE (1 = automatic)" },
+    { id: "HAS_GROUP_ID_TEST", label: "TEST group (1 = robot is in TEST)" },
+    { id: "HAS_GROUP_ID_MAINTENANCE", label: "MAINTENANCE group (1 = robot is in MAINTENANCE)" },
+    { id: "positionInitialized", label: "positionInitialized (1 = map position is set)" },
+    { id: "FLEET_AT_LINESIDE", label: "Fleet says the load is at lineside" },
+  ];
+
+  const VALUE_CHOICES = [
+    { id: "1", label: "1 (yes / on)" },
+    { id: "0", label: "0 (no / off)" },
+    { id: "CARRIER_ID", label: "CARRIER_ID" },
+    { id: "LOAD_ID", label: "LOAD_ID (job load ID)" },
+    { id: "Robot.LOAD_ID", label: "Robot.LOAD_ID (robot's own ID)" },
+  ];
+
+  function nodeOptions(selected) {
+    ensureProgram();
+    const ids = Object.keys(state.program.nodes);
+    return '<option value="">(none)</option>' + ids.map((id) => {
+      const n = state.program.nodes[id];
+      return '<option value="' + esc(id) + '"' + (id === selected ? " selected" : "") + ">" + esc(n.name) + "</option>";
+    }).join("");
+  }
+
+  function renderProgrammer() {
+    ensureProgram();
+    const node = state.program.nodes[state.selectedNodeId];
+    const runByName = {};
+    (state.plantNodes || []).forEach((n) => { runByName[n.name] = n; });
+    const order = ["start", "track", "lineside", "inloc", "pickup", "deliver", "load", "onrobot", "ready", "tophatt", "vacant", "trackloc", "hold"];
+    const treeHtml = order.filter((id) => state.program.nodes[id]).map((id) => {
+      const n = state.program.nodes[id];
+      const run = runByName[n.name] || {};
+      const sel = id === state.selectedNodeId ? " rl-node-selected" : "";
+      return '<button type="button" class="rl-node rl-node-btn' + sel + '" data-rl-node="' + esc(id) + '">' +
+        "<strong>" + esc(n.name) + "</strong>" +
+        '<span class="mono">status=' + esc(run.status || "Waiting") + "</span>" +
+        '<span class="mono">result=' + esc(run.result || "—") + "</span>" +
+        '<small>SUCCESS → ' + esc((state.program.nodes[n.success] || {}).name || "none") +
+          " · FAIL → " + esc((state.program.nodes[n.fail] || {}).name || "none") + "</small>" +
+      "</button>";
+    }).join("");
+
+    let editor = '<p class="small-muted">Tap a node in the tree to open its program.</p>';
+    if (node) {
+      const clauses = node.clauses || [];
+      editor =
+        "<h5>You are programming: " + esc(node.name) + "</h5>" +
+        '<p>A <strong>condition</strong> is one check. It is 1 when the check is true, and 0 when it is false. <strong>SUCCESS</strong> means the node answered yes. <strong>FAIL</strong> means it answered no. Those words are not the same as Complete, which only means the node ran.</p>' +
+        '<label class="rl-role">If this node succeeds, go to <select data-rl-prog="success">' + nodeOptions(node.success) + "</select></label>" +
+        '<label class="rl-role">If this node fails, go to <select data-rl-prog="fail">' + nodeOptions(node.fail) + "</select></label>";
+      if (node.kind === "decision") {
+        editor += '<label class="rl-role">This node passes when <select data-rl-prog="join">' +
+          '<option value="AND"' + (node.join !== "OR" ? " selected" : "") + ">every condition is 1 (AND)</option>" +
+          '<option value="OR"' + (node.join === "OR" ? " selected" : "") + ">at least one condition is 1 (OR)</option>" +
+          "</select></label>";
+        editor += clauses.map((cl, idx) =>
+          '<div class="rl-clause">' +
+            "<strong>Condition " + (idx + 1) + "</strong>" +
+            '<select data-rl-clause="' + idx + '" data-rl-field="prop" aria-label="Condition ' + (idx + 1) + ' property">' +
+              PROP_CHOICES.map((p) =>
+                '<option value="' + p.id + '"' + (cl.prop === p.id ? " selected" : "") + ">" + esc(p.label) + "</option>"
+              ).join("") +
+            "</select>" +
+            '<select data-rl-clause="' + idx + '" data-rl-field="test" aria-label="Condition ' + (idx + 1) + ' test">' +
+              '<option value="eq"' + (cl.test !== "neq" ? " selected" : "") + ">equals</option>" +
+              '<option value="neq"' + (cl.test === "neq" ? " selected" : "") + ">does not equal</option>" +
+            "</select>" +
+            '<select data-rl-clause="' + idx + '" data-rl-field="value" aria-label="Condition ' + (idx + 1) + ' value">' +
+              VALUE_CHOICES.map((v) =>
+                '<option value="' + v.id + '"' + (String(cl.value) === v.id ? " selected" : "") + ">" + esc(v.label) + "</option>"
+              ).join("") +
+            "</select>" +
+            '<span class="mono">this condition is ' + evalClause(cl) + "</span>" +
+            '<button type="button" class="btn btn-ghost btn-sm" data-rl="clause-del" data-idx="' + idx + '">Remove condition ' + (idx + 1) + "</button>" +
+          "</div>"
+        ).join("");
+        editor += '<div class="rl-actions">' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-rl="clause-add">Add a condition</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-rl="add-ready">Add a new decision node</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-rl="program-reset">Start the tree over</button>' +
+        "</div>";
+        if (node.id === "ready") {
+          editor += '<label class="rl-role"><input type="checkbox" data-rl-prog="wait"' + (node.waitRetry ? " checked" : "") + " /> Keep checking this node until every condition is 1, instead of failing on the first look</label>";
+        }
+      } else {
+        editor += '<p class="small-muted">This node does an action. You can still change where SUCCESS and FAIL go.</p>';
+      }
+    }
+    return { treeHtml: treeHtml, editor: editor };
+  }
+
   function renderPlant() {
     const c = state.plantEval || evalPlantConstraint();
-    const nodes = state.plantNodes || [];
-    const nodeHtml = nodes.map((n) =>
-      '<div class="rl-node">' +
-        "<strong>" + esc(n.name) + "</strong>" +
-        '<span class="mono">status=' + esc(n.status) + "</span>" +
-        '<span class="mono">result=' + esc(n.result) + "</span>" +
-        (n.note ? '<small>' + esc(n.note) + "</small>" : "") +
-      "</div>"
-    ).join("");
+    const programmed = renderProgrammer();
+    const nodeHtml = programmed.treeHtml;
     const leafHtml = c.leaves.map((lf) => {
       const first = c.firstZero === lf.id ? " rl-first-zero" : "";
       return '<div class="rl-leaf' + first + '"><span>' + esc(lf.label) + '</span><strong class="mono">' + lf.value + "</strong>" +
@@ -1792,6 +1998,17 @@
     return (
       '<div class="rl-plant" id="rl-plant-view">' +
         "<h4>Plant workflow and Load on Robot? constraint</h4>" +
+        '<div class="rl-howto">' +
+          "<strong>How to program this tree</strong>" +
+          "<ol>" +
+            "<li>Tap <strong>Run plant workflow</strong> and read each node. Complete means it ran. SUCCESS or FAIL is the answer.</li>" +
+            "<li>Tap a node. The program panel opens under the tree.</li>" +
+            "<li>Read each condition. Change the property, the equals test, or the value. The 1 or 0 beside it is the live result.</li>" +
+            "<li>Choose where SUCCESS goes and where FAIL goes.</li>" +
+            "<li>If one node is asking two different questions, you can add a new decision node and give each node its own conditions.</li>" +
+            "<li>Tap <strong>Re-run after edits</strong>. Compare the new node results with the first run.</li>" +
+          "</ol>" +
+        "</div>" +
         '<p class="small-muted">Complete means the node ran. SUCCESS or FAIL is a separate result. Cancelled can mean the whole run was cancelled. Logic uses 1/0.</p>' +
         explainOnce("HAS_LOAD") +
         explainOnce("CARRIER_ID") +
@@ -1806,7 +2023,7 @@
           '<button type="button" class="btn btn-ghost btn-sm" data-rl="plant-view-list">List view</button>' +
         "</div>" +
         '<div class="rl-plant-grid">' +
-          '<div><h5>Nodes</h5><div class="rl-node-list">' + nodeHtml + "</div></div>" +
+          '<div><h5>Workflow tree · tap a node to program it</h5><div class="rl-node-list">' + nodeHtml + "</div></div>" +
           '<div><h5>Constraint ' + (state.plantView === "list" ? "list" : "tree") + "</h5>" +
             (state.plantView === "list" ? listHtml : '<div class="rl-leaf-list">' + leafHtml + "</div>") +
             '<p class="mono small-muted">Robot.LOAD_ID=' + esc(state.robotLoadId || "(blank)") +
@@ -1821,13 +2038,9 @@
           "</div>" +
         "</div>" +
         '<div class="rl-fix" id="rl-fix-view">' +
-          "<h5>Fix-it exercise</h5>" +
-          '<p class="small-muted">Edit the tree, then re-run the same jog. The re-run is the proof. Hints only.</p>' +
+          "<h5>Program the selected node</h5>" +
+          programmed.editor +
           '<label class="rl-role"><input type="checkbox" data-rl-fix="pause"' + (state.pauseInsteadOfCancel ? " checked" : "") + " /> Manual move pauses the workflow instead of cancelling it</label>" +
-          '<label class="rl-role"><input type="checkbox" data-rl-fix="split"' + (state.splitFix ? " checked" : "") + " /> Split Load on Robot? from Robot Ready?</label>" +
-          '<label class="rl-role"><input type="checkbox" data-rl-fix="wait"' + (state.waitRetryFix ? " checked" : "") + " /> Robot Ready? waits and retries until positionInitialized is 1</label>" +
-          '<label class="rl-role"><input type="checkbox" data-rl-fix="hold"' + (state.holdFix ? " checked" : "") + " /> Load on Robot? FAIL goes to a Supervisor-cleared hold, never to lineside</label>" +
-          '<label class="rl-role"><input type="checkbox" data-rl-fix="trackid"' + (state.tautologyFix ? " checked" : "") + " /> Compare Robot.LOAD_ID against the tracked load ID</label>" +
           '<button type="button" class="btn btn-primary btn-sm" data-rl="plant-rerun">Re-run after edits</button>' +
         "</div>" +
         '<div class="rl-faults">' +
@@ -1900,6 +2113,43 @@
   }
 
   function handlePlantAction(act) {
+    if (act === "clause-add") {
+      ensureProgram();
+      const node = state.program.nodes[state.selectedNodeId];
+      if (node && node.kind === "decision") {
+        node.clauses = node.clauses || [];
+        node.clauses.push({ prop: "HAS_LOAD", test: "eq", value: "1" });
+      }
+      render();
+      return true;
+    }
+    if (act === "clause-del") {
+      return true;
+    }
+    if (act === "add-ready") {
+      ensureProgram();
+      if (!state.program.nodes.ready) {
+        const onrobot = state.program.nodes.onrobot;
+        state.program.nodes.ready = {
+          id: "ready", name: "Robot Ready?", kind: "decision",
+          success: onrobot.success, fail: onrobot.fail,
+          join: "AND", waitRetry: 0,
+          clauses: [{ prop: "IN_AUTOMATIC_OP_MODE", test: "eq", value: "1" }],
+        };
+        onrobot.success = "ready";
+        state.selectedNodeId = "ready";
+      }
+      setFeedback("A new decision node is on the tree. What question should this node ask, and what should Load on Robot? ask?");
+      render();
+      return true;
+    }
+    if (act === "program-reset") {
+      state.program = defaultProgram();
+      state.selectedNodeId = "onrobot";
+      setFeedback("Tree program reset to the starting workflow.");
+      render();
+      return true;
+    }
     if (act === "plant-run") {
       runPlantWorkflow();
       setFeedback("The plant workflow ran. Read status and result as two different fields.");
@@ -1922,7 +2172,7 @@
       applyPlantFaultNow();
       if (state.plantJogged) applyPlantAfterJog();
       else runPlantWorkflow();
-      const proved = state.pauseInsteadOfCancel && state.splitFix && state.waitRetryFix && state.holdFix && !state.plantRollback;
+      const proved = programIsTaughtFix();
       state.plantFixProved = proved ? 1 : 0;
       setFeedback(proved
         ? "Re-run finished. Check whether the load record stayed off lineside and whether Robot Ready? waited instead of failing a snapshot."
@@ -2103,9 +2353,23 @@
       answerCancelQuestion(cancelQ.getAttribute("data-rl-cancelq"));
       return;
     }
+    const nodeBtn = e.target.closest("[data-rl-node]");
+    if (nodeBtn) {
+      state.selectedNodeId = nodeBtn.getAttribute("data-rl-node");
+      render();
+      return;
+    }
     const btn = e.target.closest("[data-rl]");
     if (!btn) return;
     const act = btn.getAttribute("data-rl");
+    if (act === "clause-del") {
+      ensureProgram();
+      const node = state.program.nodes[state.selectedNodeId];
+      const idx = Number(btn.getAttribute("data-idx"));
+      if (node && node.clauses) node.clauses.splice(idx, 1);
+      render();
+      return;
+    }
     if (handlePlantAction(act)) return;
     if (act === "close") {
       const section = document.getElementById("recovery-lab-section");
@@ -2203,6 +2467,37 @@
       applyPlantFaultNow();
       runPlantWorkflow();
       render();
+    }
+    const prog = t.getAttribute("data-rl-prog");
+    if (prog) {
+      ensureProgram();
+      const node = state.program.nodes[state.selectedNodeId];
+      if (node && prog === "success") node.success = t.value;
+      if (node && prog === "fail") node.fail = t.value;
+      if (node && prog === "join") node.join = t.value;
+      if (node && prog === "wait") node.waitRetry = t.checked ? 1 : 0;
+      render();
+      return;
+    }
+    if (t.getAttribute("data-rl-clause") != null) {
+      ensureProgram();
+      const node = state.program.nodes[state.selectedNodeId];
+      const idx = Number(t.getAttribute("data-rl-clause"));
+      const field = t.getAttribute("data-rl-field");
+      if (node && node.clauses && node.clauses[idx] && field) {
+        node.clauses[idx][field] = t.value;
+        if (field === "prop" && t.value === "Robot.LOAD_ID") node.clauses[idx].group = "id";
+        if (field === "value" && t.value === "LOAD_ID") {
+          state.idBinding = "tracked";
+          state.tautologyFix = 1;
+        }
+        if (field === "value" && t.value === "Robot.LOAD_ID") {
+          state.idBinding = "robot_self";
+          state.tautologyFix = 0;
+        }
+      }
+      render();
+      return;
     }
     const fix = t.getAttribute("data-rl-fix");
     if (fix === "pause") state.pauseInsteadOfCancel = t.checked ? 1 : 0;

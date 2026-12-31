@@ -2074,6 +2074,43 @@ html, body {
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
+.rl-howto {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  background: #0d1522;
+}
+.rl-howto ol {
+  margin: 6px 0 0;
+  padding-left: 22px;
+}
+.rl-howto li {
+  margin: 4px 0;
+}
+.rl-node-btn {
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.rl-node-selected {
+  outline: 2px solid #e6edf7;
+}
+.rl-clause {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 6px 0;
+}
+.rl-clause select, .rl-fix select {
+  min-height: 40px;
+  background: #0d1522;
+  color: #e6edf7;
+  border: 1px solid var(--border-hi);
+  border-radius: 8px;
+}
 .rl-node, .rl-leaf {
   display: flex;
   flex-wrap: wrap;
