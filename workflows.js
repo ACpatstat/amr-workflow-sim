@@ -888,7 +888,7 @@
       const items = [
         { text: "Start the plant workflow", done: bb.plantStarted === 1 },
         { text: "Load on Robot? passed while automatic mode is True (1)", done: runStatus === "SUCCESS" && bb.inAutomatic === 1 },
-        { text: "Tree uses AND, OR, or IF", done: treeHasLogic(tree) },
+        { text: "Tree uses AND, OR, or IF", done: Boolean(tree && (tree.children || []).length > 0 && treeHasLogic(tree)) },
       ];
       return { passed: items.every((i) => i.done), items: items };
     }
