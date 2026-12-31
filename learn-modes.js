@@ -58,21 +58,23 @@
       id: "logic",
       title: "4. Boolean logic, AND, and IF",
       beginner: [
-        "Boolean logic uses only two values: 1 and 0. 1 means yes, on, or true. 0 means no, off, or false.",
-        "AND means every input must be 1. If any input is 0, the AND result is 0.",
-        "OR means at least one input must be 1. The OR result is 0 only when every input is 0.",
-        "NOT flips the value. NOT 1 = 0. NOT 0 = 1.",
-        "IF asks a question. IF the question is 1, do the yes path. IF the question is 0, do the no path.",
-        "Worked example: IF the load is on the deck AND the robot is in automatic mode, the check can pass. If either value is 0, the check fails.",
+        "Boolean logic uses only two values: 1 and 0. 1 means yes or on. 0 means no or off.",
+        "Python writes those same two values as True and False. True is the same as 1. False is the same as 0.",
+        "AND means every input must be 1, which is True. If any input is 0, which is False, the AND result is 0.",
+        "OR means at least one input must be 1 or True. The OR result is 0 only when every input is 0 or False.",
+        "NOT flips the value. NOT 1 = 0. NOT 0 = 1. In Python, NOT True = False and NOT False = True.",
+        "IF asks a question. IF the question is 1 or True, do the yes path. IF the question is 0 or False, do the no path.",
+        "Worked example: IF the load is on the deck AND the robot is in automatic mode, the check can pass. If either value is 0 or False, the check fails.",
       ],
       casual: [
-        "AND needs every input at 1. OR needs one input at 1. IF sends the workflow down the yes path or the no path.",
-        "When a check fails, find the first input that is 0. That is usually the useful clue.",
+        "AND needs every input at 1 or True. OR needs one input at 1 or True. IF sends the workflow down the yes path or the no path.",
+        "When a check fails, find the first input that is 0 or False. That is usually the useful clue.",
       ],
       advanced: [
-        "A mixed check such as HAS_LOAD AND ID match AND automatic mode fails when any term is 0, even if the load is physically present.",
+        "A mixed check such as HAS_LOAD AND ID match AND automatic mode fails when any term is 0 or False, even if the load is physically present.",
         "IF is a branch. AND and OR are the tests inside that branch. Keep load questions and robot-ready questions in separate checks when you can.",
-        "Short-circuit thinking: in an AND, stop at the first 0. In an OR, stop at the first 1.",
+        "Short-circuit thinking: in an AND, stop at the first 0 or False. In an OR, stop at the first 1 or True.",
+        "Python True and False are the same logic values as 1 and 0. Capital T and F matter in Python.",
       ],
     },
     {
@@ -114,6 +116,10 @@
     return v ? 1 : 0;
   }
 
+  function py(v) {
+    return bit(v) === 1 ? "1 (True)" : "0 (False)";
+  }
+
   function andBit(a, b) {
     return a === 1 && b === 1 ? 1 : 0;
   }
@@ -150,29 +156,29 @@
     const either = orBit(a, b);
     const flipped = notBit(a);
     const ifText = both === 1
-      ? "IF result is 1, so the yes path runs."
-      : "IF result is 0, so the no path runs. Look at which input is 0.";
+      ? "IF result is 1 (True), so the yes path runs."
+      : "IF result is 0 (False), so the no path runs. Look at which input is 0 or False.";
     return (
       '<div class="logic-play" id="logic-play">' +
         "<h4>Try AND and IF</h4>" +
-        '<p>Set each switch to on or off. On = 1. Off = 0. Then read the results.</p>' +
+        '<p>Set each switch to on or off. On = 1 = True. Off = 0 = False. Then read the results.</p>' +
         '<div class="logic-switches">' +
-          '<button type="button" class="btn btn-sm" data-logic="load">Load on deck: ' + (a ? "on" : "off") + " (" + a + ")</button>" +
-          '<button type="button" class="btn btn-sm" data-logic="auto">Robot in automatic mode: ' + (b ? "on" : "off") + " (" + b + ")</button>" +
+          '<button type="button" class="btn btn-sm" data-logic="load">Load on deck: ' + (a ? "on" : "off") + " (" + py(a) + ")</button>" +
+          '<button type="button" class="btn btn-sm" data-logic="auto">Robot in automatic mode: ' + (b ? "on" : "off") + " (" + py(b) + ")</button>" +
         "</div>" +
         '<ol class="logic-results">' +
-          "<li>Load on deck = " + a + "</li>" +
-          "<li>Automatic mode = " + b + "</li>" +
-          "<li>Load AND automatic = " + both + ". AND is 1 only when both inputs are 1.</li>" +
-          "<li>Load OR automatic = " + either + ". OR is 1 when at least one input is 1.</li>" +
-          "<li>NOT load = " + flipped + ". NOT flips 1 to 0 and 0 to 1.</li>" +
+          "<li>Load on deck = " + py(a) + "</li>" +
+          "<li>Automatic mode = " + py(b) + "</li>" +
+          "<li>Load AND automatic = " + py(both) + ". AND is 1 or True only when both inputs are 1 or True.</li>" +
+          "<li>Load OR automatic = " + py(either) + ". OR is 1 or True when at least one input is 1 or True.</li>" +
+          "<li>NOT load = " + py(flipped) + ". NOT flips 1 to 0 and 0 to 1. In Python that is True to False and False to True.</li>" +
           "<li>IF (load AND automatic) THEN yes path ELSE no path. " + ifText + "</li>" +
         "</ol>" +
         (mode === "beginner"
-          ? "<p>Numbered steps: 1. Read the two inputs. 2. Compute AND. 3. Use that 1 or 0 as the IF question.</p>"
+          ? "<p>Numbered steps: 1. Read the two inputs as 1/0 and True/False. 2. Compute AND. 3. Use that result as the IF question.</p>"
           : "") +
         (mode === "advanced"
-          ? "<p>Truth table for AND: 1 AND 1 = 1. 1 AND 0 = 0. 0 AND 1 = 0. 0 AND 0 = 0. IF does not compute a new logic value by itself. It chooses a path from a 1 or 0.</p>"
+          ? "<p>Truth table for AND: 1 AND 1 = 1, which is True AND True = True. 1 AND 0 = 0. 0 AND 1 = 0. 0 AND 0 = 0. IF does not compute a new logic value by itself. It chooses a path from a 1/0 or True/False result.</p>"
           : "") +
       "</div>"
     );
@@ -199,7 +205,7 @@
     }).join("");
     root.innerHTML =
       '<div class="learn-head">' +
-        "<div><strong>Learning mode</strong><p>Beginner explains each term. Casual is shorter. Advanced adds the field names and the logic rules.</p></div>" +
+        "<div><strong>Learning mode</strong><p>Beginner explains each term. Casual is shorter. Advanced adds the field names and the logic rules. Logic values are shown as 1/0 and as Python True/False.</p></div>" +
         '<div class="learn-mode-switch" role="group" aria-label="Learning mode">' + buttons + "</div>" +
       "</div>" +
       '<div class="learn-sections">' + sections + "</div>";

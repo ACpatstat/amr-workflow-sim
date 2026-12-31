@@ -37,7 +37,7 @@
       isControl: true,
       label: "AND",
       icon: "&",
-      desc: "AND is 1 only when every child is 1. If any child is 0, AND is 0.",
+      desc: "AND is 1 or True only when every child is 1 or True. If any child is 0 or False, AND is 0 or False.",
       reads: "Child results", writes: "AND result",
     },
     OR: {
@@ -46,7 +46,7 @@
       isControl: true,
       label: "OR",
       icon: "|",
-      desc: "OR is 1 when at least one child is 1. OR is 0 only when every child is 0.",
+      desc: "OR is 1 or True when at least one child is 1 or True. OR is 0 or False only when every child is 0 or False.",
       reads: "Child results", writes: "OR result",
     },
     IF: {
@@ -55,7 +55,7 @@
       isControl: true,
       label: "IF",
       icon: "?",
-      desc: "IF asks child 1. If that answer is 1, run child 2 (yes). If that answer is 0, run child 3 (no).",
+      desc: "IF asks child 1. If that answer is 1 or True, run child 2 (yes). If that answer is 0 or False, run child 3 (no).",
       reads: "Question result", writes: "Chosen path",
     },
     START: {

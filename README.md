@@ -1,3 +1,7 @@
+## What's New in v11.2.5
+- Logic values are shown as 1/0 and as Python True/False. 1 is True. 0 is False.
+- The learning-mode switches, recovery-lab tiles, constraint rows, and blackboard use both forms.
+
 ## What's New in v11.2.4
 - The page is tighter: one header row, one lab tab row, and collapsible panels so the tree and floor stay in view.
 - The palette sits left of the tree on a wide screen. The blackboard is a compact grid and stays closed until the first step.
