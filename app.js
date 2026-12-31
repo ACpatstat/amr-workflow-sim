@@ -3500,15 +3500,23 @@
     mini.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      mini.setPointerCapture(e.pointerId);
+      if (mini._dragAbort) mini._dragAbort.abort();
+      const ac = new AbortController();
+      mini._dragAbort = ac;
+      mini._dragListeners = 1;
+      try { mini.setPointerCapture(e.pointerId); } catch (_) {}
       panFromEvent(e);
-      const onMove = (ev) => panFromEvent(ev);
-      const onUp = () => {
-        mini.removeEventListener("pointermove", onMove);
-        mini.removeEventListener("pointerup", onUp);
+      const endDrag = () => {
+        if (ac.signal.aborted) return;
+        ac.abort();
+        mini._dragListeners = 0;
+        if (mini._dragAbort === ac) mini._dragAbort = null;
+        try { mini.releasePointerCapture(e.pointerId); } catch (_) {}
       };
-      mini.addEventListener("pointermove", onMove);
-      mini.addEventListener("pointerup", onUp);
+      mini.addEventListener("pointermove", (ev) => panFromEvent(ev), { signal: ac.signal });
+      mini.addEventListener("pointerup", endDrag, { signal: ac.signal });
+      mini.addEventListener("pointercancel", endDrag, { signal: ac.signal });
+      mini.addEventListener("lostpointercapture", endDrag, { signal: ac.signal });
     });
   }
 
@@ -3658,6 +3666,7 @@
       sim.wfLab.zoom = Math.max(zoomFloor(), Math.min(1.6, Number(next.toFixed(2))));
       sim.wfLab.userZoom = true;
       renderWfLab();
+      updateCanvasChrome(currentTreeLayout());
     };
 
     wrap.ontouchstart = null;
@@ -3683,6 +3692,7 @@
         sim.wfLab.userZoom = true;
         wrap._pinchDist = dist;
         renderWfLab();
+        updateCanvasChrome(currentTreeLayout());
       }
     });
     svg.addEventListener("pointerup", (e) => {
@@ -4208,11 +4218,13 @@
     sim.wfLab.zoom = Math.max(zoomFloor(), Number((sim.wfLab.zoom - 0.1).toFixed(2)));
     sim.wfLab.userZoom = true;
     renderWfLab();
+    updateCanvasChrome(currentTreeLayout());
   });
   el.btnVcZoomIn.addEventListener("click", () => {
     sim.wfLab.zoom = Math.min(1.6, Number((sim.wfLab.zoom + 0.1).toFixed(2)));
     sim.wfLab.userZoom = true;
     renderWfLab();
+    updateCanvasChrome(currentTreeLayout());
   });
   el.btnVcFit.addEventListener("click", () => {
     if (!TC || !sim.wfLab.tree || !el.wfVisualWrap) return;

@@ -1112,6 +1112,10 @@
         });
       });
     });
+    const appSrc = require("fs").readFileSync(require("path").join(__dirname, "app.js"), "utf8");
+    if (appSrc.indexOf("new AbortController()") === -1 || appSrc.indexOf("pointercancel") === -1 || appSrc.indexOf("lostpointercapture") === -1) {
+      failures.push("minimap drag does not abort on cancel");
+    }
     if (failures.length) {
       failures.forEach((line) => console.error(line));
       throw new Error("layout invariant check failed");
