@@ -26,6 +26,7 @@
   ];
 
   const FOCUS = { "wf-tree": true, "wf-palette": true, floor: true };
+  let focusSnapshot = null;
 
   function storageKey(id) {
     return "amrsim.panel." + id;
@@ -57,9 +58,13 @@
     const root = panelEl(id);
     if (!root) return;
     root.classList.toggle("is-collapsed", !open);
+    root.setAttribute("data-open", open ? "1" : "0");
     const btn = root.querySelector(":scope > .panel-toggle");
     const body = root.querySelector(":scope > .panel-body");
-    if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (btn) {
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      btn.setAttribute("data-panel-toggle", id);
+    }
     if (body) body.hidden = !open;
     if (id === "state-cards") {
       const line = document.getElementById("ledger-line");
@@ -83,6 +88,7 @@
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "panel-toggle";
+    btn.setAttribute("data-panel-toggle", panel.id);
     btn.setAttribute("aria-controls", body.id);
     btn.innerHTML =
       '<span class="panel-chevron" aria-hidden="true"></span>' +
@@ -126,13 +132,34 @@
     PANELS.forEach((p) => setOpen(p.id, false, true));
   }
 
+  function expandAll() {
+    PANELS.forEach((p) => setOpen(p.id, true, true));
+  }
+
+  function snapshotOpen() {
+    const snap = {};
+    PANELS.forEach((p) => { snap[p.id] = isOpen(p.id); });
+    return snap;
+  }
+
   function focusMode(on) {
-    document.body.classList.toggle("focus-mode", Boolean(on));
-    if (on) {
-      PANELS.forEach((p) => setOpen(p.id, Boolean(FOCUS[p.id]), true));
-    }
+    const next = Boolean(on);
     const btn = document.getElementById("btn-focus-mode");
-    if (btn) btn.classList.toggle("active", Boolean(on));
+    if (next) {
+      if (!focusSnapshot) focusSnapshot = snapshotOpen();
+      document.body.classList.add("focus-mode");
+      PANELS.forEach((p) => setOpen(p.id, Boolean(FOCUS[p.id]), false));
+    } else {
+      document.body.classList.remove("focus-mode");
+      if (focusSnapshot) {
+        PANELS.forEach((p) => setOpen(p.id, Boolean(focusSnapshot[p.id]), true));
+        focusSnapshot = null;
+      }
+    }
+    if (btn) {
+      btn.classList.toggle("active", next);
+      btn.setAttribute("aria-pressed", next ? "true" : "false");
+    }
   }
 
   function open(id) {
@@ -156,13 +183,15 @@
   function mount() {
     PANELS.forEach(mountPanel);
     const collapseBtn = document.getElementById("btn-collapse-all");
+    const expandBtn = document.getElementById("btn-expand-all");
     const focusBtn = document.getElementById("btn-focus-mode");
     if (collapseBtn) collapseBtn.addEventListener("click", collapseAll);
+    if (expandBtn) expandBtn.addEventListener("click", expandAll);
     if (focusBtn) focusBtn.addEventListener("click", () => focusMode(!document.body.classList.contains("focus-mode")));
     refreshBadges();
   }
 
-  window.AMRPanels = { open: open, setOpen: setOpen, isOpen: isOpen, collapseAll: collapseAll, focusMode: focusMode, refreshBadges: refreshBadges, setBadge: setBadge };
+  window.AMRPanels = { open: open, setOpen: setOpen, isOpen: isOpen, collapseAll: collapseAll, expandAll: expandAll, focusMode: focusMode, refreshBadges: refreshBadges, setBadge: setBadge };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount);
   else mount();
