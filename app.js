@@ -3323,26 +3323,30 @@
     return TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "workflow", { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG });
   }
 
+  function zoomFloor() {
+    return window.innerWidth <= 900 ? 0.45 : 0.55;
+  }
+
   function fitReadableZoom(layout) {
     if (!layout || !el.wfVisualWrap) return;
     const availW = Math.max(160, el.wfVisualWrap.clientWidth - 16);
     const availH = Math.max(160, el.wfVisualWrap.clientHeight - 16);
-    const fit = Math.min(availW / Math.max(1, layout.width), availH / Math.max(1, layout.height));
-    const phone = window.innerWidth <= 900;
-    const floor = 0.7;
-    const widthFit = availW / Math.max(1, layout.width);
-    let zoom = Math.min(1, fit);
-    if (phone) zoom = Math.max(floor, Math.min(1, widthFit));
-    else zoom = Math.max(floor, Math.min(1, fit));
-    sim.wfLab.zoom = Number(zoom.toFixed(2));
+    const fit = TC && TC.fitZoom ? TC.fitZoom(layout, availW, availH) : Math.min(availW / Math.max(1, layout.width), availH / Math.max(1, layout.height), 1);
+    sim.wfLab.zoom = Number(Math.min(1, fit).toFixed(2));
     sim.wfLab.userZoom = false;
     sim.wfLab.fitPending = false;
   }
 
   function panTreeIntoView(layout) {
-    if (!layout || !layout.nodes[0] || !el.wfVisualWrap) return;
-    const root = layout.nodes[0];
+    if (!layout || !el.wfVisualWrap) return;
     const zoom = sim.wfLab.zoom || 1;
+    if (layout.width * zoom <= el.wfVisualWrap.clientWidth + 1 && layout.height * zoom <= el.wfVisualWrap.clientHeight + 1) {
+      el.wfVisualWrap.scrollLeft = 0;
+      el.wfVisualWrap.scrollTop = 0;
+      return;
+    }
+    if (!layout.nodes[0]) return;
+    const root = layout.nodes[0];
     el.wfVisualWrap.scrollLeft = Math.max(0, root.x * zoom - 24);
     el.wfVisualWrap.scrollTop = Math.max(0, root.y * zoom - 24);
   }
@@ -3490,7 +3494,7 @@
     wrap.onwheel = (e) => {
       e.preventDefault();
       const next = sim.wfLab.zoom + (e.deltaY < 0 ? 0.08 : -0.08);
-      sim.wfLab.zoom = Math.max(0.7, Math.min(1.6, Number(next.toFixed(2))));
+      sim.wfLab.zoom = Math.max(zoomFloor(), Math.min(1.6, Number(next.toFixed(2))));
       sim.wfLab.userZoom = true;
       renderWfLab();
     };
@@ -3514,7 +3518,7 @@
       if (!wrap._pinchDist) wrap._pinchDist = dist;
       const ratio = dist / wrap._pinchDist;
       if (Math.abs(ratio - 1) > 0.04) {
-        sim.wfLab.zoom = Math.max(0.7, Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2))));
+        sim.wfLab.zoom = Math.max(zoomFloor(), Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2))));
         sim.wfLab.userZoom = true;
         wrap._pinchDist = dist;
         renderWfLab();
@@ -3725,8 +3729,8 @@
       if (!sim.wfLab.userZoom && el.wfVisualWrap) {
         const availW = Math.max(160, el.wfVisualWrap.clientWidth - 16);
         const availH = Math.max(160, el.wfVisualWrap.clientHeight - 16);
-        const fit = Math.min(availW / Math.max(1, layout.width), availH / Math.max(1, layout.height));
-        const nextZoom = Number(Math.max(0.7, Math.min(1, fit)).toFixed(2));
+        const fit = TC.fitZoom ? TC.fitZoom(layout, availW, availH) : Math.min(1, availW / Math.max(1, layout.width), availH / Math.max(1, layout.height));
+        const nextZoom = Number(Math.min(1, fit).toFixed(2));
         if (nextZoom !== sim.wfLab.zoom) {
           sim.wfLab.zoom = nextZoom;
           sim.wfLab.fitPending = true;
@@ -3754,18 +3758,16 @@
           const fitted = currentTreeLayout();
           const availW = Math.max(160, el.wfVisualWrap.clientWidth - 16);
           const availH = Math.max(160, el.wfVisualWrap.clientHeight - 16);
-          const fit = Math.min(availW / Math.max(1, fitted.width), availH / Math.max(1, fitted.height));
-          const nextZoom = Number(Math.max(0.7, Math.min(1, fit)).toFixed(2));
+          const fit = TC.fitZoom ? TC.fitZoom(fitted, availW, availH) : Math.min(1, availW / Math.max(1, fitted.width), availH / Math.max(1, fitted.height));
+          const nextZoom = Number(Math.min(1, fit).toFixed(2));
           if (nextZoom !== sim.wfLab.zoom) {
             sim.wfLab.zoom = nextZoom;
             renderWfLab();
           }
         });
       }
-      if (!sim.wfLab.userZoom && sim.wfLab.zoom === 1 && layout.nodes[0] && el.wfVisualWrap) {
-        const root = layout.nodes[0];
-        el.wfVisualWrap.scrollLeft = Math.max(0, root.x - 24);
-        el.wfVisualWrap.scrollTop = Math.max(0, root.y - 24);
+      if (!sim.wfLab.userZoom && layout.nodes[0] && el.wfVisualWrap) {
+        panTreeIntoView(layout);
       }
 
       // Failure callout banner under visual canvas
@@ -4033,7 +4035,7 @@
 
   // v7: Visual Canvas Zoom & Fit View
   el.btnVcZoomOut.addEventListener("click", () => {
-    sim.wfLab.zoom = Math.max(0.7, Number((sim.wfLab.zoom - 0.1).toFixed(2)));
+    sim.wfLab.zoom = Math.max(zoomFloor(), Number((sim.wfLab.zoom - 0.1).toFixed(2)));
     sim.wfLab.userZoom = true;
     renderWfLab();
   });

@@ -362,9 +362,19 @@
     if (!node) return null;
     const ids = new Set();
     collectTreeIds(node, ids, new Set());
+    const seenIds = new Set();
     function copyNode(src, path) {
+      let id;
+      if (src.id && !seenIds.has(src.id)) {
+        id = src.id;
+        seenIds.add(id);
+        ids.add(id);
+      } else {
+        id = claimUniqueId(src.id || ("n_" + path), ids);
+        seenIds.add(id);
+      }
       const copy = {
-        id: src.id || claimUniqueId("n_" + path, ids),
+        id: id,
         type: src.type,
         params: Object.assign({}, src.params || {}),
         breakpoint: Boolean(src.breakpoint),

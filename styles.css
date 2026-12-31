@@ -2492,6 +2492,7 @@ html, body {
   gap: 16px;
   padding: 12px 0 0;
   align-items: start;
+  align-content: start;
 }
 .hero-workbench > .wf-lab-section,
 .hero-workbench > .parts-panel,
@@ -2502,7 +2503,7 @@ html, body {
 }
 .hero-workbench > .floor-hero {
   grid-column: 2;
-  grid-row: 1 / span 8;
+  grid-row: 1;
   position: sticky;
   top: 16px;
   align-self: start;
@@ -2543,7 +2544,9 @@ html, body {
   height: auto;
   min-height: 0;
   width: 100%;
-  align-self: stretch;
+  max-width: 100%;
+  align-self: start;
+  justify-self: stretch;
   flex: 0 0 auto;
 }
 [data-panel][data-open="0"] > .panel-body,
@@ -2570,7 +2573,7 @@ html, body {
 }
 .hero-workbench .wf-visual-wrap {
   height: calc(100vh - 112px);
-  min-height: 560px;
+  min-height: 0;
   max-height: none;
 }
 @media (min-width: 1920px) {

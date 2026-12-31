@@ -26,17 +26,36 @@
     return left < card.x + card.w + pad && right > card.x - pad && top < card.y + card.h + pad && bottom > card.y - pad;
   }
 
-  function pathHitsCards(points, nodes, fromId, toId) {
+  function insetCard(card, inset) {
+    const pad = inset == null ? 0.8 : inset;
+    return { x: card.x + pad, y: card.y + pad, w: Math.max(1, card.w - pad * 2), h: Math.max(1, card.h - pad * 2) };
+  }
+
+  function segmentEntersCard(a, b, card) {
+    return segmentHitsRect(a, b, insetCard(card));
+  }
+
+  function pathHitsCards(points, nodes) {
     for (let i = 0; i < points.length - 1; i++) {
       const a = points[i];
       const b = points[i + 1];
       for (let n = 0; n < nodes.length; n++) {
-        const card = nodes[n];
-        if (card.id === fromId || card.id === toId) continue;
-        if (rectsHit(a.x, a.y, b.x, b.y, card)) return true;
+        if (segmentEntersCard(a, b, nodes[n])) return true;
       }
     }
     return false;
+  }
+
+  function borderToward(card, toward) {
+    const cx = card.x + card.w / 2;
+    const cy = card.y + card.h / 2;
+    const dx = toward.x - cx;
+    const dy = toward.y - cy;
+    if (dx === 0 && dy === 0) return { x: cx, y: card.y };
+    const sx = dx === 0 ? Infinity : (card.w / 2) / Math.abs(dx);
+    const sy = dy === 0 ? Infinity : (card.h / 2) / Math.abs(dy);
+    const scale = Math.min(sx, sy);
+    return { x: cx + dx * scale, y: cy + dy * scale };
   }
 
   function polyPath(points) {
@@ -98,55 +117,91 @@
     return [title.slice(0, split), title.slice(split).replace(/^_/, "")];
   }
 
+  function cardHeightFor(node, catalog, width, order) {
+    const def = (catalog && catalog[node.type]) || {};
+    const title = String(def.icon || "") + "  " + String(def.label || node.type || "");
+    return titleLines(title, width, order).length > 1 ? 148 : NODE_H;
+  }
+
+  function renderedCardRect(item) {
+    const extraRight = item.node && Array.isArray(item.node.children) ? 108 : 8;
+    return {
+      x: item.x - 2,
+      y: item.y - 8,
+      w: item.w + extraRight,
+      h: item.h + 16,
+    };
+  }
+
+  function outwardFrom(card, attach, dist) {
+    const cx = card.x + card.w / 2;
+    const cy = card.y + card.h / 2;
+    const dx = attach.x - cx;
+    const dy = attach.y - cy;
+    const len = Math.hypot(dx, dy) || 1;
+    return { x: attach.x + (dx / len) * dist, y: attach.y + (dy / len) * dist };
+  }
+
   function routeAround(from, to, nodes, prefer) {
+    const fromCenter = { x: from.x + from.w / 2, y: from.y + from.h / 2 };
+    const toCenter = { x: to.x + to.w / 2, y: to.y + to.h / 2 };
     const start = prefer === "bracket-down"
       ? { x: from.x + from.w / 2, y: from.y + from.h }
       : prefer === "bracket"
         ? { x: from.x + from.w, y: from.y + from.h / 2 }
-        : { x: from.x + from.w / 2, y: from.y + from.h / 2 };
+        : borderToward(from, toCenter);
     const end = prefer === "bracket-down"
       ? { x: to.x + to.w / 2, y: to.y }
       : prefer === "bracket"
         ? { x: to.x, y: to.y + to.h / 2 }
-        : { x: to.x + to.w / 2, y: to.y + to.h / 2 };
+        : borderToward(to, fromCenter);
     const midX = (start.x + end.x) / 2;
     const midY = (start.y + end.y) / 2;
+    const gapX = Math.min(to.x - 18, Math.max(from.x + from.w + 18, midX));
+    const gapY = Math.min(to.y - 16, Math.max(from.y + from.h + 16, midY));
+    const list = nodes || [];
+    const leftGutter = Math.min.apply(null, list.map((node) => node.x)) - 22;
+    const rightGutter = Math.max.apply(null, list.map((node) => node.x + node.w)) + 22;
+    const exitFrom = outwardFrom(from, start, 14);
+    const exitTo = outwardFrom(to, end, 14);
     const candidates = prefer === "bracket-down"
       ? [
-          [start, { x: start.x, y: midY }, { x: end.x, y: midY }, end],
-          [start, { x: start.x, y: start.y + 20 }, { x: Math.min(start.x, end.x) - 36, y: start.y + 20 }, { x: Math.min(start.x, end.x) - 36, y: end.y - 16 }, { x: end.x, y: end.y - 16 }, end],
+          [start, exitFrom, { x: leftGutter, y: exitFrom.y }, { x: leftGutter, y: exitTo.y }, exitTo, end],
+          [start, exitFrom, { x: rightGutter, y: exitFrom.y }, { x: rightGutter, y: exitTo.y }, exitTo, end],
+          [start, { x: start.x, y: gapY }, { x: end.x, y: gapY }, end],
         ]
       : prefer === "bracket"
         ? [
-            [start, { x: midX, y: start.y }, { x: midX, y: end.y }, end],
+            [start, { x: gapX, y: start.y }, { x: gapX, y: end.y }, end],
+            [start, exitFrom, { x: exitFrom.x, y: exitTo.y }, exitTo, end],
             [start, { x: start.x + 24, y: start.y }, { x: start.x + 24, y: Math.min(start.y, end.y) - 28 }, { x: end.x - 24, y: Math.min(start.y, end.y) - 28 }, { x: end.x - 24, y: end.y }, end],
           ]
         : [
             [start, end],
+            [start, exitFrom, exitTo, end],
             [start, { x: start.x, y: midY }, { x: end.x, y: midY }, end],
             [start, { x: midX, y: start.y }, { x: midX, y: end.y }, end],
+            [start, exitFrom, { x: leftGutter, y: exitFrom.y }, { x: leftGutter, y: exitTo.y }, exitTo, end],
+            [start, exitFrom, { x: rightGutter, y: exitFrom.y }, { x: rightGutter, y: exitTo.y }, exitTo, end],
           ];
     for (let i = 0; i < candidates.length; i++) {
-      if (!pathHitsCards(candidates[i], nodes || [], from.id, to.id)) return polyPath(candidates[i]);
+      if (!pathHitsCards(candidates[i], list)) return polyPath(candidates[i]);
     }
-    const list = nodes || [];
     const below = Math.max.apply(null, list.map((node) => node.y + node.h)) + 28;
-    function clearVertical(preferred, y0, y1, skipId) {
+    function clearVertical(preferred, y0, y1) {
       for (let step = 0; step < 120; step++) {
         const offsets = step === 0 ? [0] : [step * 10, -step * 10];
         for (let o = 0; o < offsets.length; o++) {
           const x = preferred + offsets[o];
-          const blocked = list.some((card) => card.id !== skipId && segmentHitsRect({ x: x, y: y0 }, { x: x, y: y1 }, card));
+          const blocked = list.some((card) => segmentEntersCard({ x: x, y: y0 }, { x: x, y: y1 }, card));
           if (!blocked) return x;
         }
       }
       return preferred;
     }
-    const exitFrom = { x: start.x, y: from.y + from.h + 10 };
-    const exitTo = { x: end.x, y: to.y - 10 };
-    const laneFrom = clearVertical(exitFrom.x, exitFrom.y, below, from.id);
-    const laneTo = clearVertical(exitTo.x, exitTo.y, below, to.id);
-    return polyPath([
+    const laneFrom = clearVertical(exitFrom.x, Math.min(exitFrom.y, below), Math.max(exitFrom.y, below));
+    const laneTo = clearVertical(exitTo.x, Math.min(exitTo.y, below), Math.max(exitTo.y, below));
+    const fallback = [
       start,
       exitFrom,
       { x: laneFrom, y: exitFrom.y },
@@ -155,7 +210,8 @@
       { x: laneTo, y: exitTo.y },
       exitTo,
       end,
-    ]);
+    ];
+    return polyPath(fallback);
   }
 
   function edgePath(from, to, port, mode, nodes, edges, orient) {
@@ -189,13 +245,25 @@
         if ((node.type === "SEQUENCE" || node.type === "AND") && byId[child.id]) byId[child.id].order = i + 1;
       });
     }
-    function assignMissingIds(node, seen) {
+    function assignMissingIds(node, seen, used, path) {
       if (!node || seen.has(node)) return;
       seen.add(node);
-      if (!node.id) node.id = "n_auto_" + (++autoId);
-      if (Array.isArray(node.children)) node.children.forEach((child) => assignMissingIds(child, seen));
+      if (!node.id || used.has(node.id)) {
+        let id = node.id || ("n_" + path);
+        let suffix = 2;
+        const base = id;
+        while (used.has(id)) {
+          id = base + "_" + suffix;
+          suffix += 1;
+        }
+        node.id = id;
+      }
+      used.add(node.id);
+      if (Array.isArray(node.children)) {
+        node.children.forEach((child, index) => assignMissingIds(child, seen, used, path + "_" + index));
+      }
     }
-    assignMissingIds(root, new Set());
+    assignMissingIds(root, new Set(), new Set(), "0");
     walk(root, 0, true);
   }
 
@@ -212,7 +280,7 @@
       const item = byId[node.id];
       item.x = x;
       item.y = y;
-      let nextY = y + NODE_H + 20;
+      let nextY = y + item.h + 20;
       visibleKids(node, collapsed).forEach((child, i) => {
         place(child, x + 112 + i * 18, nextY);
         nextY = subtreeBottom(child) + 12;
@@ -229,7 +297,7 @@
       const item = byId[node.id];
       item.x = x;
       item.y = cursorY;
-      let nextY = cursorY + NODE_H + rowGap;
+      let nextY = cursorY + item.h + rowGap;
       kids.forEach((child) => {
         nextY = place(child, x + indent, nextY);
       });
@@ -247,7 +315,7 @@
       item.x = PAD + depth * (320 + colGap);
       if (!kids.length) {
         item.y = cursorY;
-        return cursorY + NODE_H + rowGap;
+        return cursorY + item.h + rowGap;
       }
       let nextY = cursorY;
       const childYs = [];
@@ -317,8 +385,8 @@
   function placeWeb(root, collapsed, nodes, edges, byId) {
     const cx = 520;
     const cy = 360;
-    byId[root.id].x = cx - NODE_W / 2;
-    byId[root.id].y = cy - NODE_H / 2;
+    byId[root.id].x = cx - byId[root.id].w / 2;
+    byId[root.id].y = cy - byId[root.id].h / 2;
     const kidsOf = {};
     edges.forEach((edge) => {
       if (!kidsOf[edge.fromId]) kidsOf[edge.fromId] = [];
@@ -332,8 +400,8 @@
         const childAngle = angle - spread / 2 + spread * t + depth * 0.35;
         const radius = 250 + depth * 40;
         const item = byId[childId];
-        item.x = cx + Math.cos(childAngle) * radius * (depth + 1) - NODE_W / 2;
-        item.y = cy + Math.sin(childAngle) * radius * (depth + 1) - NODE_H / 2;
+        item.x = cx + Math.cos(childAngle) * radius * (depth + 1) - item.w / 2;
+        item.y = cy + Math.sin(childAngle) * radius * (depth + 1) - item.h / 2;
         seed(childId, childAngle, depth + 1);
       });
     }
@@ -364,6 +432,7 @@
     const catalog = (opts && opts.catalog) || {};
     nodes.forEach((item) => {
       item.w = cardWidthFor(item.node, catalog, item.order);
+      item.h = cardHeightFor(item.node, catalog, item.w, item.order);
     });
     if (layoutMode === "bracket" && orient === "down") placeBracketDown(root, collapsed, byId);
     else if (layoutMode === "bracket") placeBracket(root, collapsed, byId);
@@ -427,7 +496,7 @@
         minX = Math.min(minX, workflowTrunkX(from, "success", nodes, edges), workflowTrunkX(from, "fail", nodes, edges));
       });
     }
-    const gutter = layoutMode === "workflow" ? 40 : PAD;
+    const gutter = layoutMode === "workflow" || (layoutMode === "bracket" && orient === "down") ? 40 : PAD;
     const anyLocked = nodes.some((item) => item.locked);
     const shiftX = !anyLocked && minX < gutter ? gutter - minX : 0;
     const shiftY = minY < PAD ? PAD - minY : 0;
@@ -441,8 +510,9 @@
     let maxX = 320;
     let maxY = 220;
     nodes.forEach((item) => {
-      maxX = Math.max(maxX, item.x + item.w + PAD);
-      maxY = Math.max(maxY, item.y + item.h + 44);
+      const box = renderedCardRect(item);
+      maxX = Math.max(maxX, box.x + box.w + PAD);
+      maxY = Math.max(maxY, box.y + box.h + PAD);
     });
 
     edges.forEach((edge) => {
@@ -813,12 +883,37 @@
         const a = samples[s];
         const b = samples[s + 1];
         nodes.forEach((card) => {
-          if (card.id === parent.id || card.id === child.id) return;
-          if (segmentHitsRect(a, b, card)) {
+          if (segmentEntersCard(a, b, card)) {
             errors.push("edge through card " + edge.fromId + " -> " + edge.toId + " hits " + card.id);
           }
         });
       }
+    });
+    return errors;
+  }
+
+  function canvasSizeForWidth(width) {
+    if (width <= 390) return { w: 322, h: 504 };
+    if (width <= 430) return { w: 346, h: 700 };
+    if (width <= 1440) return { w: 511, h: 786 };
+    return { w: 536, h: 966 };
+  }
+
+  function fitZoom(layout, viewW, viewH) {
+    const width = Math.max(1, (layout && layout.width) || 1);
+    const height = Math.max(1, (layout && layout.height) || 1);
+    const fit = Math.min(Math.max(1, viewW) / width, Math.max(1, viewH) / height);
+    return Math.min(1, fit);
+  }
+
+  function cardsInsideView(layout, viewW, viewH, zoom) {
+    const scale = zoom == null ? fitZoom(layout, viewW, viewH) : zoom;
+    const errors = [];
+    ((layout && layout.nodes) || []).forEach((item) => {
+      const box = renderedCardRect(item);
+      if (box.x * scale < -0.5 || box.y * scale < -0.5) errors.push(item.id + " clipped before origin");
+      if ((box.x + box.w) * scale > viewW + 0.5) errors.push(item.id + " clipped on the right");
+      if ((box.y + box.h) * scale > viewH + 0.5) errors.push(item.id + " clipped on the bottom");
     });
     return errors;
   }
@@ -892,6 +987,44 @@
     const collideAdded = WF.addChildNode(collideTree, collideTree.id, "TRACK_LOAD");
     const collideIds = idsOf(collideTree, []);
     if (!collideAdded || new Set(collideIds).size !== collideIds.length) failures.push("palette add reused an id already in the tree");
+    function paintDup(node) {
+      node.id = "dup";
+      (node.children || []).forEach(paintDup);
+    }
+    const level1 = WF.cloneTree(WF.LABS[0].buildStarterTree());
+    paintDup(level1);
+    const dupOnce = WF.cloneTree(level1);
+    const dupTwice = WF.cloneTree(level1);
+    const dupIds = idsOf(dupOnce, []);
+    if (dupIds.length < 5) failures.push("level 1 duplicate import lost nodes");
+    if (new Set(dupIds).size !== dupIds.length) failures.push("duplicate import ids survived");
+    if (idsOf(dupTwice, []).join(",") !== dupIds.join(",")) failures.push("duplicate import ids changed on re-import");
+    const dupLayout = computeLayout(dupOnce, {}, {}, "workflow", { catalog: WF.NODE_CATALOG });
+    if (checkLayout(dupLayout).length) failures.push("duplicate import layout stacked cards");
+    const mixedDup = WF.cloneTree({ id: "n_13", type: "SEQUENCE", children: [{ id: "n_13", type: "START" }] });
+    const mixedDupIds = idsOf(mixedDup, []);
+    if (new Set(mixedDupIds).size !== mixedDupIds.length) failures.push("mixed duplicate ids survived");
+    if (mixedDupIds[0] !== "n_13") failures.push("first duplicate id was not kept");
+    const mixedDupAgain = idsOf(WF.cloneTree({ id: "n_13", type: "SEQUENCE", children: [{ id: "n_13", type: "START" }] }), []);
+    if (mixedDupAgain.join(",") !== mixedDupIds.join(",")) failures.push("mixed duplicate ids changed on re-import");
+    const fitCases = cases.concat([{ name: "lab9-nested", tree: TP.referenceLab9() }]);
+    const fitModes = [
+      { mode: "workflow", orient: "right" },
+      { mode: "web", orient: "right" },
+      { mode: "bracket", orient: "right" },
+    ];
+    [390, 430, 1440, 1920].forEach((width) => {
+      const view = canvasSizeForWidth(width);
+      fitCases.forEach((item) => {
+        fitModes.forEach((spec) => {
+          const orient = width <= 900 && spec.mode === "bracket" ? "down" : spec.orient;
+          const layout = computeLayout(item.tree, {}, {}, spec.mode, { orient: orient, catalog: WF.NODE_CATALOG });
+          const zoom = fitZoom(layout, view.w, view.h);
+          const clipped = cardsInsideView(layout, view.w, view.h, zoom);
+          if (clipped.length) failures.push(item.name + " " + spec.mode + " @" + width + ": " + clipped.slice(0, 3).join("; "));
+        });
+      });
+    });
     if (failures.length) {
       failures.forEach((line) => console.error(line));
       throw new Error("layout invariant check failed");
@@ -904,6 +1037,8 @@
     NODE_H: NODE_H,
     computeLayout: computeLayout,
     checkLayout: checkLayout,
+    fitZoom: fitZoom,
+    cardsInsideView: cardsInsideView,
     selfCheck: selfCheck,
     renderSvg: renderSvg,
     edgePath: edgePath,
