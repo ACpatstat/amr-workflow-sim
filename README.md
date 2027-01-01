@@ -1,3 +1,7 @@
+## What's New in v12.0.1
+- The canvas is a pannable dotted workspace. The grid follows pan and zoom, scrollbars reach past the last card, and Fit View stays at a readable size.
+- Spider web is the default layout: a force-directed web with curved edges. Workflow is a tidy top-down tree with straight diagonal arrows. Bracket stays left-to-right.
+
 ## What's New in v12.0.0
 
 Straight simulator and jobs. The main screen is the workflow builder beside the Floor HMI. Jobs unlock in order, and a fault stays latched until the tree changes and the fault is reset.

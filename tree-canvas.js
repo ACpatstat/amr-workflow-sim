@@ -1,8 +1,8 @@
 (() => {
   "use strict";
 
-  const NODE_W = 248;
-  const NODE_H = 132;
+  const NODE_W = 188;
+  const NODE_H = 104;
   const PAD = 8;
   let autoId = 0;
 
@@ -82,21 +82,17 @@
     return left - (fail ? 42 : 26);
   }
 
-  function workflowTrunkPath(from, to, port, nodes, edges) {
-    const fail = port === "fail";
-    const trunkX = workflowTrunkX(from, port, nodes, edges);
-    const start = portPoint(from, fail ? "fail" : "success");
-    const end = portPoint(to, "in");
-    const dropY = from.y + from.h + 8;
-    const joinY = Math.max(dropY + 2, to.y - 2);
-    return curveInto([
-      start,
-      { x: start.x, y: dropY },
-      { x: trunkX, y: dropY },
-      { x: trunkX, y: joinY },
-      { x: to.x - 6, y: joinY },
-      end,
-    ]);
+  function workflowTreePath(from, to) {
+    const start = { x: from.x + from.w / 2, y: from.y + from.h };
+    const end = { x: to.x + to.w / 2, y: to.y };
+    return "M " + start.x.toFixed(1) + " " + start.y.toFixed(1) + " L " + end.x.toFixed(1) + " " + end.y.toFixed(1);
+  }
+
+  function failPathLabel(parentNode, childIndex) {
+    if (!parentNode) return "";
+    if (parentNode.type === "IF" && childIndex === 2) return "Else";
+    if (parentNode.type === "FALLBACK" && childIndex > 0) return "FAIL";
+    return "";
   }
 
   function cardWidthFor(node, catalog, order) {
@@ -105,8 +101,8 @@
     const icon = String(def.icon || "");
     const text = icon + "  " + title;
     const badge = order ? (String(order).length > 1 ? 40 : 24) : 0;
-    const need = 28 + badge + Math.ceil(text.length * 9.4) + 16;
-    return Math.max(248, Math.min(320, need));
+    const need = 22 + badge + Math.ceil(text.length * 7.4) + 12;
+    return Math.max(168, Math.min(220, need));
   }
 
   function titleLines(title, width, order) {
@@ -121,7 +117,7 @@
   function cardHeightFor(node, catalog, width, order) {
     const def = (catalog && catalog[node.type]) || {};
     const title = String(def.icon || "") + "  " + String(def.label || node.type || "");
-    return titleLines(title, width, order).length > 1 ? 148 : NODE_H;
+    return titleLines(title, width, order).length > 1 ? 118 : NODE_H;
   }
 
   function renderedCardRect(item) {
@@ -218,8 +214,8 @@
   function edgePath(from, to, port, mode, nodes, edges, orient) {
     const layoutMode = mode || "workflow";
     if (layoutMode === "bracket") return routeAround(from, to, nodes, orient === "down" ? "bracket-down" : "bracket");
-    if (layoutMode === "web") return routeAround(from, to, nodes, "web");
-    return workflowTrunkPath(from, to, port, nodes, edges);
+    if (layoutMode === "web") return webCurvePath(from, to, nodes);
+    return workflowTreePath(from, to);
   }
 
   function boxesOverlap(a, b) {
@@ -269,26 +265,58 @@
     walk(root, 0, true);
   }
 
+  const SIBLING_GAP = 24;
+  const ROW_GAP = 56;
+
   function placeWorkflow(root, collapsed, byId) {
-    function subtreeBottom(node) {
+    function subtreeWidth(node) {
       const item = byId[node.id];
-      let bottom = item.y + item.h;
-      visibleKids(node, collapsed).forEach((child) => {
-        bottom = Math.max(bottom, subtreeBottom(child));
+      const kids = visibleKids(node, collapsed);
+      if (!kids.length) return item.w;
+      let width = 0;
+      kids.forEach((child, index) => {
+        width += subtreeWidth(child);
+        if (index) width += SIBLING_GAP;
       });
-      return bottom;
+      return Math.max(item.w, width);
     }
-    function place(node, x, y) {
+    const rowY = {};
+    const depthH = {};
+    function measureDepth(node, depth) {
       const item = byId[node.id];
-      item.x = x;
-      item.y = y;
-      let nextY = y + item.h + 20;
-      visibleKids(node, collapsed).forEach((child, i) => {
-        place(child, x + 112 + i * 18, nextY);
-        nextY = subtreeBottom(child) + 12;
-      });
+      depthH[depth] = Math.max(depthH[depth] || 0, item.h);
+      visibleKids(node, collapsed).forEach((child) => measureDepth(child, depth + 1));
     }
-    place(root, PAD, PAD);
+    measureDepth(root, 0);
+    rowY[0] = PAD;
+    Object.keys(depthH).map(Number).sort((a, b) => a - b).forEach((depth) => {
+      if (depth === 0) return;
+      rowY[depth] = rowY[depth - 1] + depthH[depth - 1] + ROW_GAP;
+    });
+    function place(node, left, depth) {
+      const item = byId[node.id];
+      const kids = visibleKids(node, collapsed);
+      const width = subtreeWidth(node);
+      item.y = rowY[depth];
+      item.x = left + (width - item.w) / 2;
+      if (!kids.length) return;
+      let kidsWidth = 0;
+      kids.forEach((child, index) => {
+        kidsWidth += subtreeWidth(child);
+        if (index) kidsWidth += SIBLING_GAP;
+      });
+      let cursor = left + (width - kidsWidth) / 2;
+      kids.forEach((child) => {
+        const childWidth = subtreeWidth(child);
+        place(child, cursor, depth + 1);
+        cursor += childWidth + SIBLING_GAP;
+      });
+      const first = byId[kids[0].id];
+      const last = byId[kids[kids.length - 1].id];
+      const mid = (first.x + first.w / 2 + last.x + last.w / 2) / 2;
+      item.x = mid - item.w / 2;
+    }
+    place(root, PAD, 0);
   }
 
   function placeBracketDown(root, collapsed, byId) {
@@ -309,24 +337,53 @@
   }
 
   function placeBracket(root, collapsed, byId) {
-    const colGap = 78;
-    const rowGap = 28;
-    function place(node, depth, cursorY) {
-      const kids = visibleKids(node, collapsed);
+    const colGap = 56;
+    const rowGap = 24;
+    const maxW = {};
+    function measure(node, depth) {
       const item = byId[node.id];
-      item.x = PAD + depth * (320 + colGap);
-      if (!kids.length) {
-        item.y = cursorY;
-        return cursorY + item.h + rowGap;
-      }
-      let nextY = cursorY;
-      const childYs = [];
-      kids.forEach((child) => {
-        nextY = place(child, depth + 1, nextY);
-        childYs.push(byId[child.id].y);
+      maxW[depth] = Math.max(maxW[depth] || 0, item.w);
+      visibleKids(node, collapsed).forEach((child) => measure(child, depth + 1));
+    }
+    measure(root, 0);
+    const colX = { 0: PAD };
+    Object.keys(maxW).map(Number).sort((a, b) => a - b).forEach((depth) => {
+      if (depth === 0) return;
+      colX[depth] = colX[depth - 1] + maxW[depth - 1] + colGap;
+    });
+    function subtreeHeight(node) {
+      const item = byId[node.id];
+      const kids = visibleKids(node, collapsed);
+      if (!kids.length) return item.h;
+      let height = 0;
+      kids.forEach((child, index) => {
+        height += subtreeHeight(child);
+        if (index) height += rowGap;
       });
-      item.y = (childYs[0] + childYs[childYs.length - 1]) / 2;
-      return nextY;
+      return Math.max(item.h, height);
+    }
+    function place(node, depth, top) {
+      const item = byId[node.id];
+      const kids = visibleKids(node, collapsed);
+      const height = subtreeHeight(node);
+      item.x = colX[depth];
+      item.y = top + (height - item.h) / 2;
+      if (!kids.length) return;
+      let kidsHeight = 0;
+      kids.forEach((child, index) => {
+        kidsHeight += subtreeHeight(child);
+        if (index) kidsHeight += rowGap;
+      });
+      let cursor = top + (height - kidsHeight) / 2;
+      kids.forEach((child) => {
+        const childHeight = subtreeHeight(child);
+        place(child, depth + 1, cursor);
+        cursor += childHeight + rowGap;
+      });
+      const first = byId[kids[0].id];
+      const last = byId[kids[kids.length - 1].id];
+      const mid = (first.y + first.h / 2 + last.y + last.h / 2) / 2;
+      item.y = mid - item.h / 2;
     }
     place(root, 0, PAD);
   }
@@ -378,54 +435,128 @@
       });
       nodes.forEach((n) => {
         if (pin[n.id]) return;
-        n.x = Math.max(8, n.x + Math.max(-18, Math.min(18, fx[n.id])));
-        n.y = Math.max(8, n.y + Math.max(-18, Math.min(18, fy[n.id])));
+        n.x = n.x + Math.max(-18, Math.min(18, fx[n.id]));
+        n.y = n.y + Math.max(-18, Math.min(18, fy[n.id]));
       });
     }
   }
 
+  function hashId(id) {
+    let hash = 2166136261;
+    String(id || "").split("").forEach((ch) => {
+      hash ^= ch.charCodeAt(0);
+      hash = Math.imul(hash, 16777619);
+    });
+    return (hash >>> 0) / 4294967296;
+  }
+
+  function separateCards(nodes, pinned, gap) {
+    const pin = pinned || {};
+    for (let pass = 0; pass < 40; pass++) {
+      let moved = false;
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const a = nodes[i];
+          const b = nodes[j];
+          const overlapX = Math.min(a.x + a.w + gap, b.x + b.w + gap) - Math.max(a.x, b.x);
+          const overlapY = Math.min(a.y + a.h + gap, b.y + b.h + gap) - Math.max(a.y, b.y);
+          if (overlapX <= 0 || overlapY <= 0) continue;
+          const pushX = overlapX / 2 + 0.5;
+          const pushY = overlapY / 2 + 0.5;
+          const dirX = (a.x + a.w / 2) <= (b.x + b.w / 2) ? -1 : 1;
+          const dirY = (a.y + a.h / 2) <= (b.y + b.h / 2) ? -1 : 1;
+          if (overlapX < overlapY) {
+            if (!pin[a.id]) a.x += dirX * pushX;
+            if (!pin[b.id]) b.x -= dirX * pushX;
+          } else {
+            if (!pin[a.id]) a.y += dirY * pushY;
+            if (!pin[b.id]) b.y -= dirY * pushY;
+          }
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+  }
+
   function placeWeb(root, collapsed, nodes, edges, byId) {
-    const cx = 520;
-    const cy = 360;
-    byId[root.id].x = cx - byId[root.id].w / 2;
-    byId[root.id].y = cy - byId[root.id].h / 2;
     const kidsOf = {};
     edges.forEach((edge) => {
       if (!kidsOf[edge.fromId]) kidsOf[edge.fromId] = [];
       kidsOf[edge.fromId].push(edge.toId);
     });
-    function seed(id, angle, depth) {
+    const cx = 720;
+    const cy = 520;
+    const rootItem = byId[root.id];
+    rootItem.x = cx - rootItem.w / 2;
+    rootItem.y = cy - rootItem.h / 2;
+    function seed(id, angle) {
       const kids = kidsOf[id] || [];
-      const spread = Math.PI * 1.35;
-      kids.forEach((childId, i) => {
-        const t = kids.length === 1 ? 0.5 : i / (kids.length - 1);
-        const childAngle = angle - spread / 2 + spread * t + depth * 0.35;
-        const radius = 250 + depth * 40;
+      const parent = byId[id];
+      kids.forEach((childId, index) => {
         const item = byId[childId];
-        item.x = cx + Math.cos(childAngle) * radius * (depth + 1) - item.w / 2;
-        item.y = cy + Math.sin(childAngle) * radius * (depth + 1) - item.h / 2;
-        seed(childId, childAngle, depth + 1);
+        const jitter = (hashId(childId) - 0.5) * 0.9;
+        const spread = kids.length === 1 ? 0 : (index - (kids.length - 1) / 2) * 0.72;
+        const childAngle = angle + spread + jitter;
+        const dist = 250 + hashId(childId + ":d") * 46;
+        item.x = parent.x + parent.w / 2 + Math.cos(childAngle) * dist - item.w / 2;
+        item.y = parent.y + parent.h / 2 + Math.sin(childAngle) * dist - item.h / 2;
+        seed(childId, childAngle);
       });
     }
-    seed(root.id, -Math.PI / 2, 0);
-    settleWeb(nodes, edges, {}, 90);
+    seed(root.id, -Math.PI / 2 + (hashId(root.id) - 0.5) * 0.4);
+    settleWeb(nodes, edges, { [root.id]: true }, 160);
+    separateCards(nodes, {}, 18);
+    settleWeb(nodes, edges, { [root.id]: true }, 40);
+    separateCards(nodes, {}, 18);
     let minX = Infinity;
     let minY = Infinity;
     nodes.forEach((item) => {
       minX = Math.min(minX, item.x);
       minY = Math.min(minY, item.y);
     });
-    const dx = PAD - minX;
-    const dy = PAD - minY;
     nodes.forEach((item) => {
-      item.x += dx;
-      item.y += dy;
+      item.x += PAD - minX;
+      item.y += PAD - minY;
     });
+  }
+
+  function webCurvePath(from, to, nodes) {
+    const start = borderToward(from, { x: to.x + to.w / 2, y: to.y + to.h / 2 });
+    const end = borderToward(to, { x: from.x + from.w / 2, y: from.y + from.h / 2 });
+    const mx = (start.x + end.x) / 2;
+    const my = (start.y + end.y) / 2;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const bend = 28 + (hashId(from.id + ">" + to.id) - 0.5) * 36;
+    for (let step = 0; step < 16; step++) {
+      const side = step % 2 === 0 ? 1 : -1;
+      const mag = bend + Math.floor(step / 2) * 22;
+      const cx = mx + nx * mag * side;
+      const cy = my + ny * mag * side;
+      const samples = [];
+      for (let s = 0; s <= 10; s++) {
+        const t = s / 10;
+        const u = 1 - t;
+        samples.push({
+          x: u * u * start.x + 2 * u * t * cx + t * t * end.x,
+          y: u * u * start.y + 2 * u * t * cy + t * t * end.y,
+        });
+      }
+      const others = (nodes || []).filter((card) => card.id !== from.id && card.id !== to.id);
+      if (!pathHitsCards(samples, others)) {
+        return "M " + start.x.toFixed(1) + " " + start.y.toFixed(1) + " Q " + cx.toFixed(1) + " " + cy.toFixed(1) + " " + end.x.toFixed(1) + " " + end.y.toFixed(1);
+      }
+    }
+    return routeAround(from, to, nodes, "web");
   }
 
   function computeLayout(root, collapsed, saved, mode, opts) {
     if (!root) return { width: 480, height: 280, nodes: [], edges: [], mode: mode || "workflow" };
-    const layoutMode = mode === "web" || mode === "bracket" ? mode : "workflow";
+    const layoutMode = mode === "bracket" || mode === "workflow" ? mode : "web";
     const orient = opts && opts.orient === "down" ? "down" : "right";
     const nodes = [];
     const edges = [];
@@ -439,18 +570,29 @@
     });
     if (layoutMode === "bracket" && orient === "down") placeBracketDown(root, collapsed, byId);
     else if (layoutMode === "bracket") placeBracket(root, collapsed, byId);
-    else if (layoutMode === "web") placeWeb(root, collapsed, nodes, edges, byId);
-    else placeWorkflow(root, collapsed, byId);
+    else if (layoutMode === "workflow") placeWorkflow(root, collapsed, byId);
+    else placeWeb(root, collapsed, nodes, edges, byId);
 
     const locked = saved || {};
-    nodes.forEach((item) => {
+    function applySaved(node, dx, dy) {
+      const item = byId[node.id];
+      if (!item) return;
       const pos = locked[item.id];
+      let nextDx = dx;
+      let nextDy = dy;
       if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+        nextDx = pos.x - item.x;
+        nextDy = pos.y - item.y;
         item.x = pos.x;
         item.y = pos.y;
         item.locked = true;
+      } else if (dx || dy) {
+        item.x += dx;
+        item.y += dy;
       }
-    });
+      visibleKids(node, collapsed).forEach((child) => applySaved(child, nextDx, nextDy));
+    }
+    applySaved(root, 0, 0);
 
     function shiftSubtree(id, dx, dy, seen) {
       const item = byId[id];
@@ -492,14 +634,7 @@
       minX = Math.min(minX, item.x);
       minY = Math.min(minY, item.y);
     });
-    if (layoutMode === "workflow") {
-      edges.forEach((edge) => {
-        const from = byId[edge.fromId];
-        if (!from) return;
-        minX = Math.min(minX, workflowTrunkX(from, "success", nodes, edges), workflowTrunkX(from, "fail", nodes, edges));
-      });
-    }
-    const gutter = layoutMode === "workflow" || (layoutMode === "bracket" && orient === "down") ? 40 : PAD;
+    const gutter = PAD;
     const anyLocked = nodes.some((item) => item.locked);
     const shiftX = !anyLocked && minX < gutter ? gutter - minX : 0;
     const shiftY = minY < PAD ? PAD - minY : 0;
@@ -583,12 +718,10 @@
     svgEl.style.width = Math.round(layout.width * zoom) + "px";
     svgEl.style.height = Math.round(layout.height * zoom) + "px";
     svgEl.style.maxWidth = "none";
+    svgEl.style.background = "transparent";
 
     const defs =
       '<defs>' +
-        '<pattern id="vc-dots" width="22" height="22" patternUnits="userSpaceOnUse">' +
-          '<circle cx="2" cy="2" r="1.15" fill="#24344c" />' +
-        '</pattern>' +
         '<marker id="arrow-idle" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
           '<path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />' +
         '</marker>' +
@@ -598,45 +731,37 @@
         '<marker id="arrow-fail" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
           '<path d="M 0 1 L 10 5 L 0 9 z" fill="#f43f5e" />' +
         '</marker>' +
-      '</defs>' +
-      '<rect class="vc-canvas-bg" width="' + layout.width + '" height="' + layout.height + '" fill="#0c1420" />' +
-      '<rect class="vc-canvas-bg" width="' + layout.width + '" height="' + layout.height + '" fill="url(#vc-dots)" />';
+      '</defs>';
 
     const edgeHtml = layout.edges
       .map((e) => {
         const childSt = statuses[e.toId] || "IDLE";
         const from = byId[e.fromId];
         const to = byId[e.toId];
-        const port = childSt === "FAILURE" ? "fail" : "success";
-        const d = from && to ? edgePath(from, to, port, layout.mode || o.layoutMode || "workflow", layout.nodes, layout.edges, layout.orient) : e.d;
+        const parentNode = from && from.node;
+        const failLabel = failPathLabel(parentNode, e.index);
+        const port = failLabel || childSt === "FAILURE" ? "fail" : "success";
+        const d = from && to ? edgePath(from, to, port, layout.mode || o.layoutMode || "web", layout.nodes, layout.edges, layout.orient) : e.d;
         const taken = childSt === "SUCCESS" || childSt === "FAILURE" || childSt === "RUNNING" || e.toId === activeNodeId;
-        const workflow = (layout.mode || o.layoutMode || "workflow") === "workflow";
-        const stroke = port === "fail" && workflow
+        const modeName = layout.mode || o.layoutMode || "web";
+        const stroke = port === "fail"
           ? "#f43f5e"
-          : childSt === "SUCCESS" ? "#10b981" : childSt === "FAILURE" ? "#f43f5e" : childSt === "RUNNING" ? "#22d3ee" : (workflow ? "#34d399" : "#64748b");
-        const marker = childSt === "SUCCESS" ? "url(#arrow-ok)" : childSt === "FAILURE" || (workflow && port === "fail") ? "url(#arrow-fail)" : "url(#arrow-idle)";
-        const dash = workflow && port === "fail" ? ' stroke-dasharray="6 4"' : "";
+          : childSt === "SUCCESS" ? "#10b981" : childSt === "FAILURE" ? "#f43f5e" : childSt === "RUNNING" ? "#22d3ee" : "#34d399";
+        const marker = port === "fail" || childSt === "FAILURE" ? "url(#arrow-fail)" : "url(#arrow-ok)";
+        const dash = modeName === "workflow" || port === "fail" ? ' stroke-dasharray="6 4"' : "";
+        let label = "";
+        if (failLabel && from && to) {
+          const lx = (from.x + from.w / 2 + to.x + to.w / 2) / 2;
+          const ly = (from.y + from.h + to.y) / 2;
+          label = '<text class="vc-edge-label" x="' + lx.toFixed(1) + '" y="' + (ly - 4).toFixed(1) + '" text-anchor="middle" fill="#fda4af" font-size="11" font-weight="700">' + failLabel + "</text>";
+        }
         return (
-          '<path class="vc-wire" data-from="' + e.fromId + '" data-to="' + e.toId + '" data-port="' + port + '" d="' + d + '" fill="none" stroke="' + stroke + '" stroke-width="' + (taken ? "2.6" : "2") + '"' + dash + ' marker-end="' + marker + '" />'
+          '<path class="vc-wire" data-from="' + e.fromId + '" data-to="' + e.toId + '" data-port="' + port + '" d="' + d + '" fill="none" stroke="' + stroke + '" stroke-width="' + (taken ? "2.6" : "2") + '"' + dash + ' marker-end="' + marker + '" />' + label
         );
       })
       .join("");
 
-    const failTrunkHtml = (layout.mode || o.layoutMode) === "workflow"
-      ? layout.nodes.map((item) => {
-          const kids = layout.edges.filter((edge) => edge.fromId === item.id);
-          if (!kids.length) return "";
-          const trunkX = workflowTrunkX(item, "fail", layout.nodes, layout.edges);
-          const start = portPoint(item, "fail");
-          const last = byId[kids[kids.length - 1].toId];
-          const endY = last ? last.y - 18 : start.y + 24;
-          const d = "M " + start.x.toFixed(1) + " " + start.y.toFixed(1) +
-            " L " + start.x.toFixed(1) + " " + (item.y + item.h + 16).toFixed(1) +
-            " L " + trunkX.toFixed(1) + " " + (item.y + item.h + 16).toFixed(1) +
-            " L " + trunkX.toFixed(1) + " " + endY.toFixed(1);
-          return '<path class="vc-fail-trunk" d="' + d + '" fill="none" stroke="#f43f5e" stroke-width="1.8" stroke-dasharray="6 4" />';
-        }).join("")
-      : "";
+    const failTrunkHtml = "";
 
     const nodeHtml = layout.nodes
       .map((item) => {
@@ -648,29 +773,30 @@
         const isSelected = n.id === selectedNodeId;
         const isTargetParent = def.isControl && n.id === selectedParentId;
         const title = def.label || n.type;
-        const borderCol = isSelected ? "#22d3ee" : isTargetParent ? "#a78bfa" : "#334155";
+        const kind = item.isRoot ? "root" : def.isControl ? "branch" : "leaf";
+        const borderCol = isSelected ? "#22d3ee" : isTargetParent ? "#a78bfa" : kind === "root" ? "#22d3ee" : kind === "branch" ? "#a78bfa" : "#334155";
+        const radius = kind === "leaf" ? 18 : kind === "root" ? 16 : 8;
         return (
-          '<g class="vc-node" data-nid="' + n.id + '" data-isctrl="' + (def.isControl ? "1" : "0") + '" transform="translate(' + item.x.toFixed(1) + ',' + item.y.toFixed(1) + ')">' +
-            '<circle class="vc-port vc-port-in" cx="18" cy="0" r="6" fill="#0f172a" stroke="#94a3b8" stroke-width="1.6" />' +
-            '<rect width="' + item.w + '" height="' + item.h + '" rx="12" fill="' + acc.bg + '" stroke="' + borderCol + '" stroke-width="' + (isSelected ? "2.4" : "1.5") + '" />' +
-            '<rect x="0" y="0" width="6" height="' + item.h + '" rx="3" fill="' + acc.bar + '" />' +
+          '<g class="vc-node vc-node-' + kind + '" data-nid="' + n.id + '" data-isctrl="' + (def.isControl ? "1" : "0") + '" transform="translate(' + item.x.toFixed(1) + ',' + item.y.toFixed(1) + ')">' +
+            '<circle class="vc-port vc-port-in" cx="' + (item.w / 2) + '" cy="0" r="5" fill="#0f172a" stroke="#94a3b8" stroke-width="1.6" />' +
+            '<rect width="' + item.w + '" height="' + item.h + '" rx="' + radius + '" fill="' + acc.bg + '" stroke="' + borderCol + '" stroke-width="' + (isSelected || kind === "root" ? "2.4" : "1.5") + '" />' +
+            '<rect x="0" y="0" width="6" height="' + item.h + '" rx="3" fill="' + (kind === "root" ? "#22d3ee" : kind === "branch" ? "#a78bfa" : acc.bar) + '" />' +
             ((item.badge || item.order)
               ? (item.badge
                 ? '<g class="vc-order vc-if-badge"><rect x="8" y="10" width="' + (item.badge === "Then" || item.badge === "Else" ? 40 : 28) + '" height="20" rx="10" fill="#0f172a" stroke="#67e8f9" /><text x="' + (item.badge === "Then" || item.badge === "Else" ? 28 : 22) + '" y="24" text-anchor="middle" fill="#e0f2fe" font-size="12" font-weight="700">' + item.badge + "</text></g>"
                 : '<g class="vc-order"><circle cx="22" cy="22" r="11" fill="#0f172a" stroke="#67e8f9" /><text x="22" y="26" text-anchor="middle" fill="#e0f2fe" font-size="12" font-weight="700">' + item.order + "</text></g>")
               : "") +
             titleLines((def.icon || "") + "  " + title, item.w, item.badge || item.order).map((line, lineIndex) =>
-              '<text x="' + ((item.badge || item.order) ? 42 : 18) + '" y="' + (lineIndex ? 68 : 50) + '" fill="#f8fafc" font-size="16" font-weight="700">' + escapeXml(line) + "</text>"
+              '<text x="' + ((item.badge || item.order) ? 42 : 16) + '" y="' + (lineIndex ? 58 : 42) + '" fill="#f8fafc" font-size="14" font-weight="700">' + escapeXml(line) + "</text>"
             ).join("") +
-            (titleLines((def.icon || "") + "  " + title, item.w, item.badge || item.order).length > 1 ? "" : "") +
-            '<text x="18" y="' + (titleLines((def.icon || "") + "  " + title, item.w, item.badge || item.order).length > 1 ? 86 : 70) + '" fill="#94a3b8" font-size="12" font-weight="600">' + escapeXml(n.type) + (item.isRoot ? " · ROOT" : "") + '</text>' +
+            '<text x="16" y="' + (titleLines((def.icon || "") + "  " + title, item.w, item.badge || item.order).length > 1 ? 74 : 60) + '" fill="#94a3b8" font-size="11" font-weight="600">' + escapeXml(n.type) + (item.isRoot ? " · ROOT" : kind === "branch" ? " · BRANCH" : "") + '</text>' +
             (def.isControl
-              ? '<text class="vc-expand" x="' + (item.w - 52) + '" y="96" fill="#e6edf7" font-size="16" font-weight="700">' + (collapsed[n.id] ? "+" : "−") + "</text>"
+              ? '<text class="vc-expand" x="' + (item.w - 48) + '" y="' + (item.h - 28) + '" fill="#e6edf7" font-size="16" font-weight="700">' + (collapsed[n.id] ? "+" : "−") + "</text>"
               : "") +
             '<g class="vc-bug" data-bug="' + n.id + '" role="button" aria-label="Debug">' +
               '<title>Debug</title>' +
-              '<circle cx="' + (item.w - 22) + '" cy="90" r="11" fill="' + (n.breakpoint ? "#7f1d1d" : "#0f172a") + '" stroke="#94a3b8" />' +
-              '<g transform="translate(' + (item.w - 29) + ',83)" fill="none" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none">' +
+              '<circle cx="' + (item.w - 20) + '" cy="' + (item.h - 36) + '" r="10" fill="' + (n.breakpoint ? "#7f1d1d" : "#0f172a") + '" stroke="#94a3b8" />' +
+              '<g transform="translate(' + (item.w - 27) + ',' + (item.h - 43) + ')" fill="none" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none">' +
                 '<ellipse cx="7" cy="8.4" rx="2.6" ry="3.5" />' +
                 '<circle cx="7" cy="4.3" r="1.5" />' +
                 '<path d="M5.8 3.2 L4.6 1.8 M8.2 3.2 L9.4 1.8" />' +
@@ -683,12 +809,12 @@
               '<rect x="' + (item.w - 92) + '" y="8" width="84" height="22" rx="11" fill="' + pill.fill + '" stroke="' + pill.stroke + '" />' +
               '<text x="' + (item.w - 50) + '" y="23" text-anchor="middle" fill="' + pill.color + '" font-size="12" font-weight="700">' + pill.text + '</text>' +
             '</g>' +
-            '<circle class="vc-port vc-port-success" cx="' + (item.w * 0.28) + '" cy="' + item.h + '" r="6" fill="#052e1c" stroke="#10b981" stroke-width="1.6" />' +
-            '<text x="' + (item.w * 0.28) + '" y="' + (item.h - 12) + '" text-anchor="middle" fill="#6ee7b7" font-size="12" font-weight="700">SUCCESS</text>' +
-            '<circle class="vc-port vc-port-fail" cx="' + (item.w * 0.72) + '" cy="' + item.h + '" r="6" fill="#3f1219" stroke="#f43f5e" stroke-width="1.6" />' +
-            '<text x="' + (item.w * 0.72) + '" y="' + (item.h - 12) + '" text-anchor="middle" fill="#fda4af" font-size="12" font-weight="700">FAIL</text>' +
+            '<circle class="vc-port vc-port-success" cx="' + (item.w / 2) + '" cy="' + item.h + '" r="5" fill="#052e1c" stroke="#10b981" stroke-width="1.6" />' +
+            '<text x="' + (item.w * 0.28) + '" y="' + (item.h - 10) + '" text-anchor="middle" fill="#6ee7b7" font-size="11" font-weight="700">SUCCESS</text>' +
+            '<circle class="vc-port vc-port-fail" cx="' + (item.w * 0.78) + '" cy="' + item.h + '" r="5" fill="#3f1219" stroke="#f43f5e" stroke-width="1.6" />' +
+            '<text x="' + (item.w * 0.72) + '" y="' + (item.h - 10) + '" text-anchor="middle" fill="#fda4af" font-size="11" font-weight="700">FAIL</text>' +
             (isTargetParent
-              ? '<text x="' + (item.w + 10) + '" y="28" text-anchor="start" fill="#a5f3fc" font-size="12" font-weight="700">Add child here</text>'
+              ? '<text x="' + (item.w / 2) + '" y="' + (item.h + 16) + '" text-anchor="middle" fill="#a5f3fc" font-size="12" font-weight="700">Add child here</text>'
               : "") +
           '</g>'
         );
@@ -888,6 +1014,7 @@
         const a = samples[s];
         const b = samples[s + 1];
         nodes.forEach((card) => {
+          if (card.id === edge.fromId || card.id === edge.toId) return;
           if (segmentEntersCard(a, b, card)) {
             errors.push("edge through card " + edge.fromId + " -> " + edge.toId + " hits " + card.id);
           }
@@ -920,6 +1047,55 @@
     return Math.min(1, fit);
   }
 
+  function contentBounds(layout, viewW, viewH, zoom) {
+    const z = zoom || 1;
+    const nodes = (layout && layout.nodes) || [];
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    nodes.forEach((item) => {
+      minX = Math.min(minX, item.x);
+      minY = Math.min(minY, item.y);
+      maxX = Math.max(maxX, item.x + item.w);
+      maxY = Math.max(maxY, item.y + item.h);
+    });
+    if (!Number.isFinite(minX)) {
+      minX = 0;
+      minY = 0;
+      maxX = 320;
+      maxY = 220;
+    }
+    const padX = Math.max(viewW || 320, 320);
+    const padY = Math.max(viewH || 320, 320);
+    return {
+      minX: minX,
+      minY: minY,
+      maxX: maxX,
+      maxY: maxY,
+      padX: padX,
+      padY: padY,
+      width: Math.ceil((maxX - minX) * z + padX * 2),
+      height: Math.ceil((maxY - minY) * z + padY * 2),
+      offsetX: padX - minX * z,
+      offsetY: padY - minY * z,
+    };
+  }
+
+  function gridPattern(zoom, panX, panY) {
+    const spacing = 22 * (zoom || 1);
+    const mod = (value) => {
+      const span = spacing || 1;
+      return ((-value % span) + span) % span;
+    };
+    return {
+      spacing: spacing,
+      offsetX: mod(panX || 0),
+      offsetY: mod(panY || 0),
+      coversViewport: true,
+    };
+  }
+
   function readabilityFloor(phone) {
     return phone ? 0.5 : 0.6;
   }
@@ -941,11 +1117,22 @@
     const fit = fitZoom(layout, viewW, viewH, inset);
     const floor = readabilityFloor(phone);
     const fitAll = fit + 1e-6 >= floor;
-    const zoom = fitAll ? fit : floor;
+    const zoom = Math.max(floor, fitAll ? fit : floor);
+    const root = layout && layout.nodes && layout.nodes[0];
     const origin = treeOrigin(layout);
     const pad = 24;
-    const scrollLeft = Math.max(0, origin.x * zoom - pad);
-    const scrollTop = Math.max(0, origin.y * zoom - pad);
+    let scrollLeft = Math.max(0, origin.x * zoom - pad);
+    let scrollTop = Math.max(0, origin.y * zoom - pad);
+    if (!fitAll && root) {
+      const workflow = layout.mode === "workflow";
+      if (workflow) scrollLeft = Math.max(0, (root.x + root.w / 2) * zoom - viewW / 2);
+      else if (layout.mode === "web") {
+        scrollLeft = Math.max(0, (root.x + root.w / 2) * zoom - viewW / 2);
+        scrollTop = Math.max(0, (root.y + root.h / 2) * zoom - viewH / 2);
+        return { zoom: zoom, fitAll: fitAll, scrollLeft: scrollLeft, scrollTop: scrollTop, floor: floor };
+      } else scrollLeft = Math.max(0, root.x * zoom - pad);
+      scrollTop = Math.max(0, root.y * zoom - pad);
+    }
     return { zoom: zoom, fitAll: fitAll, scrollLeft: scrollLeft, scrollTop: scrollTop, floor: floor };
   }
 
@@ -1094,19 +1281,22 @@
           const orient = phone && spec.mode === "bracket" ? "down" : spec.orient;
           const layout = computeLayout(item.tree, {}, {}, spec.mode, { orient: orient, catalog: WF.NODE_CATALOG });
           const inset = phone ? { w: 0, h: 0 } : { w: 160, h: 108 };
-          const fitViewZoom = fitZoom(layout, view.w, view.h, inset);
-          const fitClipped = cardsInsideView(layout, view.w, view.h, fitViewZoom, 0, 0);
-          if (fitClipped.length) failures.push("Fit View " + item.name + " " + spec.mode + " @" + width + ": " + fitClipped.slice(0, 3).join("; "));
+          const fitPolicy = autoFitPolicy(layout, view.w, view.h, phone, inset);
+          const fitViewZoom = fitPolicy.zoom;
+          if (fitViewZoom + 1e-6 < fitPolicy.floor) {
+            failures.push("Fit View " + item.name + " " + spec.mode + " @" + width + " zoom " + fitViewZoom + " below floor");
+          }
+          const fitClipped = cardsInsideView(layout, view.w, view.h, fitViewZoom, fitPolicy.scrollLeft, fitPolicy.scrollTop);
+          if (fitPolicy.fitAll && fitClipped.length) failures.push("Fit View " + item.name + " " + spec.mode + " @" + width + ": " + fitClipped.slice(0, 3).join("; "));
           const auto = autoFitPolicy(layout, view.w, view.h, phone, inset);
-          const autoClipped = cardsInsideView(layout, view.w, view.h, auto.zoom, auto.scrollLeft, auto.scrollTop);
-          if (!(auto.zoom + 1e-6 >= auto.floor || autoClipped.length === 0)) {
+          if (auto.zoom + 1e-6 < auto.floor) {
             failures.push("auto-fit " + item.name + " " + spec.mode + " @" + width + " zoom " + auto.zoom);
           }
           if (!rootFullyVisible(layout, view.w, view.h, auto.zoom, auto.scrollLeft, auto.scrollTop)) {
             failures.push("auto-fit root hidden " + item.name + " " + spec.mode + " @" + width);
           }
           const first = firstChildNode(layout);
-          if (first && !cardClearOfInset(first, view.w, view.h, auto.zoom, auto.scrollLeft, auto.scrollTop, { w: 0, h: 0 })) {
+          if (auto.fitAll && first && !cardClearOfInset(first, view.w, view.h, auto.zoom, auto.scrollLeft, auto.scrollTop, { w: 0, h: 0 })) {
             failures.push("auto-fit first child hidden " + item.name + " " + spec.mode + " @" + width);
           }
         });
@@ -1138,6 +1328,76 @@
     if (appSrc.indexOf("new AbortController()") === -1 || appSrc.indexOf("pointercancel") === -1 || appSrc.indexOf("lostpointercapture") === -1) {
       failures.push("minimap drag does not abort on cancel");
     }
+    function branch(type, depth) {
+      const node = WF.makeNode(type, {}, []);
+      if (!Array.isArray(node.children)) node.children = [];
+      if (depth <= 0) return node;
+      for (let i = 0; i < 3; i++) node.children.push(branch(i === 1 ? "MOVE_TO" : "SEQUENCE", depth - 1));
+      return node;
+    }
+    const tidy = computeLayout(branch("SEQUENCE", 2), {}, {}, "workflow", { catalog: WF.NODE_CATALOG });
+    const tidyErrors = checkLayout(tidy);
+    if (tidyErrors.length) failures.push("tidy 3-level: " + tidyErrors.slice(0, 4).join("; "));
+    tidy.nodes.forEach((parent) => {
+      const kids = tidy.edges.filter((edge) => edge.fromId === parent.id).map((edge) => tidy.byId[edge.toId]).filter(Boolean);
+      if (!kids.length) return;
+      const mid = (kids[0].x + kids[0].w / 2 + kids[kids.length - 1].x + kids[kids.length - 1].w / 2) / 2;
+      if (Math.abs(parent.x + parent.w / 2 - mid) > 1.5) failures.push("parent not centered " + parent.id);
+      kids.forEach((child) => {
+        if (child.y < parent.y + parent.h + 56 - 0.5) failures.push("row gap under " + parent.id);
+      });
+      for (let i = 1; i < kids.length; i++) {
+        if (kids[i].x < kids[i - 1].x + kids[i - 1].w + 24 - 0.5) failures.push("sibling gap under " + parent.id);
+      }
+    });
+    const bracket = computeLayout(branch("SEQUENCE", 2), {}, {}, "bracket", { orient: "right", catalog: WF.NODE_CATALOG });
+    if (checkLayout(bracket).length) failures.push("bracket tidy overlaps");
+    const bounds = contentBounds(tidy, 800, 600, 1);
+    tidy.nodes.forEach((item) => {
+      const left = bounds.offsetX + item.x;
+      const top = bounds.offsetY + item.y;
+      if (left < bounds.padX - 0.5 || top < bounds.padY - 0.5) failures.push("bounds missing padding before " + item.id);
+      if (left + item.w > bounds.width - bounds.padX + 0.5 || top + item.h > bounds.height - bounds.padY + 0.5) {
+        failures.push("bounds missing padding after " + item.id);
+      }
+    });
+    if (bounds.padX < 800 || bounds.padY < 600) failures.push("content padding is smaller than the viewport");
+    [[1, 0, 0], [0.6, 140, 90], [1.2, -40, 220]].forEach((sample) => {
+      const grid = gridPattern(sample[0], sample[1], sample[2]);
+      if (!(grid.spacing > 0) || !grid.coversViewport) failures.push("grid does not cover the viewport");
+      if (Math.abs(grid.spacing - 22 * sample[0]) > 0.01) failures.push("grid spacing did not follow zoom");
+    });
+    const floored = autoFitPolicy(tidy, 511, 678, false, { w: 160, h: 108 });
+    if (floored.zoom + 1e-6 < 0.6) failures.push("desktop fit dropped below 60%");
+    const phoneFit = autoFitPolicy(tidy, 322, 504, true, { w: 0, h: 0 });
+    if (phoneFit.zoom + 1e-6 < 0.5) failures.push("phone fit dropped below 50%");
+    tidy.edges.forEach((edge) => {
+      const parent = tidy.byId[edge.fromId];
+      const child = tidy.byId[edge.toId];
+      const expect = "M " + (parent.x + parent.w / 2).toFixed(1) + " " + (parent.y + parent.h).toFixed(1) + " L " + (child.x + child.w / 2).toFixed(1) + " " + child.y.toFixed(1);
+      if (edge.d !== expect) failures.push("workflow edge is not a straight center line " + edge.fromId);
+    });
+    const webTree = branch("SEQUENCE", 2);
+    const webA = computeLayout(webTree, {}, {}, "web", { catalog: WF.NODE_CATALOG });
+    const webB = computeLayout(webTree, {}, {}, "web", { catalog: WF.NODE_CATALOG });
+    if (checkLayout(webA).length) failures.push("spider web overlaps or crosses cards: " + checkLayout(webA).slice(0, 3).join("; "));
+    for (let i = 0; i < webA.nodes.length; i++) {
+      for (let j = i + 1; j < webA.nodes.length; j++) {
+        const a = webA.nodes[i];
+        const b = webA.nodes[j];
+        const gapX = Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w));
+        const gapY = Math.max(0, Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h));
+        if (gapX < 16 && gapY < 16 && !(gapX === 0 && gapY === 0)) {
+          // separated on at least one axis by 16, or not overlapping
+        }
+        const separated = a.x + a.w + 16 <= b.x || b.x + b.w + 16 <= a.x || a.y + a.h + 16 <= b.y || b.y + b.h + 16 <= a.y;
+        if (!separated) failures.push("spider gap under 16px " + a.id + " " + b.id);
+      }
+    }
+    const posA = webA.nodes.map((item) => item.id + ":" + item.x.toFixed(2) + "," + item.y.toFixed(2)).join("|");
+    const posB = webB.nodes.map((item) => item.id + ":" + item.x.toFixed(2) + "," + item.y.toFixed(2)).join("|");
+    if (posA !== posB) failures.push("spider layout is not deterministic");
+    if (appSrc.indexOf('return "web";') === -1) failures.push("default layout is not spider web when the pref is unset");
     if (failures.length) {
       failures.forEach((line) => console.error(line));
       throw new Error("layout invariant check failed");
@@ -1152,6 +1412,9 @@
     checkLayout: checkLayout,
     fitZoom: fitZoom,
     autoFitPolicy: autoFitPolicy,
+    contentBounds: contentBounds,
+    gridPattern: gridPattern,
+    readabilityFloor: readabilityFloor,
     cardsInsideView: cardsInsideView,
     rootFullyVisible: rootFullyVisible,
     selfCheck: selfCheck,

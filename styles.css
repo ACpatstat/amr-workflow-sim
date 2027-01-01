@@ -1446,7 +1446,9 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
 
 /* VISUAL FLOWCHART CANVAS */
 .wf-visual-wrap {
-  background: #0c1420;
+  background-color: #0c1420;
+  background-image: radial-gradient(circle, #3d5270 1.15px, transparent 1.25px);
+  background-size: 22px 22px;
   border: 1px solid var(--border);
   border-radius: 9px;
   overflow: auto;
@@ -1457,9 +1459,15 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
   padding: 0;
   touch-action: none;
   cursor: grab;
+  scrollbar-width: auto;
+  scrollbar-color: #64748b #0b1220;
 }
+.wf-visual-wrap::-webkit-scrollbar { width: 12px; height: 12px; }
+.wf-visual-wrap::-webkit-scrollbar-track { background: #0b1220; }
+.wf-visual-wrap::-webkit-scrollbar-thumb { background: #64748b; border-radius: 8px; border: 2px solid #0b1220; }
 .wf-visual-wrap[hidden] { display: none; }
-.wf-visual-svg { display: block; margin: 0; max-width: none; height: auto; }
+.wf-canvas-sizer { position: relative; }
+.wf-visual-svg { display: block; margin: 0; max-width: none; height: auto; position: absolute; left: 0; top: 0; background: transparent; }
 .vc-node { cursor: grab; }
 .vc-wire-active {
   stroke-dasharray: 8 5;
