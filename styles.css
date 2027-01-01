@@ -3271,3 +3271,18 @@ body.canvas-page-scroll:has(#hero-workbench:not([hidden])) .app-shell {
     background: #ef4444;
   }
 }
+
+/* Keep simulator content reachable even when the viewport lock is active. */
+body:has(#hero-workbench:not([hidden])) {
+  height: auto !important;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+body:has(#hero-workbench:not([hidden])) .app-shell {
+  height: auto !important;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: visible;
+}
