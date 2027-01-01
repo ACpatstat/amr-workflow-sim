@@ -3767,6 +3767,8 @@
   let pinchActive = false;
   let pinchLayout = null;
   let pinchMid = null;
+  let cancelCardGesture = null;
+  const canvasPointers = new Map();
   function currentTreeLayout() {
     if (pinchActive && pinchLayout) return pinchLayout;
     if (!TC || !sim.wfLab.tree) return null;
@@ -4087,14 +4089,39 @@
         const startScrollTop = wrap.scrollTop;
         const origX = item.x;
         const origY = item.y;
+        const origPos = layout.nodes.map((node) => ({ id: node.id, x: node.x, y: node.y }));
         let moved = false;
         let armed = e.pointerType !== "touch";
         let holdTimer = 0;
         e.preventDefault();
-        e.stopPropagation();
+        if (canvasPointers.size >= 1 || pinchActive) {
+          cancelCardGesture();
+          return;
+        }
         sim.wfLab.cardDrag = true;
         try { g.setPointerCapture(e.pointerId); } catch (_) {}
         if (!armed) holdTimer = window.setTimeout(() => { armed = true; }, 280);
+        cancelCardGesture = () => {
+          window.clearTimeout(holdTimer);
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          clearDropHighlight();
+          origPos.forEach((saved) => {
+            const node = layout.byId[saved.id];
+            if (!node) return;
+            node.x = saved.x;
+            node.y = saved.y;
+          });
+          layout.nodes.forEach((nodeItemLive) => {
+            const live = svg.querySelector('.vc-node[data-nid="' + nodeItemLive.id + '"]');
+            if (live) live.setAttribute("transform", "translate(" + nodeItemLive.x.toFixed(1) + "," + nodeItemLive.y.toFixed(1) + ")");
+          });
+          redrawEdges();
+          try { g.releasePointerCapture(e.pointerId); } catch (_) {}
+          sim.wfLab.cardDrag = false;
+          cancelCardGesture = null;
+        };
         const onMove = (ev) => {
           if (!armed) return;
           const box = wrap.getBoundingClientRect();
@@ -4190,10 +4217,10 @@
     });
 
     let pan = null;
-    const canvasPointers = new Map();
     wrap.onpointerdown = (e) => {
       canvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (canvasPointers.size >= 2) {
+        cancelCardGesture();
         pan = null;
         const pts = [...canvasPointers.values()];
         wrap._pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -4217,7 +4244,7 @@
         const ratio = dist / wrap._pinchDist;
         if (Math.abs(ratio - 1) > 0.02) {
           wrap._pinchDist = dist;
-          pinchZoomAt(Math.max(fitFloor(), Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2)))), (pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2);
+          pinchZoomAt(Math.max(zoomFloor(), Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2)))), (pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2);
         }
         return;
       }
@@ -4292,7 +4319,7 @@
       e.preventDefault();
       const next = (e.scale || 1) / (gestureScale || 1);
       gestureScale = e.scale || 1;
-      pinchZoomAt(Math.max(fitFloor(), Math.min(1.6, Number((sim.wfLab.zoom * next).toFixed(2)))), e.clientX || 0, e.clientY || 0);
+      pinchZoomAt(Math.max(zoomFloor(), Math.min(1.6, Number((sim.wfLab.zoom * next).toFixed(2)))), e.clientX || 0, e.clientY || 0);
     });
     wrap.addEventListener("touchstart", (e) => {
       if (!e.touches || e.touches.length < 2) return;
@@ -4314,7 +4341,7 @@
       const ratio = dist / wrap._touchDist;
       if (Math.abs(ratio - 1) > 0.02) {
         wrap._touchDist = dist;
-        pinchZoomAt(Math.max(fitFloor(), Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2)))), (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+        pinchZoomAt(Math.max(zoomFloor(), Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2)))), (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
       }
     }, { passive: false });
   }
@@ -5224,7 +5251,7 @@
     if (!wrap) return;
     if (!pinchAnchor) beginPinch(clientX, clientY);
     pinchMid = { x: clientX, y: clientY };
-    const zoom = Math.max(fitFloor(), Math.min(1.6, nextZoom));
+    const zoom = Math.max(zoomFloor(), Math.min(1.6, nextZoom));
     sim.wfLab.zoom = zoom;
     sim.wfLab.userZoom = true;
     const layout = pinchLayout || currentTreeLayout();
@@ -5245,7 +5272,6 @@
     pinchActive = false;
     pinchLayout = null;
     pinchAnchor = anchor;
-    renderWfLab();
     if (anchor && mid) {
       pinchAnchor = anchor;
       anchorPinch(mid.x, mid.y);

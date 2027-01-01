@@ -105,6 +105,94 @@ async function pinchTo(page, fromPct, toPct) {
   }, toPct);
 }
 
+async function pinchFromCard(page, fromPct, toPct) {
+  await setZoom(page, fromPct);
+  await page.evaluate(() => {
+    const wrap = document.getElementById("wf-visual-wrap");
+    const card = document.querySelector("#wf-visual-svg .vc-node rect");
+    const box = card.getBoundingClientRect();
+    const wrapBox = wrap.getBoundingClientRect();
+    wrap.scrollLeft += box.left - wrapBox.left - 24;
+    wrap.scrollTop += box.top - wrapBox.top - 24;
+  });
+  const root = await page.evaluate(() => {
+    const svg = document.getElementById("wf-visual-svg");
+    const card = svg.querySelector(".vc-node");
+    const rect = card.querySelector("rect").getBoundingClientRect();
+    const cards = [...svg.querySelectorAll(".vc-node")].map((node) => ({
+      id: node.getAttribute("data-nid"),
+      transform: node.getAttribute("transform"),
+    }));
+    const wires = [...svg.querySelectorAll(".vc-wire")].map((wire) => wire.getAttribute("data-from") + ">" + wire.getAttribute("data-to")).sort().join("|");
+    return {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+      cards: cards,
+      wires: wires,
+      viewBox: svg.getAttribute("viewBox"),
+      width: svg.style.width,
+      height: svg.style.height,
+    };
+  });
+  const client = await page.target().createCDPSession();
+  await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: root.x, y: root.y, id: 1 }] });
+  await new Promise((resolve) => setTimeout(resolve, 320));
+  const box = await page.evaluate(() => {
+    const wrap = document.getElementById("wf-visual-wrap").getBoundingClientRect();
+    return { midX: wrap.left + wrap.width / 2, midY: wrap.top + 150 };
+  });
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: root.x, y: root.y, id: 1 }, { x: root.x + 80, y: root.y, id: 2 }],
+  });
+  const start = await page.evaluate((card) => {
+    const svg = document.getElementById("wf-visual-svg");
+    const rect = svg.getBoundingClientRect();
+    const zoom = rect.width / svg.viewBox.baseVal.width;
+    const midX = card.x + 40;
+    const midY = card.y;
+    return { midX: midX, midY: midY, worldX: (midX - rect.left) / zoom, worldY: (midY - rect.top) / zoom };
+  }, root);
+  const shrinking = toPct < fromPct;
+  for (let step = 1; step <= 80; step++) {
+    const half = shrinking ? Math.max(8, 40 - step * 2) : 40 + step * 4;
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: start.midX - half, y: start.midY, id: 1 }, { x: start.midX + half, y: start.midY, id: 2 }],
+    });
+    const now = await page.evaluate(() => Number(String(document.getElementById("vc-zoom-label").textContent).replace("%", "")));
+    if (shrinking ? now <= toPct : now >= toPct) break;
+  }
+  await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  return page.evaluate((before, anchor) => {
+    const svg = document.getElementById("wf-visual-svg");
+    const rect = svg.getBoundingClientRect();
+    const zoom = rect.width / svg.viewBox.baseVal.width;
+    const screenX = rect.left + anchor.worldX * zoom;
+    const screenY = rect.top + anchor.worldY * zoom;
+    let cardMove = 0;
+    before.cards.forEach((card) => {
+      const node = svg.querySelector('.vc-node[data-nid="' + card.id + '"]');
+      if (!node || node.getAttribute("transform") !== card.transform) cardMove = Math.max(cardMove, 1);
+      if (node && node.getAttribute("transform") !== card.transform) {
+        const parse = (value) => String(value || "").replace("translate(", "").replace(")", "").split(",").map(Number);
+        const a = parse(card.transform);
+        const b = parse(node.getAttribute("transform"));
+        cardMove = Math.max(cardMove, Math.hypot((b[0] || 0) - (a[0] || 0), (b[1] || 0) - (a[1] || 0)));
+      }
+    });
+    const wires = [...svg.querySelectorAll(".vc-wire")].map((wire) => wire.getAttribute("data-from") + ">" + wire.getAttribute("data-to")).sort().join("|");
+    return {
+      drift: Math.hypot(screenX - anchor.midX, screenY - anchor.midY),
+      cardMove: cardMove,
+      resized: svg.getAttribute("viewBox") !== before.viewBox,
+      reparented: wires !== before.wires,
+      zoom: document.getElementById("vc-zoom-label").textContent,
+    };
+  }, root, start);
+}
+
 async function main() {
   const puppeteer = loadPuppeteer();
   const executablePath = chromePath();
@@ -135,6 +223,17 @@ async function main() {
     if (spread.to !== 160) failures.push("spread ended at " + spread.to + "%");
     if (squeeze.drift > 5) failures.push("squeeze drift " + squeeze.drift.toFixed(2) + "px");
     if (spread.drift > 5) failures.push("spread drift " + spread.drift.toFixed(2) + "px");
+    const cardSqueeze = await pinchFromCard(page, 160, 50);
+    const cardSpread = await pinchFromCard(page, 50, 160);
+    console.log("card pinch squeeze drift " + cardSqueeze.drift.toFixed(2) + "px card move " + cardSqueeze.cardMove.toFixed(2) + "px");
+    console.log("card pinch spread drift " + cardSpread.drift.toFixed(2) + "px card move " + cardSpread.cardMove.toFixed(2) + "px");
+    [cardSqueeze, cardSpread].forEach((result, index) => {
+      const label = index === 0 ? "card squeeze" : "card spread";
+      if (result.drift > 5) failures.push(label + " drift " + result.drift.toFixed(2) + "px");
+      if (result.cardMove > 0.5) failures.push(label + " card move " + result.cardMove.toFixed(2) + "px");
+      if (result.resized) failures.push(label + " resized the canvas");
+      if (result.reparented) failures.push(label + " reparented a card");
+    });
   } finally {
     await browser.close();
     server.close();
