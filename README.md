@@ -1,3 +1,10 @@
+## What's New in v12.1.0
+
+- Restores the v11.2.3-style single-page layout with Workflow Lab and factory floor together at the top.
+- Keeps every panel open and visible, with no collapsible-panel, Collapse all, Focus mode, or hidden More-tab controls.
+- Preserves the 12 Jobs, latched faults, Workflow Lab levels, workflow builder, Spider web / Workflow / Bracket views, Python view, True (1) / False (0) labels, and browser saved workflows.
+- Restores normal vertical scrolling on iPhone-sized screens.
+
 ## What's New in v12.0.1
 - The canvas is a pannable dotted workspace. The grid follows pan and zoom, scrollbars reach past the last card, and Fit View stays at a readable size.
 - Spider web is the default layout: a force-directed web with curved edges. Workflow is a tidy top-down tree with straight diagonal arrows. Bracket stays left-to-right.

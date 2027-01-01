@@ -11,7 +11,15 @@ function loadPuppeteer() {
 }
 
 function chromePath() {
-  const candidates = ["/usr/bin/google-chrome", "/usr/local/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
+  const candidates = [
+    "/usr/bin/google-chrome",
+    "/usr/local/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Google", "Chrome", "Application", "chrome.exe") : "",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+  ];
   return candidates.find((file) => fs.existsSync(file));
 }
 
@@ -42,6 +50,11 @@ function serve() {
 }
 
 async function openJob(page) {
+  await page.evaluate(() => {
+    const jobsTab = document.getElementById("btn-open-jobs");
+    if (jobsTab) jobsTab.click();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 150));
   await page.evaluate(() => {
     const card = document.querySelector('.job-card[data-job="job1"]');
     if (card) card.click();
@@ -100,15 +113,15 @@ async function checkViewport(browser, base, width, height) {
   if (closed.sheetOpen) failures.push(width + "x" + height + " palette stayed open before the closed measurement");
   await page.evaluate(() => {
     const panel = document.querySelector(".wf-lab-panel");
-    const line = document.getElementById("wf-brief-line");
-    if (panel) panel.classList.add("brief-collapsed");
-    if (line) {
-      line.hidden = false;
-      line.click();
-    }
+    if (panel) panel.classList.remove("brief-collapsed");
   });
-  const briefOpen = await page.evaluate(() => !document.querySelector(".wf-lab-panel").classList.contains("brief-collapsed"));
-  if (!briefOpen) failures.push(width + "x" + height + " brief line did not expand the brief");
+  const briefOpen = await page.evaluate(() => {
+    const brief = document.querySelector('[data-panel="wf-brief"]');
+    if (!brief) return false;
+    const style = getComputedStyle(brief);
+    return style.display !== "none" && !brief.hidden;
+  });
+  if (!briefOpen) failures.push(width + "x" + height + " job brief is not visible");
   if (!reachable(closed.canvasBottom, closed.vh, closed.scrollable)) {
     failures.push(width + "x" + height + " canvas bottom " + Math.round(closed.canvasBottom) + " is past " + closed.vh);
   }
