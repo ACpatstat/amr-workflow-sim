@@ -146,6 +146,51 @@ html, body {
 .kpi-val { font-size: 17px; font-weight: 700; }
 
 /* LAB + LIVE FLOOR */
+body.jobs-open main,
+body.jobs-open #learn-modes-section { display: none; }
+body.jobs-mode #btn-wf-pause,
+body.jobs-mode .fleet-sim-label,
+body.jobs-mode #sim-controls-bar,
+body.jobs-mode .topbar-toggles,
+body.jobs-mode #btn-collapse-all,
+body.jobs-mode #btn-expand-all,
+body.jobs-mode #btn-focus-mode { display: none; }
+body.jobs-mode #more-menu .topbar-toggles,
+body.jobs-mode #more-menu #sim-controls-bar,
+body.jobs-mode #more-menu #btn-collapse-all,
+body.jobs-mode #more-menu #btn-expand-all,
+body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
+.jobs-screen { padding: 16px 20px 28px; }
+.jobs-screen-head h2 { margin: 8px 0 4px; color: #f8fafc; }
+.jobs-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.8fr); gap: 16px; margin-top: 12px; }
+.jobs-list { display: flex; flex-direction: column; gap: 16px; }
+.job-chapter h3 { margin: 0 0 8px; color: #f8fafc; font-size: 15px; }
+.job-chapter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.job-card { text-align: left; border: 1px solid #334155; background: #0b1220; color: #e2e8f0; border-radius: 12px; padding: 14px; cursor: pointer; min-height: 108px; }
+.job-card.is-selected { border-color: #22d3ee; }
+.job-card[disabled] { cursor: not-allowed; }
+.job-card .job-learn { display: block; margin-top: 6px; font-size: 13px; color: #cbd5e1; }
+.job-card .job-state { display: block; margin-top: 8px; font-size: 13px; color: #e2e8f0; }
+.job-card[disabled] .job-state { color: #f8fafc; }
+.job-detail { border: 1px solid #334155; background: #0b1220; border-radius: 12px; padding: 16px; }
+.job-detail h3 { margin: 8px 0; color: #f8fafc; }
+.job-detail p, .job-detail li { color: #e2e8f0; }
+.wf-fault-banner { margin: 8px 0; padding: 10px 12px; border-radius: 8px; border: 1px solid #ef4444; background: #3f1212; color: #fecaca; }
+.wf-brief-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(220px, 0.8fr); gap: 10px; }
+@media (max-width: 900px) {
+  .jobs-layout, .job-chapter-grid, .wf-brief-grid { grid-template-columns: 1fr; }
+  .topbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
+  .brand { min-width: 0; flex: 1 1 auto; }
+  .brand h1 { font-size: 12px; max-width: 132px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model-badge, .brand .ver-badge { display: none; }
+  .topbar .lab-tabs { margin-left: auto; flex: 0 0 auto; width: auto; }
+  .lab-toolbar { flex-wrap: nowrap; }
+  .lab-toolbar-right .stack-light-pill,
+  .lab-toolbar-right .status-pill,
+  #kpi-line { display: none; }
+  body.jobs-mode .wf-head-actions .btn { display: none; }
+  body.jobs-mode #more-menu .btn { display: flex; }
+}
 .hero-workbench {
   display: grid;
   grid-template-columns: minmax(0, 1.12fr) minmax(340px, 0.88fr);
@@ -3056,3 +3101,28 @@ body.focus-mode .hero-workbench #floor-svg { min-height: 280px; }
 }
 
 html, body { overflow-x: hidden; }
+@media (max-width: 430px) {
+  .topbar { display: flex; flex-wrap: nowrap; align-items: center; }
+  .brand { width: auto; flex: 1 1 auto; min-width: 0; }
+  .topbar .lab-tabs { width: auto; flex: 0 0 auto; }
+  #wf-job-checklist .wf-goal-item { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; }
+  #wf-job-checklist .wf-goal-item .mono { flex: 0 0 auto; margin-left: auto; padding-left: 8px; text-align: right; }
+  .hero-workbench .wf-workspace-grid.palette-rail { grid-template-columns: minmax(0, 1fr); }
+  .hero-workbench .wf-workspace-grid.palette-rail .wf-palette-wrap { width: 100%; max-width: none; }
+  .hero-workbench .wf-workspace-grid.palette-rail .wf-palette-wrap > .panel-toggle {
+    writing-mode: horizontal-tb;
+    transform: none;
+    min-height: 36px;
+    height: auto;
+    padding: 8px 10px;
+  }
+  #btn-open-wf-lab.has-fault::after {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-left: 6px;
+    border-radius: 50%;
+    background: #ef4444;
+  }
+}

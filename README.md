@@ -1,3 +1,7 @@
+## What's New in v12.0.0
+
+Straight simulator and jobs. The main screen is the workflow builder beside the Floor HMI. Jobs unlock in order, and a fault stays latched until the tree changes and the fault is reset.
+
 ## What's New in v11.2.6
 - The Visual Tree is a draggable web of readable node cards, with curved SUCCESS and FAIL lines, pan, zoom, and Re-layout.
 - The page uses the full window on wide screens. The web canvas and Floor HMI map are larger, and robot icons and labels are easier to read.

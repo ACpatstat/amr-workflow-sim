@@ -4,7 +4,7 @@
   const mobile = () => window.matchMedia("(max-width: 390px)").matches;
 
   const PANELS = [
-    { id: "wf-brief", title: "Level card", tag: "LAB", open: true },
+    { id: "wf-brief", title: "Job brief", tag: "JOB", open: true },
     { id: "wf-tree", title: "Visual Tree", tag: "TREE", open: true },
     { id: "wf-palette", title: "Palette", tag: "STEPS", openDesktop: true, openMobile: false },
     { id: "wf-blackboard", title: "Blackboard", tag: "MEMORY", open: false },
@@ -38,7 +38,7 @@
   }
 
   function defaultOpen(panel) {
-    if (panel.id === "wf-brief" && levelStarted()) return false;
+    if (panel.id === "wf-brief") return true;
     if (panel.openDesktop != null) return mobile() ? panel.openMobile : panel.openDesktop;
     return Boolean(panel.open);
   }

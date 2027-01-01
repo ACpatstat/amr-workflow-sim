@@ -124,6 +124,15 @@
       desc: "SUCCESS when Robot.LOAD_ID matches CARRIER_ID or the tracked LOAD_ID.",
       reads: "robotLoadId, carrierId, trackedLoadId", writes: "None",
     },
+    CARRIER_MATCH: {
+      type: "CARRIER_MATCH",
+      category: "plant",
+      isControl: false,
+      label: "LOAD_ID matches CARRIER_ID?",
+      icon: "?",
+      desc: "SUCCESS when Robot.LOAD_ID matches CARRIER_ID.",
+      reads: "robotLoadId, carrierId", writes: "None",
+    },
     IN_AUTOMATIC: {
       type: "IN_AUTOMATIC",
       category: "plant",
@@ -207,6 +216,42 @@
       icon: "⚡",
       desc: "Checks battery. If below 25%, routes to Charge Bay and recharges to 90%.",
       reads: "battery", writes: "robotPos, battery",
+    },
+    WAIT_AISLE: {
+      type: "WAIT_AISLE",
+      category: "navigation",
+      isControl: false,
+      label: "WAIT_AISLE",
+      icon: "⏳",
+      desc: "Waits until a blocked aisle is clear.",
+      reads: "aisleBlocked", writes: "aisleBlocked",
+    },
+    CLEAR_ESTOP: {
+      type: "CLEAR_ESTOP",
+      category: "navigation",
+      isControl: false,
+      label: "CLEAR_ESTOP",
+      icon: "⏹",
+      desc: "Clears an active e-stop so the robot can drive.",
+      reads: "estop", writes: "estop",
+    },
+    LEAVE_GROUP: {
+      type: "LEAVE_GROUP",
+      category: "plant",
+      isControl: false,
+      label: "Leave TEST / MAINTENANCE",
+      icon: "↩",
+      desc: "Takes the robot out of the TEST and MAINTENANCE groups.",
+      reads: "groupTest, groupMaint", writes: "groupTest, groupMaint",
+    },
+    RESUME_AUTO: {
+      type: "RESUME_AUTO",
+      category: "plant",
+      isControl: false,
+      label: "Resume automatic",
+      icon: "▶",
+      desc: "Returns the robot to automatic mode after a manual move.",
+      reads: "inAutomatic", writes: "inAutomatic",
     },
 
     // Load & Sensors
@@ -632,7 +677,7 @@
 
   // === STEP-BY-STEP BEHAVIOR TREE EXECUTION ENGINE ===
   function createInitialBlackboard(labId) {
-    return {
+    const bb = {
       labId: labId || "lab1",
       robotPos: "BAY-1",
       battery: 88,
@@ -664,10 +709,30 @@
       fleetLocation: "ON_ROBOT",
       tophattVacant: 1,
       positionInitialized: 1,
+      aisleBlocked: 0,
+      estop: 0,
     };
+    const JobsApi = (typeof window !== "undefined" && window.AMRJobs)
+      ? window.AMRJobs
+      : (typeof require === "function" ? require("./jobs.js") : null);
+    if (JobsApi && String(labId || "").indexOf("job") === 0) JobsApi.setupBlackboard(labId, bb);
+    return bb;
   }
 
   function evaluateLeaf(node, bb) {
+    const JobsApi = (typeof window !== "undefined" && window.AMRJobs)
+      ? window.AMRJobs
+      : (typeof require === "function" ? require("./jobs.js") : null);
+    if (JobsApi && String(bb.labId || "").indexOf("job") === 0) {
+      const blocked = JobsApi.beforeLeaf(bb.labId, node, bb);
+      if (blocked) return blocked;
+    }
+    const result = evaluateLeafCore(node, bb);
+    if (JobsApi && String(bb.labId || "").indexOf("job") === 0) JobsApi.afterLeaf(bb.labId, node, bb);
+    return result;
+  }
+
+  function evaluateLeafCore(node, bb) {
     const p = node.params || {};
     switch (node.type) {
       case "MOVE_TO": {
@@ -851,6 +916,10 @@
         const ok = bb.robotLoadId && (bb.robotLoadId === bb.carrierId || bb.robotLoadId === bb.trackedLoadId);
         return { status: ok ? "SUCCESS" : "FAILURE", msg: "Load ID match? " + fmtBool(ok) + ".", level: ok ? "ok" : "error" };
       }
+      case "CARRIER_MATCH": {
+        const ok = Boolean(bb.robotLoadId) && bb.robotLoadId === bb.carrierId;
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "LOAD_ID matches CARRIER_ID? " + fmtBool(ok) + ".", level: ok ? "ok" : "error" };
+      }
       case "IN_AUTOMATIC": {
         const ok = bb.inAutomatic === 1;
         return { status: ok ? "SUCCESS" : "FAILURE", msg: "In automatic mode? " + fmtBool(ok) + ".", level: ok ? "ok" : "error" };
@@ -892,6 +961,19 @@
         bb.deliveredCleanly = true;
         bb.deliveredStation = "TOPHATT";
         return { status: "SUCCESS", msg: "Update - Deliver. Load is at Tophatt.", level: "ok" };
+      }
+
+      case "WAIT_AISLE": {
+        return { status: "SUCCESS", msg: "Aisle wait finished.", level: "ok" };
+      }
+      case "CLEAR_ESTOP": {
+        return { status: "SUCCESS", msg: "E-stop cleared.", level: "ok" };
+      }
+      case "LEAVE_GROUP": {
+        return { status: "SUCCESS", msg: "Left TEST and MAINTENANCE.", level: "ok" };
+      }
+      case "RESUME_AUTO": {
+        return { status: "SUCCESS", msg: "Automatic mode is True (1).", level: "ok" };
       }
 
       case "CHARGE_IF_LOW": {
@@ -1264,7 +1346,18 @@
       getStatus: () => status,
       getActiveNodeId: () => activeNodeId,
       getLastError: () => lastError,
-      getGoals: () => evaluateLabGoals(labId, bb, status, tree, opts),
+      getGoals: () => {
+        if (String(labId || "").indexOf("job") === 0) {
+          const JobsApi = (typeof window !== "undefined" && window.AMRJobs)
+            ? window.AMRJobs
+            : (typeof require === "function" ? require("./jobs.js") : null);
+          if (JobsApi) {
+            const result = JobsApi.evaluateJob(labId, bb, status, tree);
+            return { passed: result.passed, items: [{ text: result.passText, done: result.passed }] };
+          }
+        }
+        return evaluateLabGoals(labId, bb, status, tree, opts);
+      },
       step: step,
       runToCompletion: runToCompletion,
     };
