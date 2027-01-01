@@ -3615,8 +3615,16 @@
             } else {
               positions[nid] = { x: item.x, y: item.y };
             }
-            writeTreePos(positions);
             const targetId = hitTestDropTarget(ev.clientX, ev.clientY, nid);
+            const cycle = targetId && reparentBlockReason(nid, targetId) === "Can't move a card into its own subtree.";
+            if (cycle) {
+              item.x = origX;
+              item.y = origY;
+              showToast("Can't move a card into its own subtree.");
+              renderWfLab();
+              return;
+            }
+            writeTreePos(positions);
             if (targetId) {
               dropOnNode(targetId, { getData: (k) => (k === "text/wf-node" ? nid : "") });
             }
@@ -3767,17 +3775,19 @@
   }
 
   function clearDropHighlight() {
-    document.querySelectorAll(".drop-target").forEach((el) => el.classList.remove("drop-target"));
+    document.querySelectorAll(".drop-target, .drop-invalid").forEach((node) => {
+      node.classList.remove("drop-target");
+      node.classList.remove("drop-invalid");
+    });
   }
 
   function hitTestDropTarget(clientX, clientY, movingId) {
-    const skip = subtreeIds(WF.findNode(sim.wfLab.tree, movingId), new Set());
     const stack = document.elementsFromPoint ? document.elementsFromPoint(clientX, clientY) : [];
     for (let i = 0; i < stack.length; i++) {
       const nodeEl = stack[i].closest ? stack[i].closest(".vc-node") : null;
       if (!nodeEl) continue;
       const id = nodeEl.getAttribute("data-nid");
-      if (!id || skip.has(id)) continue;
+      if (!id || id === movingId) continue;
       return id;
     }
     const layout = currentTreeLayout();
@@ -3789,7 +3799,7 @@
     const y = (clientY - box.top) / zoom;
     for (let i = layout.nodes.length - 1; i >= 0; i--) {
       const item = layout.nodes[i];
-      if (skip.has(item.id)) continue;
+      if (item.id === movingId) continue;
       if (x >= item.x && x <= item.x + item.w && y >= item.y && y <= item.y + item.h) return item.id;
     }
     return null;
@@ -3798,9 +3808,12 @@
   function highlightDropTarget(movingId, clientX, clientY) {
     clearDropHighlight();
     const targetId = hitTestDropTarget(clientX, clientY, movingId);
-    if (!targetId || reparentBlockReason(movingId, targetId)) return;
+    if (!targetId) return;
     const live = el.wfVisualSvg && el.wfVisualSvg.querySelector('.vc-node[data-nid="' + targetId + '"]');
-    if (live) live.classList.add("drop-target");
+    if (!live) return;
+    const reason = reparentBlockReason(movingId, targetId);
+    if (reason === "Can't move a card into its own subtree.") live.classList.add("drop-invalid");
+    else if (!reason) live.classList.add("drop-target");
   }
 
   function renderBtNodeHtml(node, depth, statuses, messages, isRoot) {

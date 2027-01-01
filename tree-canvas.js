@@ -1126,6 +1126,15 @@
     if (WF.reparentNode(cycle, cycle.children[0].id, cycle.children[0].children[0].id)) failures.push("reparent cycle succeeded");
     if (cycle.children[0].children[0].type !== "AND") failures.push("cycle reject did not preserve the subtree");
     const appSrc = require("fs").readFileSync(require("path").join(__dirname, "app.js"), "utf8");
+    if (appSrc.indexOf("id === movingId") === -1 || appSrc.indexOf("subtreeIds(WF.findNode(sim.wfLab.tree, movingId)") !== -1) {
+      failures.push("drop hit-test still skips the dragged subtree");
+    }
+    if (appSrc.indexOf("drop-invalid") === -1 || appSrc.indexOf("Can't move a card into its own subtree.") === -1) {
+      failures.push("cycle drop does not highlight or explain the rejection");
+    }
+    if (appSrc.indexOf("item.x = origX") === -1 || appSrc.indexOf("item.y = origY") === -1) {
+      failures.push("cycle drop does not snap the card back");
+    }
     if (appSrc.indexOf("new AbortController()") === -1 || appSrc.indexOf("pointercancel") === -1 || appSrc.indexOf("lostpointercapture") === -1) {
       failures.push("minimap drag does not abort on cancel");
     }

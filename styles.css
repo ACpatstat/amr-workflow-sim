@@ -2625,6 +2625,7 @@ html, body {
 .bt-row.drop-target,
 .vc-node.drop-target rect { stroke: #fbbf24; }
 .bt-row.drop-target { outline: 2px solid #fbbf24; }
+.vc-node.drop-invalid rect { stroke: #ef4444; stroke-width: 3; }
 .hero-workbench .wf-visual-wrap {
   height: calc(100vh - 112px);
   min-height: 0;
