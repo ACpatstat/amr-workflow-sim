@@ -3064,7 +3064,11 @@
     }
   });
 
-  el.btnOpenConfig.addEventListener("click", () => setView("config"));
+  let modalOpenerEl = null;
+  el.btnOpenConfig.addEventListener("click", () => {
+    modalOpenerEl = el.btnOpenConfig;
+    setView("config");
+  });
   el.btnCloseConfig.addEventListener("click", () => closeConfigModal());
   el.configBackdrop.addEventListener("click", () => closeConfigModal());
   el.cfgMaxSpeed.addEventListener("input", () => { el.cfgMaxSpeedVal.textContent = Number(el.cfgMaxSpeed.value).toFixed(1) + " m/s"; });
@@ -3079,7 +3083,10 @@
     applyHwConfigFromModal();
   });
 
-  el.btnOpenBenchmark.addEventListener("click", () => setView("benchmark"));
+  el.btnOpenBenchmark.addEventListener("click", () => {
+    modalOpenerEl = el.btnOpenBenchmark;
+    setView("benchmark");
+  });
   el.btnCloseBenchmark.addEventListener("click", () => closeBenchmarkModal());
   el.benchmarkBackdrop.addEventListener("click", () => closeBenchmarkModal());
   el.btnRerunBenchmark.addEventListener("click", () => {
@@ -3326,6 +3333,30 @@
         e.dataTransfer.setData("text/wf-type", btn.dataset.ntype);
         e.dataTransfer.effectAllowed = "copy";
       });
+      btn.addEventListener("pointerdown", (e) => {
+        if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+        const type = btn.dataset.ntype;
+        const startX = e.clientX;
+        const startY = e.clientY;
+        let dragging = false;
+        const onMove = (ev) => {
+          if (Math.abs(ev.clientX - startX) + Math.abs(ev.clientY - startY) > 8) dragging = true;
+        };
+        const onUp = (ev) => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          if (!dragging) return;
+          const targetId = hitTestDropTarget(ev.clientX, ev.clientY, null);
+          if (targetId) {
+            dropOnNode(targetId, { getData: (key) => (key === "text/wf-type" ? type : "") });
+            closePaletteDrawer();
+          }
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+      });
     });
   }
 
@@ -3459,12 +3490,14 @@
       const stageBox = stage.getBoundingClientRect();
       drawer.style.position = "absolute";
       if (phonePalette()) {
-        drawer.style.left = Math.round(stageBox.left - hostBox.left + (host.scrollLeft || 0)) + "px";
-        drawer.style.right = "auto";
-        drawer.style.width = Math.round(stageBox.width) + "px";
-        drawer.style.height = Math.max(140, Math.round(Math.min(stageBox.height * 0.45, window.innerHeight * 0.45))) + "px";
-        drawer.style.top = Math.round(stageBox.bottom - hostBox.top - parseFloat(drawer.style.height)) + "px";
-        drawer.style.bottom = "auto";
+        drawer.style.position = "fixed";
+        drawer.style.left = "0px";
+        drawer.style.right = "0px";
+        drawer.style.width = "100%";
+        drawer.style.height = Math.max(120, Math.round(viewportHeight() * 0.4)) + "px";
+        drawer.style.maxHeight = Math.round(viewportHeight() * 0.4) + "px";
+        drawer.style.top = "auto";
+        drawer.style.bottom = "0px";
         stage.classList.remove("drawer-open");
         stage.style.setProperty("--drawer-inset", "0px");
       } else {
@@ -3497,6 +3530,25 @@
     }
   }
 
+  function revealCanvasCards() {
+    const wrap = el.wfVisualWrap;
+    const svg = el.wfVisualSvg;
+    if (!wrap || !svg || !phonePalette()) return;
+    const sheet = document.querySelector(".wf-palette-wrap");
+    const sheetTop = sheet && sheet.classList.contains("is-open") ? sheet.getBoundingClientRect().top : viewportHeight();
+    const card = svg.querySelector(".vc-node rect");
+    if (!card) return;
+    const box = card.getBoundingClientRect();
+    const wrapBox = wrap.getBoundingClientRect();
+    const visibleBottom = Math.min(wrapBox.bottom, sheetTop) - 8;
+    if (box.top >= wrapBox.top && box.bottom <= visibleBottom) return;
+    const zoom = sim.wfLab.zoom || 1;
+    wrap.scrollTop += (box.top - wrapBox.top - 12);
+    if (box.bottom > visibleBottom) wrap.scrollTop += (box.bottom - visibleBottom);
+    wrap.scrollLeft += (box.left - wrapBox.left - 12);
+    syncCanvasGrid();
+  }
+
   function viewportHeight() {
     if (window.visualViewport && window.visualViewport.height) return window.visualViewport.height;
     return window.innerHeight;
@@ -3507,13 +3559,19 @@
     const wrap = el.wfVisualWrap;
     if (!wrap || wrap.hidden || canvasSizing) return;
     canvasSizing = true;
+    if (phonePalette()) {
+      const panel = document.querySelector(".wf-lab-panel");
+      if (panel && !panel.classList.contains("brief-collapsed") && wrap.getBoundingClientRect().top > viewportHeight() * 0.28) {
+        panel.classList.add("brief-collapsed");
+        syncBriefLine();
+      }
+    }
     const top = wrap.getBoundingClientRect().top;
     const vh = viewportHeight();
     const drawer = document.querySelector(".wf-palette-wrap");
-    const sheetOpen = phonePalette() && drawer && drawer.classList.contains("is-open");
-    const sheetH = sheetOpen ? Math.max(140, Math.round(Math.min(vh * 0.45, 280))) : 0;
     const avail = Math.floor(vh - top - 8);
-    const fitted = avail >= 220 ? avail : Math.max(160, avail);
+    const floor = phonePalette() ? Math.round(vh * 0.55) : 220;
+    const fitted = Math.max(floor, avail >= 220 ? avail : Math.max(160, avail));
     wrap.style.height = fitted + "px";
     wrap.style.minHeight = Math.min(220, fitted) + "px";
     const overflow = top + fitted > vh + 1;
@@ -3969,21 +4027,47 @@
     });
 
     let pan = null;
+    const canvasPointers = new Map();
     wrap.onpointerdown = (e) => {
+      canvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (canvasPointers.size >= 2) {
+        pan = null;
+        try { wrap.releasePointerCapture(e.pointerId); } catch (_) {}
+        return;
+      }
       const onCard = e.target.closest && e.target.closest(".vc-node");
       if (onCard && !spacePanHeld) return;
       if (e.pointerType === "touch" && onCard && !spacePanHeld) return;
-      pan = { x: e.clientX, y: e.clientY, left: wrap.scrollLeft, top: wrap.scrollTop };
-      wrap.setPointerCapture(e.pointerId);
+      pan = { x: e.clientX, y: e.clientY, left: wrap.scrollLeft, top: wrap.scrollTop, id: e.pointerId };
+      if (e.pointerType !== "touch") wrap.setPointerCapture(e.pointerId);
     };
     wrap.onpointermove = (e) => {
-      if (!pan) return;
+      if (canvasPointers.has(e.pointerId)) canvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (canvasPointers.size >= 2) {
+        pan = null;
+        const pts = [...canvasPointers.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (!wrap._pinchDist) wrap._pinchDist = dist;
+        const ratio = dist / wrap._pinchDist;
+        if (Math.abs(ratio - 1) > 0.02) {
+          wrap._pinchDist = dist;
+          zoomCanvasAt(Math.max(zoomFloor(), Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2)))), (pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2);
+        }
+        return;
+      }
+      if (!pan || (pan.id != null && e.pointerId !== pan.id)) return;
       wrap.scrollLeft = pan.left - (e.clientX - pan.x);
       wrap.scrollTop = pan.top - (e.clientY - pan.y);
       if (Math.abs(e.clientX - pan.x) + Math.abs(e.clientY - pan.y) > 4) sim.wfLab.userZoom = true;
       syncCanvasGrid();
     };
-    wrap.onpointerup = () => { pan = null; };
+    const endCanvasPointer = (e) => {
+      canvasPointers.delete(e.pointerId);
+      if (canvasPointers.size < 2) wrap._pinchDist = 0;
+      if (!pan || pan.id === e.pointerId) pan = null;
+    };
+    wrap.onpointerup = endCanvasPointer;
+    wrap.onpointercancel = endCanvasPointer;
 
     wrap.onwheel = (e) => {
       e.preventDefault();
@@ -4034,6 +4118,35 @@
       pointers.delete(e.pointerId);
       if (pointers.size < 2) wrap._pinchDist = 0;
     });
+    let gestureScale = 1;
+    wrap.addEventListener("gesturestart", (e) => {
+      e.preventDefault();
+      gestureScale = e.scale || 1;
+    });
+    wrap.addEventListener("gesturechange", (e) => {
+      e.preventDefault();
+      const next = (e.scale || 1) / (gestureScale || 1);
+      gestureScale = e.scale || 1;
+      zoomCanvasAt(Math.max(zoomFloor(), Math.min(1.6, Number((sim.wfLab.zoom * next).toFixed(2)))), e.clientX || 0, e.clientY || 0);
+    });
+    wrap.addEventListener("touchstart", (e) => {
+      if (!e.touches || e.touches.length < 2) return;
+      const a = e.touches[0];
+      const b = e.touches[1];
+      wrap._touchDist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    }, { passive: true });
+    wrap.addEventListener("touchmove", (e) => {
+      if (!e.touches || e.touches.length < 2 || !wrap._touchDist) return;
+      e.preventDefault();
+      const a = e.touches[0];
+      const b = e.touches[1];
+      const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      const ratio = dist / wrap._touchDist;
+      if (Math.abs(ratio - 1) > 0.02) {
+        wrap._touchDist = dist;
+        zoomCanvasAt(Math.max(zoomFloor(), Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2)))), (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+      }
+    }, { passive: false });
   }
 
   function dropOnNode(targetId, dataTransfer) {
@@ -4610,11 +4723,15 @@
       showLab(name === "simulator" ? "workflow" : name);
     },
     openModal(name) {
+      document.querySelectorAll("details.actions-menu[open]").forEach((menu) => { menu.open = false; });
       if (name === "config") openConfigModal();
       else openBenchmarkModal();
     },
     activeElement() {
       return document.activeElement;
+    },
+    modalOpener() {
+      return modalOpenerEl || document.activeElement;
     },
   });
 
@@ -4643,11 +4760,20 @@
     const state = viewManager.getState();
     if (state.currentView === "config" || state.currentView === "benchmark") {
       viewManager.closeModal();
+      if (modalOpenerEl) {
+        const menu = modalOpenerEl.closest && modalOpenerEl.closest("details.actions-menu");
+        if (menu) menu.open = true;
+        if (typeof modalOpenerEl.focus === "function") modalOpenerEl.focus();
+      }
       return;
     }
     if (el.notesDrawer && el.notesDrawer.classList.contains("open")) closeDrawer();
     document.querySelectorAll("details.actions-menu[open]").forEach((menu) => {
       menu.open = false;
+    });
+    ["ai-lab-section", "parts-panel", "recovery-lab-section"].forEach((id) => {
+      const panel = document.getElementById(id);
+      if (panel && !panel.hidden && viewManager.getState().currentView !== "simulator") setView("simulator");
     });
   });
 
@@ -4949,15 +5075,39 @@
       addStepBtn.addEventListener("click", () => {
         const drawer = document.querySelector(".wf-palette-wrap");
         if (!drawer) return;
+        const keepY = window.scrollY;
+        const wrap = el.wfVisualWrap;
         palettePinned = true;
+        const opening = !drawer.classList.contains("is-open");
         drawer.classList.toggle("is-open");
+        if (opening && phonePalette()) {
+          const panel = document.querySelector(".wf-lab-panel");
+          if (panel) panel.classList.add("brief-collapsed");
+          syncBriefLine();
+        }
         syncPaletteDrawer();
-        sim.wfLab.fitPending = true;
-        sim.wfLab.userZoom = false;
-        renderWfLab();
+        sizeCanvasToViewport();
+        revealCanvasCards();
+        window.scrollTo(0, keepY);
+        if (wrap) {
+          const box = wrap.getBoundingClientRect();
+          if (box.bottom < 80 || box.top > viewportHeight() - 80) wrap.scrollIntoView({ block: "nearest" });
+        }
       });
     }
+    let paletteTap = null;
     document.addEventListener("pointerdown", (e) => {
+      const drawer = document.querySelector(".wf-palette-wrap");
+      if (!drawer || !drawer.classList.contains("is-open")) return;
+      if (drawer.contains(e.target)) return;
+      if (e.target.closest && e.target.closest("#btn-add-step, #more-menu, .actions-menu, .modal, .modal-backdrop")) return;
+      paletteTap = { x: e.clientX, y: e.clientY };
+    });
+    document.addEventListener("pointerup", (e) => {
+      if (!paletteTap) return;
+      const moved = Math.abs(e.clientX - paletteTap.x) + Math.abs(e.clientY - paletteTap.y);
+      paletteTap = null;
+      if (moved > 8) return;
       const drawer = document.querySelector(".wf-palette-wrap");
       if (!drawer || !drawer.classList.contains("is-open")) return;
       if (drawer.contains(e.target)) return;
@@ -6575,11 +6725,21 @@
     }, 160);
   });
 
-  if (typeof ResizeObserver === "function") {
+    if (typeof ResizeObserver === "function") {
+    let canvasObserveQueued = false;
+    let lastCanvasBox = "";
     const canvasLayoutObserver = new ResizeObserver(() => {
-      if (!sim.wfLab.tree || sim.wfLab.viewMode !== "visual" || !el.wfVisualWrap || el.wfVisualWrap.hidden) return;
-      sizeCanvasToViewport();
-      syncPaletteDrawer();
+      if (canvasObserveQueued) return;
+      canvasObserveQueued = true;
+      requestAnimationFrame(() => {
+        canvasObserveQueued = false;
+        if (!sim.wfLab.tree || sim.wfLab.viewMode !== "visual" || !el.wfVisualWrap || el.wfVisualWrap.hidden) return;
+        const box = Math.round(el.wfVisualWrap.clientWidth) + "x" + Math.round(viewportHeight()) + "x" + Math.round(el.wfVisualWrap.getBoundingClientRect().top);
+        if (box === lastCanvasBox) return;
+        lastCanvasBox = box;
+        sizeCanvasToViewport();
+        syncPaletteDrawer();
+      });
     });
     const labPanel = document.querySelector(".wf-lab-panel");
     if (labPanel) canvasLayoutObserver.observe(labPanel);

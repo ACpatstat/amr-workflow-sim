@@ -29,7 +29,7 @@
           resumeView = leftView || "simulator";
           resumePrevious = previousView || "simulator";
           previousView = leftView || "simulator";
-          focusReturn = host.activeElement ? host.activeElement() : null;
+          focusReturn = host.modalOpener ? host.modalOpener() : (host.activeElement ? host.activeElement() : null);
         }
         currentView = next;
         if (host.hidePanels) host.hidePanels();

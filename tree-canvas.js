@@ -82,9 +82,11 @@
     return left - (fail ? 42 : 26);
   }
 
+  const CARD_PAD = 10;
+
   function obstacleRects(card) {
     return [
-      { id: card.id, x: card.x - 6, y: card.y - 8, w: card.w + 12, h: card.h + 16 },
+      { id: card.id, x: card.x - CARD_PAD, y: card.y - CARD_PAD, w: card.w + CARD_PAD * 2, h: card.h + CARD_PAD * 2 },
       { id: card.id, x: card.x + card.w / 2 - 8, y: card.y - 12, w: 16, h: 14 },
       { id: card.id, x: card.x + card.w / 2 - 8, y: card.y + card.h - 2, w: 16, h: 14 },
       { id: card.id, x: card.x + card.w * 0.78 - 8, y: card.y + card.h - 2, w: 16, h: 14 },
@@ -96,7 +98,14 @@
     (nodes || []).forEach((card) => {
       obstacleRects(card).forEach((box) => boxes.push(box));
     });
-    return pathHitsCards(points, boxes);
+    for (let i = 0; i < (points || []).length - 1; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+      for (let n = 0; n < boxes.length; n++) {
+        if (segmentHitsRect(a, b, boxes[n])) return true;
+      }
+    }
+    return false;
   }
 
   function rowBand(nodes, y, pick) {
@@ -541,91 +550,46 @@
   const ROW_GAP = 56;
 
   function placeWorkflow(root, collapsed, byId, viewW) {
-    function subtreeWidth(node) {
+    function blockBounds(id) {
+      const card = byId[id];
+      let left = card.x;
+      let right = card.x + card.w;
+      visibleKids(card.node, collapsed).forEach((child) => {
+        const bounds = blockBounds(child.id);
+        left = Math.min(left, bounds.left);
+        right = Math.max(right, bounds.right);
+      });
+      return { left: left, right: right };
+    }
+    function shiftX(id, dx) {
+      byId[id].x += dx;
+      visibleKids(byId[id].node, collapsed).forEach((child) => shiftX(child.id, dx));
+    }
+    function subtreeSpan(node) {
       const item = byId[node.id];
       const kids = visibleKids(node, collapsed);
       if (!kids.length) return item.w;
       let width = 0;
       kids.forEach((child, index) => {
-        width += subtreeWidth(child);
+        width += subtreeSpan(child);
         if (index) width += SIBLING_GAP;
       });
       return Math.max(item.w, width);
     }
-    const rowY = {};
-    const depthH = {};
-    function measureDepth(node, depth) {
-      const item = byId[node.id];
-      depthH[depth] = Math.max(depthH[depth] || 0, item.h);
-      visibleKids(node, collapsed).forEach((child) => measureDepth(child, depth + 1));
-    }
-    measureDepth(root, 0);
-    rowY[0] = PAD;
-    Object.keys(depthH).map(Number).sort((a, b) => a - b).forEach((depth) => {
-      if (depth === 0) return;
-      rowY[depth] = rowY[depth - 1] + depthH[depth - 1] + ROW_GAP;
-    });
-    function place(node, left, depth) {
+    function layoutX(node) {
       const item = byId[node.id];
       const kids = visibleKids(node, collapsed);
-      const width = subtreeWidth(node);
-      item.y = rowY[depth];
-      item.x = left + (width - item.w) / 2;
-      if (!kids.length) return;
-      let kidsWidth = 0;
+      if (!kids.length) {
+        item.x = 0;
+        return;
+      }
+      kids.forEach(layoutX);
+      let cursor = 0;
       kids.forEach((child, index) => {
-        kidsWidth += subtreeWidth(child);
-        if (index) kidsWidth += SIBLING_GAP;
+        const bounds = blockBounds(child.id);
+        shiftX(child.id, cursor - bounds.left);
+        cursor += (bounds.right - bounds.left) + (index === kids.length - 1 ? 0 : SIBLING_GAP);
       });
-      const wrap = kids.length >= 5 && viewW && kidsWidth * 0.6 > viewW;
-      const rows = wrap ? [kids.slice(0, Math.ceil(kids.length / 2)), kids.slice(Math.ceil(kids.length / 2))] : [kids];
-      rows.forEach((row) => {
-        let rowWidth = 0;
-        row.forEach((child, index) => {
-          rowWidth += subtreeWidth(child);
-          if (index) rowWidth += SIBLING_GAP;
-        });
-        let cursor = left + (width - rowWidth) / 2;
-        row.forEach((child) => {
-          const childWidth = subtreeWidth(child);
-          place(child, cursor, depth + 1);
-          cursor += childWidth + SIBLING_GAP;
-        });
-      });
-      if (wrap) {
-        let firstBottom = 0;
-        function walkBottom(node) {
-          const card = byId[node.id];
-          firstBottom = Math.max(firstBottom, card.y + card.h);
-          visibleKids(node, collapsed).forEach(walkBottom);
-        }
-        rows[0].forEach(walkBottom);
-        const shift = firstBottom + ROW_GAP - byId[rows[1][0].id].y;
-        const nudge = (byId[rows[0][0].id].w + SIBLING_GAP) / 2;
-        rows[1].forEach((child) => {
-          const stack = [child];
-          while (stack.length) {
-            const node = stack.pop();
-            byId[node.id].y += shift;
-            byId[node.id].x += nudge;
-            visibleKids(node, collapsed).forEach((grand) => stack.push(grand));
-          }
-        });
-      }
-      function blockBounds(id) {
-        const card = byId[id];
-        let left = card.x;
-        let right = card.x + card.w;
-        layoutKids(id).forEach((childId) => {
-          const bounds = blockBounds(childId);
-          left = Math.min(left, bounds.left);
-          right = Math.max(right, bounds.right);
-        });
-        return { left: left, right: right };
-      }
-      function layoutKids(id) {
-        return visibleKids(byId[id].node, collapsed).map((child) => child.id);
-      }
       let leftEdge = Infinity;
       let rightEdge = -Infinity;
       kids.forEach((child) => {
@@ -635,7 +599,39 @@
       });
       item.x = (leftEdge + rightEdge) / 2 - item.w / 2;
     }
-    place(root, PAD, 0);
+    function placeY(node, floorY) {
+      const item = byId[node.id];
+      const kids = visibleKids(node, collapsed);
+      if (!kids.length) return;
+      const cardTop = Math.max(item.y + item.h + ROW_GAP, floorY || 0);
+      const wrap = kids.length >= 5 && viewW && subtreeSpan(node) * 0.6 > viewW;
+      const rows = wrap ? [kids.slice(0, Math.ceil(kids.length / 2)), kids.slice(Math.ceil(kids.length / 2))] : [kids];
+      let y = cardTop;
+      rows.forEach((row) => {
+        let rowH = 0;
+        row.forEach((child) => {
+          byId[child.id].y = y;
+          rowH = Math.max(rowH, byId[child.id].h);
+        });
+        y += rowH + ROW_GAP;
+      });
+      kids.forEach((child) => placeY(child, y));
+    }
+    layoutX(root);
+    byId[root.id].y = PAD;
+    placeY(root, 0);
+    let minX = Infinity;
+    (function walk(node) {
+      minX = Math.min(minX, byId[node.id].x);
+      visibleKids(node, collapsed).forEach(walk);
+    })(root);
+    const dx = PAD - minX;
+    if (dx) {
+      (function walk(node) {
+        byId[node.id].x += dx;
+        visibleKids(node, collapsed).forEach(walk);
+      })(root);
+    }
   }
 
   function placeBracketDown(root, collapsed, byId) {
@@ -1267,8 +1263,8 @@
         const y1 = Number(tokens[i++]);
         const x2 = Number(tokens[i++]);
         const y2 = Number(tokens[i++]);
-        for (let s = 1; s <= 16; s++) {
-          const t = s / 16;
+        for (let s = 1; s <= 48; s++) {
+          const t = s / 48;
           const u = 1 - t;
           points.push({
             x: u * u * cx + 2 * u * t * x1 + t * t * x2,
@@ -1692,6 +1688,7 @@
         if (child.y < parent.y + parent.h + 56 - 0.5) failures.push("row gap under " + parent.id);
       });
       for (let i = 1; i < kids.length; i++) {
+        if (Math.abs(kids[i].y - kids[i - 1].y) > 1) continue;
         if (kids[i].x < kids[i - 1].x + kids[i - 1].w + 24 - 0.5) failures.push("sibling gap under " + parent.id);
       }
     });
@@ -1851,6 +1848,119 @@
     });
     if (Math.abs(wrapRoot.x + wrapRoot.w / 2 - (wrapLeft + wrapRight) / 2) > 1.5) failures.push("wrapped 8-child parent is off-center");
     if (checkLayout(wrappedEight).length) failures.push("wrapped 8-child workflow edge hits a card");
+    function qaTree() {
+      const wide = [];
+      for (let i = 0; i < 8; i++) {
+        if (i % 2 === 0) {
+          wide.push(WF.makeNode("SEQUENCE", {}, [
+            WF.makeNode("MOVE_TO"),
+            WF.makeNode("HAS_LOAD"),
+            WF.makeNode("SEQUENCE", {}, [WF.makeNode("MOVE_TO"), WF.makeNode("HAS_LOAD")]),
+          ]));
+        } else {
+          wide.push(WF.makeNode("FALLBACK", {}, [WF.makeNode("MOVE_TO"), WF.makeNode("HAS_LOAD")]));
+        }
+      }
+      const deep = WF.makeNode("SEQUENCE", {}, [
+        WF.makeNode("SEQUENCE", {}, [
+          WF.makeNode("SEQUENCE", {}, [WF.makeNode("MOVE_TO"), WF.makeNode("HAS_LOAD")]),
+          WF.makeNode("MOVE_TO"),
+        ]),
+        WF.makeNode("SEQUENCE", {}, wide),
+      ]);
+      let count = 0;
+      (function walk(node) {
+        count += 1;
+        (node.children || []).forEach(walk);
+      })(deep);
+      while (count < 56) {
+        deep.children.push(WF.makeNode("MOVE_TO"));
+        count += 1;
+      }
+      return deep;
+    }
+    function spanCenter(layout, id) {
+      const card = layout.byId[id];
+      let left = card.x;
+      let right = card.x + card.w;
+      layout.edges.filter((edge) => edge.fromId === id).forEach((edge) => {
+        const bounds = spanCenter(layout, edge.toId);
+        left = Math.min(left, bounds.left);
+        right = Math.max(right, bounds.right);
+      });
+      return { left: left, right: right };
+    }
+    function renderedCardHits(layout) {
+      const hits = [];
+      layout.edges.forEach((edge) => {
+        const from = layout.byId[edge.fromId];
+        const to = layout.byId[edge.toId];
+        if (!from || !to) return;
+        const d = edgePath(from, to, "success", layout.mode || "web", layout.nodes, layout.edges, layout.orient);
+        const samples = pathSamples(d);
+        for (let s = 0; s < samples.length - 1; s++) {
+          layout.nodes.forEach((card) => {
+            if (card.id === from.id || card.id === to.id) return;
+            const padded = { x: card.x - 8, y: card.y - 8, w: card.w + 16, h: card.h + 16 };
+            if (segmentHitsRect(samples[s], samples[s + 1], padded)) hits.push(edge.fromId + " -> " + edge.toId + " hits " + card.id);
+          });
+        }
+      });
+      return hits;
+    }
+    const qa = qaTree();
+    const qaFlow = computeLayout(qa, {}, {}, "workflow", { catalog: WF.NODE_CATALOG, viewW: 640 });
+    qaFlow.nodes.forEach((parent) => {
+      const kids = qaFlow.edges.filter((edge) => edge.fromId === parent.id).map((edge) => qaFlow.byId[edge.toId]);
+      if (!kids.length) return;
+      let left = Infinity;
+      let right = -Infinity;
+      kids.forEach((child) => {
+        const bounds = spanCenter(qaFlow, child.id);
+        left = Math.min(left, bounds.left);
+        right = Math.max(right, bounds.right);
+      });
+      const off = Math.abs(parent.x + parent.w / 2 - (left + right) / 2);
+      if (off > 2) failures.push("qa parent off-center " + parent.id + " by " + off.toFixed(1));
+      const rows = {};
+      kids.forEach((child) => {
+        const key = String(Math.round(child.y));
+        rows[key] = (rows[key] || 0) + 1;
+      });
+      const rowYs = Object.keys(rows).map(Number).sort((a, b) => a - b);
+      if (rowYs.length > 2) failures.push("qa siblings use too many rows under " + parent.id);
+      if (rowYs.length === 2) {
+        const cardH = Math.max.apply(null, kids.map((child) => child.h));
+        if (Math.abs(rowYs[1] - (rowYs[0] + cardH + ROW_GAP)) > 2) failures.push("qa wrap row is not directly below " + parent.id);
+      }
+      kids.forEach((child) => {
+        const same = kids.filter((other) => Math.abs(other.y - child.y) <= 1);
+        if (same.length < 1) failures.push("qa sibling row missing " + child.id);
+      });
+    });
+    if (checkLayout(qaFlow).length) failures.push("qa workflow layout: " + checkLayout(qaFlow)[0]);
+    const qaHits = renderedCardHits(qaFlow);
+    if (qaHits.length) failures.push("qa workflow edge hits padded card: " + qaHits[0]);
+    for (let seed = 1; seed <= 12; seed++) {
+      const web = computeLayout(qa, {}, {}, "web", { catalog: WF.NODE_CATALOG, seed: seed });
+      const hits = renderedCardHits(web);
+      if (hits.length) failures.push("qa spider seed " + seed + " edge hits padded card: " + hits[0]);
+    }
+    WF.LABS.forEach((lab) => {
+      const tree = lab.buildStarterTree();
+      const web = computeLayout(tree, {}, {}, "web", { catalog: WF.NODE_CATALOG, seed: 3 });
+      const hits = renderedCardHits(web);
+      if (hits.length) failures.push(lab.id + " spider edge hits padded card: " + hits[0]);
+    });
+    const Jobs = typeof require === "function" ? require("./jobs.js") : null;
+    if (Jobs && Jobs.JOBS) {
+      Jobs.JOBS.forEach((job) => {
+        const tree = WF.makeNode("SEQUENCE", {}, (job.nodes || []).map((type) => WF.makeNode(type)).concat([WF.makeNode("MOVE_TO", { station: "DROP-04" })]));
+        const web = computeLayout(tree, {}, {}, "web", { catalog: WF.NODE_CATALOG, seed: job.number });
+        const hits = renderedCardHits(web);
+        if (hits.length) failures.push(job.id + " spider edge hits padded card: " + hits[0]);
+      });
+    }
     if (failures.length) {
       failures.forEach((line) => console.error(line));
       throw new Error("layout invariant check failed");
