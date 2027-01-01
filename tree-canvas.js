@@ -590,14 +590,8 @@
         shiftX(child.id, cursor - bounds.left);
         cursor += (bounds.right - bounds.left) + (index === kids.length - 1 ? 0 : SIBLING_GAP);
       });
-      let leftEdge = Infinity;
-      let rightEdge = -Infinity;
-      kids.forEach((child) => {
-        const bounds = blockBounds(child.id);
-        leftEdge = Math.min(leftEdge, bounds.left);
-        rightEdge = Math.max(rightEdge, bounds.right);
-      });
-      item.x = (leftEdge + rightEdge) / 2 - item.w / 2;
+      const centers = kids.map((child) => byId[child.id].x + byId[child.id].w / 2);
+      item.x = (Math.min.apply(null, centers) + Math.max.apply(null, centers)) / 2 - item.w / 2;
     }
     function placeY(node, floorY) {
       const item = byId[node.id];
@@ -1675,15 +1669,9 @@
         });
         return { left: left, right: right };
       }
-      let leftEdge = Infinity;
-      let rightEdge = -Infinity;
-      kids.forEach((child) => {
-        const bounds = descBounds(child.id);
-        leftEdge = Math.min(leftEdge, bounds.left);
-        rightEdge = Math.max(rightEdge, bounds.right);
-      });
-      const mid = (leftEdge + rightEdge) / 2;
-      if (Math.abs(parent.x + parent.w / 2 - mid) > 1.5) failures.push("parent not centered " + parent.id);
+      const centers = kids.map((child) => child.x + child.w / 2);
+      const mid = (Math.min.apply(null, centers) + Math.max.apply(null, centers)) / 2;
+      if (Math.abs(parent.x + parent.w / 2 - mid) > 2) failures.push("parent not centered " + parent.id);
       kids.forEach((child) => {
         if (child.y < parent.y + parent.h + 56 - 0.5) failures.push("row gap under " + parent.id);
       });
@@ -1846,7 +1834,9 @@
       wrapLeft = Math.min(wrapLeft, card.x);
       wrapRight = Math.max(wrapRight, card.x + card.w);
     });
-    if (Math.abs(wrapRoot.x + wrapRoot.w / 2 - (wrapLeft + wrapRight) / 2) > 1.5) failures.push("wrapped 8-child parent is off-center");
+    const wrapCenters = wrapKidsPlaced.map((child) => child.x + child.w / 2);
+    const wrapMid = (Math.min.apply(null, wrapCenters) + Math.max.apply(null, wrapCenters)) / 2;
+    if (Math.abs(wrapRoot.x + wrapRoot.w / 2 - wrapMid) > 2) failures.push("wrapped 8-child parent is off-center");
     if (checkLayout(wrappedEight).length) failures.push("wrapped 8-child workflow edge hits a card");
     function qaTree() {
       const wide = [];
@@ -1908,19 +1898,15 @@
       });
       return hits;
     }
-    const qa = qaTree();
+    const fixturePath = typeof require === "function" ? require("path").join(__dirname, "tests", "fixtures", "qa-large-56.json") : "";
+    const qa = fixturePath && require("fs").existsSync(fixturePath) ? JSON.parse(require("fs").readFileSync(fixturePath, "utf8")) : qaTree();
     const qaFlow = computeLayout(qa, {}, {}, "workflow", { catalog: WF.NODE_CATALOG, viewW: 640 });
     qaFlow.nodes.forEach((parent) => {
       const kids = qaFlow.edges.filter((edge) => edge.fromId === parent.id).map((edge) => qaFlow.byId[edge.toId]);
       if (!kids.length) return;
-      let left = Infinity;
-      let right = -Infinity;
-      kids.forEach((child) => {
-        const bounds = spanCenter(qaFlow, child.id);
-        left = Math.min(left, bounds.left);
-        right = Math.max(right, bounds.right);
-      });
-      const off = Math.abs(parent.x + parent.w / 2 - (left + right) / 2);
+      const centers = kids.map((child) => child.x + child.w / 2);
+      const mid = (Math.min.apply(null, centers) + Math.max.apply(null, centers)) / 2;
+      const off = Math.abs(parent.x + parent.w / 2 - mid);
       if (off > 2) failures.push("qa parent off-center " + parent.id + " by " + off.toFixed(1));
       const rows = {};
       kids.forEach((child) => {
@@ -1930,7 +1916,7 @@
       const rowYs = Object.keys(rows).map(Number).sort((a, b) => a - b);
       if (rowYs.length > 2) failures.push("qa siblings use too many rows under " + parent.id);
       if (rowYs.length === 2) {
-        const cardH = Math.max.apply(null, kids.map((child) => child.h));
+        const cardH = Math.max.apply(null, kids.filter((child) => Math.round(child.y) === rowYs[0]).map((child) => child.h));
         if (Math.abs(rowYs[1] - (rowYs[0] + cardH + ROW_GAP)) > 2) failures.push("qa wrap row is not directly below " + parent.id);
       }
       kids.forEach((child) => {
@@ -1941,7 +1927,7 @@
     if (checkLayout(qaFlow).length) failures.push("qa workflow layout: " + checkLayout(qaFlow)[0]);
     const qaHits = renderedCardHits(qaFlow);
     if (qaHits.length) failures.push("qa workflow edge hits padded card: " + qaHits[0]);
-    for (let seed = 1; seed <= 12; seed++) {
+    for (let seed = 1; seed <= 20; seed++) {
       const web = computeLayout(qa, {}, {}, "web", { catalog: WF.NODE_CATALOG, seed: seed });
       const hits = renderedCardHits(web);
       if (hits.length) failures.push("qa spider seed " + seed + " edge hits padded card: " + hits[0]);

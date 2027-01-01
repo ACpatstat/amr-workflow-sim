@@ -1469,7 +1469,7 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
 .wf-visual-wrap[hidden] { display: none; }
 .wf-canvas-sizer { position: relative; }
 .wf-visual-svg { display: block; margin: 0; max-width: none; height: auto; position: absolute; left: 0; top: 0; background: transparent; }
-.vc-node { cursor: grab; }
+.vc-node { cursor: grab; touch-action: none; }
 .vc-wire-active {
   stroke-dasharray: 8 5;
   animation: vcWireFlow 0.7s linear infinite;
@@ -2337,7 +2337,7 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
 }
 .wf-node-expand p { margin: 6px 0; color: #dbe7f5; }
 .vc-node.drop-target rect { stroke: #fbbf24; }
-.wf-pal-btn { cursor: grab; }
+.wf-pal-btn { cursor: grab; touch-action: none; }
 .learn-modes-panel {
   padding: 14px;
 }
@@ -2636,6 +2636,7 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
     max-width: none;
     height: 40%;
     max-height: 40vh;
+    overflow: auto;
     transform: translateY(110%);
   }
   .wf-palette-wrap.palette-drawer.is-open > .panel-body {
@@ -3218,15 +3219,29 @@ body.canvas-page-scroll:has(#hero-workbench:not([hidden])) .app-shell {
   .hero-workbench .wf-zoom-controls .btn { min-height: 32px; padding: 4px 7px; }
   .hero-workbench .panel-toggle { min-height: 32px; padding: 4px 8px; }
   .hero-workbench .wf-brief-line { margin-top: 4px; padding: 4px 8px; }
+  .wf-visual-wrap,
+  .hero-workbench .wf-visual-wrap { min-height: 0; }
+  .hero-workbench > .floor-hero {
+    max-height: 32vh;
+    overflow: auto;
+  }
+}
+@media (max-width: 700px) and (min-height: 761px) {
+  body:has(#hero-workbench:not([hidden])),
+  body:has(#hero-workbench:not([hidden])) .app-shell {
+    height: 100dvh;
+    overflow: hidden;
+  }
+}
+@media (max-height: 760px) {
+  .wf-visual-wrap,
+  .hero-workbench .wf-visual-wrap { min-height: 0; }
   body:has(#hero-workbench:not([hidden])),
   body:has(#hero-workbench:not([hidden])) .app-shell,
   body.canvas-page-scroll:has(#hero-workbench:not([hidden])),
   body.canvas-page-scroll:has(#hero-workbench:not([hidden])) .app-shell {
-    height: 100dvh;
-    overflow: hidden;
-  }
-  .hero-workbench > .floor-hero {
-    max-height: 32vh;
+    height: auto;
+    min-height: 100dvh;
     overflow: auto;
   }
 }
