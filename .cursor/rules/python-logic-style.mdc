@@ -14,3 +14,7 @@ Show every user-facing logic value Python style first, then the 1/0 form.
 - Never use color alone to mean True or False. The words True and False must be visible.
 
 Raw JSON exports stay as `true`, `false`, and `null`.
+
+- Explain code in plain English and say what each symbol does.
+- For labs and lessons, give hints, not answers.
+- Save files locally (C:\Users\donta\AI-Apps, Documents, Desktop). Never use OneDrive.
