@@ -3664,14 +3664,13 @@
 
   function syncBriefLine() {
     const line = document.getElementById("wf-brief-line");
-    const panel = document.querySelector(".wf-lab-panel");
-    if (!line || !panel) return;
+    if (!line) return;
     const Jobs = window.AMRJobs;
     const job = Jobs ? Jobs.jobById(sim.wfLab.labId) : null;
     const items = Jobs && sim.wfLab.runner ? Jobs.checklist(sim.wfLab.labId, sim.wfLab.runner.getBlackboard(), sim.wfLab.faultLatch) : [];
     const first = items[0] ? items[0].text + " " + items[0].value : "";
     line.textContent = (job ? "Job " + job.number + " · " + job.name : "Job") + (first ? " · " + first : "");
-    line.hidden = !panel.classList.contains("brief-collapsed");
+    line.hidden = true;
   }
 
   function applyFloorThumb() {
@@ -5067,7 +5066,7 @@
         if (hero) hero.hidden = false;
         loadWfLab(job.id, false);
         const labPanel = document.querySelector(".wf-lab-panel");
-        if (labPanel) labPanel.classList.add("brief-collapsed");
+        if (labPanel) labPanel.classList.remove("brief-collapsed");
         syncBriefLine();
         setView("simulator");
       });
@@ -5132,44 +5131,13 @@
       showToast("Fault reset. Run the job again.");
     });
   }
-  document.body.classList.add("jobs-mode");
   function placePhoneHeader() {
-    const tabs = document.querySelector(".lab-tabs");
-    const topbar = document.querySelector(".topbar");
     const toolbar = document.getElementById("lab-toolbar");
-    if (!tabs || !topbar || !toolbar) return;
-    if (window.innerWidth <= 430) {
-      if (tabs.parentElement !== topbar) topbar.appendChild(tabs);
-      toolbar.hidden = true;
-    } else {
-      if (tabs.parentElement !== toolbar) toolbar.insertBefore(tabs, toolbar.firstChild);
-      toolbar.hidden = false;
-    }
+    if (toolbar) toolbar.hidden = false;
   }
   placePhoneHeader();
   window.addEventListener("resize", placePhoneHeader);
-  const moreList = document.querySelector("#more-menu .actions-menu-list");
-  ["sim-controls-bar", "btn-collapse-all", "btn-expand-all", "btn-focus-mode"].forEach((id) => {
-    const node = document.getElementById(id);
-    if (node && moreList) moreList.appendChild(node);
-  });
-  const toggles = document.querySelector(".topbar-toggles");
-  if (toggles && moreList) moreList.appendChild(toggles);
-  ["btn-wf-blank-tree", "btn-wf-save-tree", "btn-wf-export-tree", "btn-wf-import-tree"].forEach((id) => {
-    const node = document.getElementById(id);
-    if (node && moreList) moreList.appendChild(node);
-  });
-  setView("jobs");
-  if (moreList) {
-    moreList.addEventListener("click", (e) => {
-      const btn = e.target.closest("button");
-      if (!btn) return;
-      if (btn.id === "btn-open-ai-lab" || btn.id === "btn-open-parts" || btn.id === "btn-open-recovery-lab" || btn.id === "btn-open-config" || btn.id === "btn-open-benchmark" || btn.id === "btn-reset-progress") return;
-      const state = viewManager.getState();
-      const keep = state.currentView === "config" || state.currentView === "benchmark" ? state.previousView : state.currentView;
-      setView(keep || "simulator");
-    });
-  }
+  setView("simulator");
   el.btnWfResetLab.addEventListener("click", () => {
     loadWfLab(sim.wfLab.labId, true);
     showToast("Job tree reset.");
@@ -5347,7 +5315,7 @@
         drawer.classList.toggle("is-open");
         if (opening && compactPicker()) {
           const panel = document.querySelector(".wf-lab-panel");
-          if (panel) panel.classList.add("brief-collapsed");
+          if (panel) panel.classList.remove("brief-collapsed");
           syncBriefLine();
         }
         syncPaletteDrawer();
@@ -5365,7 +5333,7 @@
       const drawer = document.querySelector(".wf-palette-wrap");
       if (!drawer || !drawer.classList.contains("is-open")) return;
       if (drawer.contains(e.target)) return;
-      if (e.target.closest && e.target.closest("#btn-add-step, #more-menu, .actions-menu, .modal, .modal-backdrop")) return;
+      if (e.target.closest && e.target.closest("#btn-add-step, .actions-menu, .modal, .modal-backdrop")) return;
       paletteTap = { x: e.clientX, y: e.clientY };
     });
     document.addEventListener("pointerup", (e) => {
@@ -5376,7 +5344,7 @@
       const drawer = document.querySelector(".wf-palette-wrap");
       if (!drawer || !drawer.classList.contains("is-open")) return;
       if (drawer.contains(e.target)) return;
-      if (e.target.closest && e.target.closest("#btn-add-step, #more-menu, .actions-menu, .modal, .modal-backdrop")) return;
+      if (e.target.closest && e.target.closest("#btn-add-step, .actions-menu, .modal, .modal-backdrop")) return;
       closePaletteDrawer();
     });
     const floorThumbBtn = document.getElementById("btn-floor-thumb");
@@ -5591,7 +5559,7 @@
       return;
     }
     const labPanel = document.querySelector(".wf-lab-panel");
-    if (labPanel) labPanel.classList.add("brief-collapsed");
+    if (labPanel) labPanel.classList.remove("brief-collapsed");
     syncBriefLine();
     if (!sim.wfLab.runner) resetWfRunner();
     const st = sim.wfLab.runner.getStatus();
@@ -7033,7 +7001,7 @@
 
   const workspaceGrid = document.querySelector(".wf-workspace-grid");
   if (workspaceGrid && window.AMRPanels) workspaceGrid.classList.toggle("palette-rail", !window.AMRPanels.isOpen("wf-palette"));
-  addLog("info", "sync", "Sonic T3L2 workflow simulator v12.0.1 ready. Pick a job, build the tree, and run it. The robot does only what the tree says.");
+  addLog("info", "sync", "Sonic T3L2 workflow simulator v12.1.0 ready. Pick a job, build the tree, and run it. The robot does only what the tree says.");
   renderAll();
   requestAnimationFrame(tick);
 })();

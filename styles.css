@@ -3286,3 +3286,101 @@ body:has(#hero-workbench:not([hidden])) .app-shell {
   min-height: 100dvh;
   overflow: visible;
 }
+
+/* v12.1.0: restore the v11.2.3-style open, single-page workbench. */
+#more-menu,
+#btn-collapse-all,
+#btn-expand-all,
+#btn-focus-mode,
+#btn-exit-focus {
+  display: none !important;
+}
+
+.lab-toolbar,
+.lab-toolbar[hidden],
+.lab-tabs {
+  display: flex !important;
+  visibility: visible !important;
+}
+
+.lab-toolbar {
+  height: auto;
+  min-height: 40px;
+  position: sticky;
+  top: 0;
+  overflow: visible;
+}
+
+.lab-tabs {
+  width: auto;
+  flex-wrap: wrap;
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
+.hero-workbench,
+.hero-workbench > .floor-hero {
+  max-height: none;
+  overflow: visible;
+}
+
+.wf-lab-panel.brief-collapsed .wf-brief-grid,
+.wf-lab-panel.brief-collapsed .wf-brief-line {
+  display: grid;
+}
+
+.wf-lab-panel.brief-collapsed .wf-brief-grid {
+  grid-template-columns: 1.4fr 1fr;
+}
+
+.wf-lab-panel.brief-collapsed #wf-brief-line,
+.wf-lab-panel .wf-brief-line {
+  display: none !important;
+}
+
+[data-panel][data-open="0"] > .panel-body,
+[data-panel].is-collapsed > .panel-body {
+  display: block !important;
+}
+
+[data-panel].is-collapsed,
+[data-panel][data-open="0"] {
+  height: auto;
+}
+
+@media (max-width: 900px) {
+  .lab-toolbar {
+    position: static;
+  }
+
+  .lab-toolbar-right {
+    width: 100%;
+  }
+
+  .hero-workbench,
+  .hero-workbench > .wf-lab-section,
+  .hero-workbench > .floor-hero {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}
+
+@media (max-width: 700px) {
+  .lab-tabs .lab-tab,
+  .lab-toolbar-right .btn {
+    min-height: 40px;
+  }
+
+  .wf-lab-panel.brief-collapsed .wf-brief-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hero-workbench .wf-visual-wrap {
+    height: 420px;
+  }
+
+  .hero-workbench > .floor-hero {
+    max-height: none;
+    overflow: visible;
+  }
+}

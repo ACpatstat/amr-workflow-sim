@@ -63,23 +63,22 @@
   function setOpen(id, open, persist) {
     const root = panelEl(id);
     if (!root) return;
-    root.classList.toggle("is-collapsed", !open);
-    root.setAttribute("data-open", open ? "1" : "0");
+    root.classList.remove("is-collapsed");
+    root.setAttribute("data-open", "1");
     const btn = root.querySelector(":scope > .panel-toggle");
     const body = root.querySelector(":scope > .panel-body");
     if (btn) {
-      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      btn.setAttribute("aria-expanded", "true");
       btn.setAttribute("data-panel-toggle", id);
     }
-    if (body) body.hidden = !open;
+    if (body) body.hidden = false;
     if (id === "state-cards") {
       const line = document.getElementById("ledger-line");
       if (line) line.hidden = true;
       const summary = document.getElementById("ledger-summary");
-      if (summary) summary.hidden = open;
+      if (summary) summary.hidden = true;
     }
-    if (persist !== false) writeOpen(id, open);
-    root.dispatchEvent(new CustomEvent("amr-panel-toggle", { bubbles: true, detail: { id: id, open: open } }));
+    root.dispatchEvent(new CustomEvent("amr-panel-toggle", { bubbles: true, detail: { id: id, open: true } }));
   }
 
   function isOpen(id) {
@@ -94,30 +93,9 @@
     body.className = "panel-body";
     body.id = "panel-body-" + panel.id;
     while (root.firstChild) body.appendChild(root.firstChild);
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "panel-toggle";
-    btn.setAttribute("data-panel-toggle", panel.id);
-    btn.setAttribute("aria-controls", body.id);
-    btn.innerHTML =
-      '<span class="panel-chevron" aria-hidden="true"></span>' +
-      '<span class="panel-toggle-title">' + panel.title + "</span>" +
-      (panel.id === "state-cards" ? '<span class="panel-summary" id="ledger-summary"></span>' : "") +
-      '<span class="panel-badge" hidden>0</span>' +
-      '<span class="panel-actions"></span>';
-    const actions = root.getAttribute("data-panel-actions");
-    if (actions) {
-      const slot = document.querySelector(actions);
-      if (slot) btn.querySelector(".panel-actions").appendChild(slot);
-    }
-    btn.addEventListener("click", (e) => {
-      if (e.target.closest(".panel-actions")) return;
-      setOpen(panel.id, !isOpen(panel.id), true);
-    });
-    root.insertBefore(btn, root.firstChild);
     root.appendChild(body);
     root.dataset.panelReady = "1";
-    setOpen(panel.id, readOpen(panel), false);
+    setOpen(panel.id, true, false);
     if (panel.id === "state-cards") {
       const line = document.getElementById("ledger-line");
       const summary = document.getElementById("ledger-summary");
