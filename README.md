@@ -1,3 +1,9 @@
+## What's New in v11.2.6
+- The Visual Tree is a draggable web of readable node cards, with curved SUCCESS and FAIL lines, pan, zoom, and Re-layout.
+- The page uses the full window on wide screens. The web canvas and Floor HMI map are larger, and robot icons and labels are easier to read.
+- Parked robots sit farther apart in the charge bays so their ID labels and CHARGING tags stay readable.
+- The Visual Tree Layout control switches Workflow, Spider web, and Bracket. Workflow is the default cascade. The choice is saved and restored.
+
 ## What's New in v11.2.5
 - User-facing logic values show Python `True (1)` and `False (0)`. Missing values show `None`. Raw JSON exports still use true, false, and null.
 - Agents in this repo follow `.cursor/rules/python-logic-style.mdc`: True/False first, then 1/0, with `and` / `or` / `not` in code.

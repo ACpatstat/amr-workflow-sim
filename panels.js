@@ -29,10 +29,16 @@
   let focusSnapshot = null;
 
   function storageKey(id) {
+    if (id === "wf-palette") return "amrsim.panel.palette";
     return "amrsim.panel." + id;
   }
 
+  function levelStarted() {
+    try { return localStorage.getItem("amrsim.levelStarted") === "1"; } catch (_) { return false; }
+  }
+
   function defaultOpen(panel) {
+    if (panel.id === "wf-brief" && levelStarted()) return false;
     if (panel.openDesktop != null) return mobile() ? panel.openMobile : panel.openDesktop;
     return Boolean(panel.open);
   }

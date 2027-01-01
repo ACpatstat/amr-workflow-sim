@@ -20,11 +20,11 @@
     "N_EM":   { id: "N_EM",   x: 795, y: 270, blockable: true,  label: "EAST-M" },
 
     // South charge bay aisle (y = 370)
-    "N_BAY1": { id: "N_BAY1", x: 125, y: 370, blockable: false, label: "BAY-1" },
-    "N_BAY2": { id: "N_BAY2", x: 215, y: 370, blockable: false, label: "BAY-2" },
-    "N_BAY3": { id: "N_BAY3", x: 305, y: 370, blockable: false, label: "BAY-3" },
-    "N_BS":   { id: "N_BS",   x: 375, y: 370, blockable: true,  label: "SOUTH-W" },
-    "N_MS":   { id: "N_MS",   x: 460, y: 370, blockable: true,  label: "SOUTH-C" },
+    "N_BAY1": { id: "N_BAY1", x: 108, y: 370, blockable: false, label: "BAY-1" },
+    "N_BAY2": { id: "N_BAY2", x: 248, y: 370, blockable: false, label: "BAY-2" },
+    "N_BAY3": { id: "N_BAY3", x: 388, y: 370, blockable: false, label: "BAY-3" },
+    "N_BS":   { id: "N_BS",   x: 520, y: 370, blockable: true,  label: "SOUTH-W" },
+    "N_MS":   { id: "N_MS",   x: 650, y: 370, blockable: true,  label: "SOUTH-C" },
     "N_ES":   { id: "N_ES",   x: 795, y: 370, blockable: true,  label: "SOUTH-E" },
   };
 

@@ -319,11 +319,35 @@
   const STATIONS = ["PICK-01", "BUF-02", "CONV-PLC", "DROP-04", "CHARGE"];
 
   let idSeq = 1;
-  function makeNode(type, params, children) {
+  function collectTreeIds(node, ids, seen) {
+    if (!node || seen.has(node)) return;
+    seen.add(node);
+    if (node.id) ids.add(node.id);
+    if (Array.isArray(node.children)) {
+      node.children.forEach((child) => collectTreeIds(child, ids, seen));
+    }
+  }
+
+  function claimUniqueId(base, ids) {
+    let id = base;
+    let suffix = 2;
+    while (ids.has(id)) {
+      id = base + "_" + suffix;
+      suffix += 1;
+    }
+    ids.add(id);
+    return id;
+  }
+
+  function makeNode(type, params, children, usedIds) {
     const def = NODE_CATALOG[type];
     const p = Object.assign({}, def && def.defaultParams ? def.defaultParams : {}, params || {});
+    const ids = usedIds instanceof Set ? usedIds : new Set();
+    if (Array.isArray(children)) {
+      children.forEach((child) => collectTreeIds(child, ids, new Set()));
+    }
     const node = {
-      id: "n_" + (idSeq++),
+      id: claimUniqueId("n_" + (idSeq++), ids),
       type: type,
       params: p,
       breakpoint: false,
@@ -336,16 +360,31 @@
 
   function cloneTree(node) {
     if (!node) return null;
-    const copy = {
-      id: node.id,
-      type: node.type,
-      params: Object.assign({}, node.params || {}),
-      breakpoint: Boolean(node.breakpoint),
-    };
-    if (Array.isArray(node.children)) {
-      copy.children = node.children.map(cloneTree);
+    const ids = new Set();
+    collectTreeIds(node, ids, new Set());
+    const seenIds = new Set();
+    function copyNode(src, path) {
+      let id;
+      if (src.id && !seenIds.has(src.id)) {
+        id = src.id;
+        seenIds.add(id);
+        ids.add(id);
+      } else {
+        id = claimUniqueId(src.id || ("n_" + path), ids);
+        seenIds.add(id);
+      }
+      const copy = {
+        id: id,
+        type: src.type,
+        params: Object.assign({}, src.params || {}),
+        breakpoint: Boolean(src.breakpoint),
+      };
+      if (Array.isArray(src.children)) {
+        copy.children = src.children.map((child, index) => copyNode(child, path + "_" + index));
+      }
+      return copy;
     }
-    return copy;
+    return copyNode(node, "0");
   }
 
   function createBlankTree() {
@@ -529,7 +568,9 @@
     if (!NODE_CATALOG[nodeType]) return null;
     let target = findNode(root, parentId);
     if (!target || !Array.isArray(target.children)) target = root;
-    const child = makeNode(nodeType, customParams);
+    const ids = new Set();
+    collectTreeIds(root, ids, new Set());
+    const child = makeNode(nodeType, customParams, undefined, ids);
     target.children.push(child);
     return child;
   }
