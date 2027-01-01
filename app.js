@@ -4311,7 +4311,7 @@
     const hero = document.getElementById("hero-workbench");
     if (jobsScreen) jobsScreen.hidden = true;
     document.body.classList.remove("jobs-open");
-    if (hero && id !== "workflow") hero.hidden = false;
+    if (hero) hero.hidden = false;
     toggleWfLab(id === "workflow", { skipScroll: true });
     toggleAiLab(id === "ai");
     togglePartsPanel(id === "parts");

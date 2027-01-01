@@ -275,8 +275,14 @@
     if (node.type === "CLEAR_ESTOP") bb.estop = 0;
     if (node.type === "LEAVE_GROUP") { bb.groupMaint = 0; bb.groupTest = 0; }
     if (node.type === "RESUME_AUTO") bb.inAutomatic = 1;
-    if (node.type === "SCAN_LPN_RFID" && bb.scannedLpn) bb.robotLoadId = bb.scannedLpn;
-    if (node.type === "BIND_LOAD_TO_LEDGER" && bb.boundLoadId) bb.robotLoadId = bb.boundLoadId;
+    if (node.type === "SCAN_LPN_RFID" && bb.scannedLpn) {
+      bb.robotLoadId = bb.scannedLpn;
+      if (jobId === "job12") bb.carrierMatchTrue = false;
+    }
+    if (node.type === "BIND_LOAD_TO_LEDGER" && bb.boundLoadId) {
+      bb.robotLoadId = bb.boundLoadId;
+      if (jobId === "job12" && bb.robotLoadId !== bb.carrierId) bb.carrierMatchTrue = false;
+    }
     if (jobId === "job12" && node.type === "HAS_LOAD") bb.hasLoadChecked = bb.hasLoad === 1;
     if (jobId === "job12" && node.type === "IN_AUTOMATIC") bb.autoChecked = bb.inAutomatic === 1;
     if (jobId === "job12" && node.type === "NOT_GROUP") bb.groupChecked = bb.groupTest !== 1 && bb.groupMaint !== 1;
@@ -287,37 +293,8 @@
     return bb;
   }
 
-  function collectTypes(node, out) {
-    if (!node) return out;
-    out.push(node.type);
-    (node.children || []).forEach((child) => collectTypes(child, out));
-    return out;
-  }
-
-  function job12StructureOk(tree) {
-    const required = ["HAS_LOAD", "CARRIER_MATCH", "IN_AUTOMATIC", "NOT_GROUP"];
-    let andOk = false;
-    let orTrap = false;
-    let sawAnd = false;
-    let continuedEarly = false;
-    function walk(node) {
-      if (!node) return;
-      if (node.type === "OR" || node.type === "FALLBACK") {
-        const types = collectTypes(node, []);
-        if (types.indexOf("CARRIER_MATCH") >= 0 && (types.indexOf("ID_MATCH") >= 0 || types.indexOf("LOAD_ON_ROBOT") >= 0)) orTrap = true;
-      }
-      if (!sawAnd && (node.type === "MOVE_TO" || node.type === "BIND_LOAD_TO_LEDGER" || node.type === "LIFT_DOWN")) continuedEarly = true;
-      if (node.type === "AND") {
-        const kids = (node.children || []).map((child) => child.type);
-        if (required.every((type) => kids.indexOf(type) >= 0)) {
-          andOk = true;
-          sawAnd = true;
-        }
-      }
-      (node.children || []).forEach(walk);
-    }
-    walk(tree);
-    return andOk && !orTrap && !continuedEarly;
+  function job12ChecksHeld(bb) {
+    return Boolean(bb && bb.carrierMatchTrue && bb.hasLoadChecked && bb.autoChecked && bb.groupChecked);
   }
 
   function evaluateJob(jobId, bb, runStatus, tree) {
@@ -334,9 +311,9 @@
     else if (jobId === "job10") passed = runStatus === "SUCCESS" && bb.robotPos === "DROP-04" && bb.groupMaint !== 1;
     else if (jobId === "job11") passed = runStatus === "SUCCESS" && bb.robotPos === "DROP-04" && bb.battery >= 25 && bb.aisleBlocked !== 1;
     else if (jobId === "job12") {
-      const structured = job12StructureOk(tree);
-      passed = structured && bb.carrierMatchTrue && bb.hasLoadChecked && bb.autoChecked && bb.groupChecked && carrierMatchOk(bb) && runStatus === "SUCCESS" && bb.robotPos === "DROP-04" && bb.deliveredCleanly && !bb.jobFault;
-      if (!structured && !bb.jobFault && (runStatus === "SUCCESS" || runStatus === "FAILURE")) {
+      const held = job12ChecksHeld(bb);
+      passed = held && carrierMatchOk(bb) && runStatus === "SUCCESS" && bb.robotPos === "DROP-04" && bb.deliveredCleanly && !bb.jobFault;
+      if (!held && !bb.jobFault && (runStatus === "SUCCESS" || runStatus === "FAILURE")) {
         bb.jobFault = { code: "LOST_LOAD", text: "The robot moved without confirming the LOAD_ID on board matches the CARRIER_ID." };
       }
     }
@@ -435,6 +412,17 @@
         WF.makeNode("LIFT_DOWN"),
       ]);
       if (!run("job12", carrierTree).passed) failures.push("job12 reference pass tree failed");
+      const flatTree = WF.makeNode("SEQUENCE", {}, [
+        WF.makeNode("SCAN_LPN_RFID"),
+        WF.makeNode("HAS_LOAD"),
+        WF.makeNode("CARRIER_MATCH"),
+        WF.makeNode("IN_AUTOMATIC"),
+        WF.makeNode("NOT_GROUP"),
+        WF.makeNode("BIND_LOAD_TO_LEDGER"),
+        WF.makeNode("MOVE_TO", { station: "DROP-04" }),
+        WF.makeNode("LIFT_DOWN"),
+      ]);
+      if (!run("job12", flatTree).passed) failures.push("job12 flat sequence failed");
       const falseCompare = WF.makeNode("SEQUENCE", {}, [
         WF.makeNode("AND", {}, [
           WF.makeNode("HAS_LOAD"),
@@ -501,6 +489,7 @@
     }
     if (appSrc && appSrc.indexOf("loadFault(lab.id)") === -1) failures.push("job load does not restore the latch");
     if (appSrc && appSrc.indexOf("renderAndon()") === -1) failures.push("reset does not refresh the Andon");
+    if (appSrc && appSrc.indexOf("if (hero) hero.hidden = false") === -1) failures.push("Simulator does not always show the workbench");
 
     if (failures.length) {
       failures.forEach((line) => console.error(line));
@@ -534,7 +523,6 @@
     beforeLeaf: beforeLeaf,
     afterLeaf: afterLeaf,
     evaluateJob: evaluateJob,
-    job12StructureOk: job12StructureOk,
     checklist: checklist,
     loadOnRobotOk: loadOnRobotOk,
     carrierMatchOk: carrierMatchOk,
