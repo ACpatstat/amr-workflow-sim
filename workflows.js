@@ -124,6 +124,15 @@
       desc: "SUCCESS when Robot.LOAD_ID matches CARRIER_ID or the tracked LOAD_ID.",
       reads: "robotLoadId, carrierId, trackedLoadId", writes: "None",
     },
+    CARRIER_MATCH: {
+      type: "CARRIER_MATCH",
+      category: "plant",
+      isControl: false,
+      label: "LOAD_ID matches CARRIER_ID?",
+      icon: "?",
+      desc: "SUCCESS when Robot.LOAD_ID matches CARRIER_ID.",
+      reads: "robotLoadId, carrierId", writes: "None",
+    },
     IN_AUTOMATIC: {
       type: "IN_AUTOMATIC",
       category: "plant",
@@ -906,6 +915,10 @@
       case "ID_MATCH": {
         const ok = bb.robotLoadId && (bb.robotLoadId === bb.carrierId || bb.robotLoadId === bb.trackedLoadId);
         return { status: ok ? "SUCCESS" : "FAILURE", msg: "Load ID match? " + fmtBool(ok) + ".", level: ok ? "ok" : "error" };
+      }
+      case "CARRIER_MATCH": {
+        const ok = Boolean(bb.robotLoadId) && bb.robotLoadId === bb.carrierId;
+        return { status: ok ? "SUCCESS" : "FAILURE", msg: "LOAD_ID matches CARRIER_ID? " + fmtBool(ok) + ".", level: ok ? "ok" : "error" };
       }
       case "IN_AUTOMATIC": {
         const ok = bb.inAutomatic === 1;

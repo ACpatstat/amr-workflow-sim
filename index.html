@@ -166,7 +166,10 @@
         <h2>Complete each job to unlock the next</h2>
         <p>Build a workflow, run it, and fix the tree if the robot faults.</p>
       </div>
-      <div id="jobs-list" class="jobs-list"></div>
+      <div class="jobs-layout">
+        <div id="jobs-list" class="jobs-list"></div>
+        <aside id="job-detail" class="job-detail" aria-live="polite"></aside>
+      </div>
     </section>
 
     <!-- LAB + LIVE FLOOR: build a workflow and watch the robot without scrolling -->
@@ -202,8 +205,11 @@
               </div>
             </div>
             <p id="wf-lab-brief" class="wf-brief-text"></p>
-            <p id="wf-job-pass" class="wf-brief-text"></p>
             <span id="wf-pass-banner" class="sync-chip chip-ok" hidden>&#10003; JOB PASSED</span>
+          </div>
+          <div class="wf-goals-card" id="job-checklist-card">
+            <div class="wf-goals-head"><span class="group-label">CHECKLIST</span></div>
+            <ul id="wf-job-checklist" class="wf-goal-list"></ul>
           </div>
         </div>
         <div id="wf-fault-banner" class="wf-fault-banner" hidden></div>

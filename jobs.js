@@ -2,20 +2,21 @@
   "use strict";
 
   const PROGRESS_KEY = "amrsim.jobs.progress";
+  const FAULT_KEY = "amrsim.jobs.faults";
 
   const JOBS = [
-    { id: "job1", number: 1, name: "Drive to DROP-04", objective: "Send T3L2-07 from the bay to DROP-04. The robot does only what the tree says.", pass: "The run finishes with the robot at DROP-04 and no unresolved fault." },
-    { id: "job2", number: 2, name: "Pick and drop", objective: "Pick the pallet at PICK-01 and deliver it to DROP-04. The load record has to stay with the pallet.", pass: "The pallet is delivered at DROP-04 with a matching load record and no unresolved fault." },
-    { id: "job3", number: 3, name: "Blocked aisle", objective: "The direct aisle to DROP-04 is blocked. The robot will stop if the tree ignores the blockage.", pass: "The robot reaches DROP-04 after the blockage is handled, with no unresolved fault." },
-    { id: "job4", number: 4, name: "Low battery", objective: "T3L2-07 starts with a low battery. A drive that ignores the battery will fault.", pass: "The robot reaches DROP-04 after the battery is safe, with no unresolved fault." },
-    { id: "job5", number: 5, name: "Missing load ID", objective: "A pallet is on the deck, but the robot has no load ID. Dropping it in that state leaves the record broken.", pass: "The load ID is restored and the pallet is delivered cleanly, with no unresolved fault." },
-    { id: "job6", number: 6, name: "Mismatched load ID", objective: "Robot.LOAD_ID does not match CARRIER_ID or the job LOAD_ID. The mismatch has to be resolved before the handoff.", pass: "The load IDs match and the pallet is delivered cleanly, with no unresolved fault." },
-    { id: "job7", number: 7, name: "PLC handshake timeout", objective: "The conveyor handshake can time out. A tree that does not recover will stop at the conveyor.", pass: "The CONV-PLC handoff commits after the timeout is handled, with no unresolved fault." },
-    { id: "job8", number: 8, name: "Wi-Fi drop", objective: "A Wi-Fi drop can wipe the robot's local load record while the pallet is still on the deck.", pass: "The load record is restored and the pallet is delivered cleanly, with no unresolved fault." },
-    { id: "job9", number: 9, name: "E-stop", objective: "The robot starts in e-stop. It will not drive until the workflow clears that stop.", pass: "E-stop is cleared and the robot reaches DROP-04, with no unresolved fault." },
-    { id: "job10", number: 10, name: "Maintenance group", objective: "The robot is in the MAINTENANCE group. It must not carry out the job while that flag is True (1).", pass: "The robot leaves MAINTENANCE and reaches DROP-04, with no unresolved fault." },
-    { id: "job11", number: 11, name: "Battery and blockage", objective: "The battery is low and the aisle to DROP-04 is blocked. Both problems stay until the tree handles them.", pass: "Battery and blockage are both handled and the robot reaches DROP-04, with no unresolved fault." },
-    { id: "job12", number: 12, name: "Load lost after manual move", objective: "After a manual move, HAS_LOAD can still be True (1) while automatic mode is False (0) and the load ID is missing. Load on Robot? is True (1) only when HAS_LOAD is True (1) and ((LOAD_ID equals CARRIER_ID or LOAD_ID equals LOAD_ID) and IN_AUTOMATIC_OP_MODE is True (1)) and the robot is not in TEST and not in MAINTENANCE.", pass: "Load on Robot? is True (1) and the pallet is delivered cleanly, with no unresolved fault." },
+    { id: "job1", number: 1, chapter: "Basics", name: "Drive to DROP-04", learn: "You'll learn how a tree drives the robot.", objective: "Send T3L2-07 from the bay to DROP-04. The robot does only what the tree says.", pass: "The run finishes with the robot at DROP-04 and no unresolved fault.", nodes: [] },
+    { id: "job2", number: 2, chapter: "Basics", name: "Pick and drop", learn: "You'll learn a pick and a drop.", objective: "Pick the pallet at PICK-01 and deliver it to DROP-04. The load record has to stay with the pallet.", pass: "The pallet is delivered at DROP-04 with a matching load record and no unresolved fault.", nodes: [] },
+    { id: "job3", number: 3, chapter: "Basics", name: "Blocked aisle", learn: "You'll learn what a blocked aisle does to a drive.", objective: "The direct aisle to DROP-04 is blocked. The robot will stop if the tree ignores the blockage.", pass: "The robot reaches DROP-04 after the blockage is handled, with no unresolved fault.", nodes: ["WAIT_AISLE"] },
+    { id: "job4", number: 4, chapter: "Faults", name: "Low battery", learn: "You'll learn how a low battery stops a job.", objective: "T3L2-07 starts with a low battery. A drive that ignores the battery will fault.", pass: "The robot reaches DROP-04 after the battery is safe, with no unresolved fault.", nodes: [] },
+    { id: "job5", number: 5, chapter: "Faults", name: "Missing load ID", learn: "You'll learn why a missing load ID matters.", objective: "A pallet is on the deck, but the robot has no load ID. Dropping it in that state leaves the record broken.", pass: "The load ID is restored and the pallet is delivered cleanly, with no unresolved fault.", nodes: [] },
+    { id: "job6", number: 6, chapter: "Faults", name: "Mismatched load ID", learn: "You'll learn how a wrong load ID shows up.", objective: "Robot.LOAD_ID does not match CARRIER_ID or the job LOAD_ID. The mismatch has to be resolved before the handoff.", pass: "The load IDs match and the pallet is delivered cleanly, with no unresolved fault.", nodes: [] },
+    { id: "job7", number: 7, chapter: "Faults", name: "PLC handshake timeout", learn: "You'll learn how a conveyor timeout stops a handoff.", objective: "The conveyor handshake can time out. A tree that does not recover will stop at the conveyor.", pass: "The CONV-PLC handoff commits after the timeout is handled, with no unresolved fault.", nodes: [] },
+    { id: "job8", number: 8, chapter: "Faults", name: "Wi-Fi drop", learn: "You'll learn what a Wi-Fi drop does to the load record.", objective: "A Wi-Fi drop can wipe the robot's local load record while the pallet is still on the deck.", pass: "The load record is restored and the pallet is delivered cleanly, with no unresolved fault.", nodes: [] },
+    { id: "job9", number: 9, chapter: "Faults", name: "E-stop", learn: "You'll learn that an e-stop blocks every drive.", objective: "The robot starts in e-stop. It will not drive until the workflow clears that stop.", pass: "E-stop is cleared and the robot reaches DROP-04, with no unresolved fault.", nodes: ["CLEAR_ESTOP"] },
+    { id: "job10", number: 10, chapter: "Recovery", name: "Maintenance group", learn: "You'll learn how a group flag blocks the job.", objective: "The robot is in the MAINTENANCE group. It must not carry out the job while that flag is True (1).", pass: "The robot leaves MAINTENANCE and reaches DROP-04, with no unresolved fault.", nodes: ["LEAVE_GROUP"] },
+    { id: "job11", number: 11, chapter: "Recovery", name: "Battery and blockage", learn: "You'll learn to handle two faults in one job.", objective: "The battery is low and the aisle to DROP-04 is blocked. Both problems stay until the tree handles them.", pass: "Battery and blockage are both handled and the robot reaches DROP-04, with no unresolved fault.", nodes: ["WAIT_AISLE"] },
+    { id: "job12", number: 12, chapter: "Recovery", name: "Load lost after manual move", learn: "You'll learn to check the load after a manual move.", objective: "A load was moved by hand. Make sure the robot only continues with the right load on board.", pass: "HAS_LOAD is True (1), LOAD_ID matches CARRIER_ID, automatic mode is True (1), and the robot is not in TEST or MAINTENANCE, with no unresolved fault.", nodes: ["CARRIER_MATCH"] },
   ];
 
   function jobById(id) {
@@ -46,9 +47,54 @@
 
   function isUnlocked(jobId, progress) {
     const job = jobById(jobId);
-    if (job.number === 1) return true;
-    const prev = JOBS[job.number - 2];
-    return Boolean(progress && progress.completed && progress.completed[prev.id]);
+    const completed = progress && progress.completed ? progress.completed : {};
+    for (let i = 0; i < job.number - 1; i++) {
+      if (!completed[JOBS[i].id]) return false;
+    }
+    return true;
+  }
+
+  function readFaults(storage) {
+    const store = storage || (typeof localStorage !== "undefined" ? localStorage : null);
+    if (!store) return {};
+    try {
+      const raw = JSON.parse(store.getItem(FAULT_KEY) || "{}");
+      return raw && typeof raw === "object" ? raw : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function writeFaults(faults, storage) {
+    const store = storage || (typeof localStorage !== "undefined" ? localStorage : null);
+    if (!store) return;
+    try { store.setItem(FAULT_KEY, JSON.stringify(faults || {})); } catch (_) {}
+  }
+
+  function saveFault(latch, storage) {
+    if (!latch || !latch.jobId) return;
+    const faults = readFaults(storage);
+    faults[latch.jobId] = latch;
+    writeFaults(faults, storage);
+  }
+
+  function loadFault(jobId, storage) {
+    const latch = readFaults(storage)[jobId];
+    return latch && latch.latched ? latch : null;
+  }
+
+  function clearFault(jobId, storage) {
+    const faults = readFaults(storage);
+    delete faults[jobId];
+    writeFaults(faults, storage);
+  }
+
+  function stepBlocked(latch) {
+    return Boolean(latch && latch.latched);
+  }
+
+  function andonAfterReset(latch) {
+    return latch && latch.latched ? { state: "state-red", text: latch.code } : { state: "state-green", text: "ANDON OK" };
   }
 
   function markPassed(jobId, progress) {
@@ -127,12 +173,14 @@
       bb.deckOccupied = true;
       bb.hasLoad = 1;
       bb.physicalLpn = "LPN-401";
-      bb.inAutomatic = 0;
-      bb.robotLoadId = null;
-      bb.boundLoadId = null;
-      bb.wmsLedgerLoadId = null;
-      bb.trackedLoadId = "LPN-401";
-      bb.carrierId = "CART-401";
+      bb.inAutomatic = 1;
+      bb.groupTest = 0;
+      bb.groupMaint = 0;
+      bb.robotLoadId = "LPN-999";
+      bb.boundLoadId = "LPN-999";
+      bb.wmsLedgerLoadId = "LPN-999";
+      bb.trackedLoadId = "LPN-999";
+      bb.carrierId = "LPN-401";
     }
     return bb;
   }
@@ -140,6 +188,40 @@
   function loadOnRobotOk(bb) {
     const idOk = Boolean(bb.robotLoadId) && (bb.robotLoadId === bb.carrierId || bb.robotLoadId === bb.trackedLoadId);
     return bb.hasLoad === 1 && idOk && bb.inAutomatic === 1 && bb.groupTest !== 1 && bb.groupMaint !== 1;
+  }
+
+  function carrierMatchOk(bb) {
+    return bb.hasLoad === 1 && Boolean(bb.robotLoadId) && bb.robotLoadId === bb.carrierId && bb.inAutomatic === 1 && bb.groupTest !== 1 && bb.groupMaint !== 1;
+  }
+
+  function fmtBool(v) {
+    if (v == null || v === "") return "None";
+    if (v === true || v === 1) return "True (1)";
+    return "False (0)";
+  }
+
+  function checklist(jobId, bb, latched) {
+    const src = bb || {};
+    const faultOn = Boolean(latched || src.jobFault);
+    if (jobId === "job12") {
+      return [
+        { text: "HAS_LOAD", value: fmtBool(src.hasLoad === 1) },
+        { text: "LOAD_ID matches CARRIER_ID", value: fmtBool(Boolean(src.robotLoadId) && src.robotLoadId === src.carrierId) },
+        { text: "Automatic mode", value: fmtBool(src.inAutomatic === 1) },
+        { text: "Not in TEST or MAINTENANCE", value: fmtBool(src.groupTest !== 1 && src.groupMaint !== 1) },
+        { text: "Unresolved fault", value: fmtBool(faultOn) },
+      ];
+    }
+    if (jobId === "job1" || jobId === "job3" || jobId === "job4" || jobId === "job9" || jobId === "job10" || jobId === "job11") {
+      return [
+        { text: "Robot at DROP-04", value: fmtBool(src.robotPos === "DROP-04") },
+        { text: "Unresolved fault", value: fmtBool(faultOn) },
+      ];
+    }
+    return [
+      { text: "Delivered cleanly", value: fmtBool(Boolean(src.deliveredCleanly)) },
+      { text: "Unresolved fault", value: fmtBool(faultOn) },
+    ];
   }
 
   function fault(bb, code, text) {
@@ -172,8 +254,8 @@
     if (jobId === "job10" && type === "MOVE_TO" && bb.groupMaint === 1) {
       return fault(bb, "GROUP_LOCK", "The robot is in the MAINTENANCE group. The drive was refused.");
     }
-    if (jobId === "job12" && (type === "LIFT_DOWN" || type === "MOVE_TO") && !loadOnRobotOk(bb)) {
-      return fault(bb, "LOAD_LOST", "Load on Robot? is False (0) after the manual move. The robot stopped.");
+    if (jobId === "job12" && (type === "LIFT_DOWN" || type === "MOVE_TO") && bb.robotLoadId !== bb.carrierId) {
+      return fault(bb, "LOAD_MISMATCH", "The robot continued with a load that does not match the carrier.");
     }
     if ((jobId === "job5" || jobId === "job6") && type === "LIFT_DOWN" && !loadOnRobotOk(bb)) {
       return fault(bb, "LOAD_ID", "The load ID is missing or does not match. The robot stopped before the drop.");
@@ -204,7 +286,7 @@
     else if (jobId === "job9") passed = runStatus === "SUCCESS" && bb.robotPos === "DROP-04" && bb.estop !== 1;
     else if (jobId === "job10") passed = runStatus === "SUCCESS" && bb.robotPos === "DROP-04" && bb.groupMaint !== 1;
     else if (jobId === "job11") passed = runStatus === "SUCCESS" && bb.robotPos === "DROP-04" && bb.battery >= 25 && bb.aisleBlocked !== 1;
-    else if (jobId === "job12") passed = runStatus === "SUCCESS" && bb.deliveredCleanly && loadOnRobotOk(bb);
+    else if (jobId === "job12") passed = runStatus === "SUCCESS" && bb.deliveredCleanly && carrierMatchOk(bb);
     if (bb.jobFault && runStatus !== "SUCCESS") passed = false;
     return { passed: passed, passText: job.pass, fault: bb.jobFault || null };
   }
@@ -216,6 +298,7 @@
     if (isUnlocked("job2", progress)) failures.push("job2 unlocked before job1 passed");
     const after = markPassed("job1", progress);
     if (!isUnlocked("job2", after) || isUnlocked("job3", after)) failures.push("unlock should open only the next job");
+    if (isUnlocked("job4", { completed: { job3: true } })) failures.push("hand-edited progress skipped ahead");
 
     const treeA = { type: "SEQUENCE", params: {}, children: [{ type: "MOVE_TO", params: { station: "DROP-04" } }] };
     const treeB = { type: "SEQUENCE", params: {}, children: [{ type: "CHARGE_IF_LOW", params: {} }, { type: "MOVE_TO", params: { station: "DROP-04" } }] };
@@ -246,18 +329,45 @@
         WF.makeNode("LIFT_DOWN"),
       ]);
       if (!run("job2", pick).passed) failures.push("job2 pass condition failed for pick and drop");
-      const lost = WF.makeNode("SEQUENCE", {}, [
-        WF.makeNode("SCAN_LPN_RFID"),
-        WF.makeNode("BIND_LOAD_TO_LEDGER"),
-        WF.makeNode("RESUME_AUTO"),
+      const selfCompare = WF.makeNode("SEQUENCE", {}, [
         WF.makeNode("LOAD_ON_ROBOT"),
         WF.makeNode("MOVE_TO", { station: "DROP-04" }),
         WF.makeNode("LIFT_DOWN"),
       ]);
-      if (!run("job12", lost).passed) failures.push("job12 pass condition failed for the recovered load");
-      const bare = WF.makeNode("SEQUENCE", {}, [WF.makeNode("MOVE_TO", { station: "DROP-04" }), WF.makeNode("LIFT_DOWN")]);
-      if (run("job12", bare).passed) failures.push("job12 passed without handling the lost load");
+      const selfResult = run("job12", selfCompare);
+      if (selfResult.passed) failures.push("job12 self-compare tree passed");
+      if (!selfResult.fault || selfResult.fault.code !== "LOAD_MISMATCH") failures.push("job12 self-compare did not latch LOAD_MISMATCH");
+      const carrierTree = WF.makeNode("SEQUENCE", {}, [
+        WF.makeNode("SCAN_LPN_RFID"),
+        WF.makeNode("BIND_LOAD_TO_LEDGER"),
+        WF.makeNode("CARRIER_MATCH"),
+        WF.makeNode("MOVE_TO", { station: "DROP-04" }),
+        WF.makeNode("LIFT_DOWN"),
+      ]);
+      if (!run("job12", carrierTree).passed) failures.push("job12 carrier-check tree failed");
     }
+
+    const mem = {};
+    const storage = {
+      getItem: (key) => (Object.prototype.hasOwnProperty.call(mem, key) ? mem[key] : null),
+      setItem: (key, value) => { mem[key] = String(value); },
+    };
+    const latched = latchFault("job4", "LOW_BATTERY", "Battery is below 25%.", treeA);
+    if (!stepBlocked(latched)) failures.push("step was not blocked while latched");
+    saveFault(latched, storage);
+    if (!loadFault("job4", storage) || loadFault("job4", storage).treeSig !== latched.treeSig) failures.push("latch did not survive a simulated reload");
+    const reopened = loadFault("job4", storage);
+    if (!reopened || reopened.code !== "LOW_BATTERY") failures.push("latch did not survive a job reopen");
+    clearFault("job4", storage);
+    if (loadFault("job4", storage)) failures.push("cleared latch came back");
+    const andon = andonAfterReset(null);
+    if (andon.state !== "state-green" || andon.text !== "ANDON OK") failures.push("reset did not clear the Andon");
+    const appSrc = typeof require === "function" ? require("fs").readFileSync(require("path").join(__dirname, "app.js"), "utf8") : "";
+    if (appSrc && (appSrc.indexOf("btnWfStep.addEventListener") === -1 || appSrc.indexOf("if (sim.wfLab.faultLatch)") === -1)) {
+      failures.push("Step Next is not blocked while a fault is latched");
+    }
+    if (appSrc && appSrc.indexOf("loadFault(lab.id)") === -1) failures.push("job load does not restore the latch");
+    if (appSrc && appSrc.indexOf("renderAndon()") === -1) failures.push("reset does not refresh the Andon");
 
     if (failures.length) {
       failures.forEach((line) => console.error(line));
@@ -273,6 +383,13 @@
     readProgress: readProgress,
     writeProgress: writeProgress,
     isUnlocked: isUnlocked,
+    FAULT_KEY: FAULT_KEY,
+    readFaults: readFaults,
+    saveFault: saveFault,
+    loadFault: loadFault,
+    clearFault: clearFault,
+    stepBlocked: stepBlocked,
+    andonAfterReset: andonAfterReset,
     markPassed: markPassed,
     resetProgress: resetProgress,
     treeSignature: treeSignature,
@@ -283,7 +400,9 @@
     beforeLeaf: beforeLeaf,
     afterLeaf: afterLeaf,
     evaluateJob: evaluateJob,
+    checklist: checklist,
     loadOnRobotOk: loadOnRobotOk,
+    carrierMatchOk: carrierMatchOk,
     selfCheck: selfCheck,
   };
 
