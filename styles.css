@@ -3105,4 +3105,24 @@ html, body { overflow-x: hidden; }
   .topbar { display: flex; flex-wrap: nowrap; align-items: center; }
   .brand { width: auto; flex: 1 1 auto; min-width: 0; }
   .topbar .lab-tabs { width: auto; flex: 0 0 auto; }
+  #wf-job-checklist .wf-goal-item { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; }
+  #wf-job-checklist .wf-goal-item .mono { flex: 0 0 auto; margin-left: auto; padding-left: 8px; text-align: right; }
+  .hero-workbench .wf-workspace-grid.palette-rail { grid-template-columns: minmax(0, 1fr); }
+  .hero-workbench .wf-workspace-grid.palette-rail .wf-palette-wrap { width: 100%; max-width: none; }
+  .hero-workbench .wf-workspace-grid.palette-rail .wf-palette-wrap > .panel-toggle {
+    writing-mode: horizontal-tb;
+    transform: none;
+    min-height: 36px;
+    height: auto;
+    padding: 8px 10px;
+  }
+  #btn-open-wf-lab.has-fault::after {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-left: 6px;
+    border-radius: 50%;
+    background: #ef4444;
+  }
 }

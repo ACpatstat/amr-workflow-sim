@@ -2277,9 +2277,12 @@
     const faults = countOpenFaults();
     const line = document.getElementById("kpi-line");
     const strip = document.getElementById("kpi-strip");
-    if (line) line.textContent = sim.kpis.completed + " missions · " + faults + " faults · " + getIntegrityPct() + "% data integrity";
-    if (strip) strip.hidden = faults <= 0;
-    if (line) line.hidden = faults > 0;
+    const jobFault = sim.wfLab && sim.wfLab.faultLatch;
+    if (line) {
+      line.innerHTML = sim.kpis.completed + " missions · " + (jobFault ? '<span class="text-rose">1 open fault</span>' : faults + " faults") + " · " + getIntegrityPct() + "% data integrity";
+    }
+    if (strip) strip.hidden = Boolean(jobFault) || faults <= 0;
+    if (line) line.hidden = !jobFault && faults > 0;
   }
 
   function renderFleetCards() {
@@ -3175,10 +3178,12 @@
         if (savedAll[lab.id]) tree = WF.cloneTree(savedAll[lab.id]);
       } catch (_) {}
     }
+    const restoredLatch = Jobs ? Jobs.loadFault(lab.id) : null;
+    if (!tree && restoredLatch && restoredLatch.tree) tree = WF.cloneTree(restoredLatch.tree);
     if (!tree) tree = lab.buildStarterTree ? lab.buildStarterTree() : WF.createBlankTree();
 
     sim.wfLab.tree = tree;
-    sim.wfLab.faultLatch = Jobs ? Jobs.loadFault(lab.id) : null;
+    sim.wfLab.faultLatch = restoredLatch;
     sim.wfLab.selectedParentId = tree.id;
     sim.wfLab.selectedNodeId = tree.id;
     sim.wfLab.expandedId = tree.id;
@@ -3974,8 +3979,16 @@
 
     if (el.btnWfJog) el.btnWfJog.hidden = true;
     renderNodeExpand();
-    el.wfRunStatus.textContent = status;
-    el.wfRunStatus.className = "sync-chip " + (status === "SUCCESS" ? "chip-ok" : status === "FAILURE" ? "chip-error" : status === "RUNNING" || status === "PAUSED_BP" ? "chip-warn" : "chip-neutral");
+    if (sim.wfLab.faultLatch) {
+      el.wfRunStatus.textContent = "FAULTED";
+      el.wfRunStatus.className = "sync-chip chip-error";
+    } else {
+      el.wfRunStatus.textContent = status;
+      el.wfRunStatus.className = "sync-chip " + (status === "SUCCESS" ? "chip-ok" : status === "FAILURE" ? "chip-error" : status === "RUNNING" || status === "PAUSED_BP" ? "chip-warn" : "chip-neutral");
+    }
+    const simTab = document.getElementById("btn-open-wf-lab");
+    if (simTab) simTab.classList.toggle("has-fault", Boolean(sim.wfLab.faultLatch));
+    renderKpis();
 
     // 3. Target Parent Label
     const parentNode = WF.findNode(sim.wfLab.tree, sim.wfLab.selectedParentId) || sim.wfLab.tree;
