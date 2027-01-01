@@ -3072,8 +3072,12 @@
     const opener = modalOpenerEl;
     const apply = () => {
       const menu = opener.closest && opener.closest("details.actions-menu");
-      if (menu) menu.open = false;
-      opener.focus();
+      if (menu) {
+        menu.open = false;
+        const summary = menu.querySelector("summary");
+        if (summary) summary.focus();
+        else opener.focus();
+      } else opener.focus();
     };
     apply();
     window.setTimeout(apply, 0);
@@ -3428,7 +3432,7 @@
         const from = layout.byId[path.getAttribute("data-from")];
         const to = layout.byId[path.getAttribute("data-to")];
         if (!from || !to) return;
-        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", "web", layout.nodes, layout.edges, layout.orient));
+        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", "web", layout.nodes, layout.edges, layout.orient, sim.wfLab.zoom || 1));
       });
       if (t < 1) requestAnimationFrame(tick);
     };
@@ -3682,9 +3686,92 @@
     return window.innerWidth <= 900 ? "down" : "right";
   }
 
+  let renderedSpiderLayout = null;
+  let spiderGuardBusy = false;
+
+  function guardRenderedSpider() {
+    if (spiderGuardBusy || !TC || !TC.domWireHits || !el.wfVisualSvg) return;
+    if ((sim.wfLab.treeLayout || "web") !== "web") return;
+    spiderGuardBusy = true;
+    const started = Date.now();
+    let hits = TC.domWireHits(el.wfVisualSvg, 6);
+    let tries = 0;
+    while (hits.length && tries < 12 && Date.now() - started < 480) {
+      tries += 1;
+      const next = webSeed() + 1;
+      safeStorageSet(webSeedKey(), String(next));
+      safeStorageRemove(treePosKey());
+      renderWfLab();
+      hits = TC.domWireHits(el.wfVisualSvg, 6);
+    }
+    let nudges = 0;
+    while (hits.length && nudges < 36) {
+      nudges += 1;
+      nudgeRenderedSpider(hits[0]);
+      hits = TC.domWireHits(el.wfVisualSvg, 6);
+    }
+    spiderGuardBusy = false;
+  }
+
+  function nudgeRenderedSpider(hit) {
+    const layout = renderedSpiderLayout;
+    if (!layout || !hit) return;
+    const card = layout.byId[hit.cardId];
+    const path = el.wfVisualSvg && el.wfVisualSvg.querySelector('.vc-wire[data-from="' + hit.fromId + '"][data-to="' + hit.toId + '"]');
+    if (!card || !path) return;
+    const length = path.getTotalLength();
+    let nearest = path.getPointAtLength(0);
+    let best = Infinity;
+    for (let dist = 0; dist <= length; dist += 4) {
+      const point = path.getPointAtLength(Math.min(dist, length));
+      const dx = point.x - (card.x + card.w / 2);
+      const dy = point.y - (card.y + card.h / 2);
+      const score = dx * dx + dy * dy;
+      if (score < best) {
+        best = score;
+        nearest = point;
+      }
+    }
+    let dx = card.x + card.w / 2 - nearest.x;
+    let dy = card.y + card.h / 2 - nearest.y;
+    const span = Math.hypot(dx, dy) || 1;
+    card.x += (dx / span) * 18;
+    card.y += (dy / span) * 18;
+    layout.nodes.forEach((other) => {
+      if (other.id === card.id) return;
+      const overlapX = card.x < other.x + other.w + 16 && card.x + card.w + 16 > other.x;
+      const overlapY = card.y < other.y + other.h + 16 && card.y + card.h + 16 > other.y;
+      if (overlapX && overlapY) {
+        card.x = other.x + other.w + 18;
+      }
+    });
+    const positions = readTreePos();
+    layout.nodes.forEach((node) => {
+      positions[node.id] = { x: node.x, y: node.y };
+    });
+    writeTreePos(positions);
+    layout.nodes.forEach((node) => {
+      const group = el.wfVisualSvg.querySelector('.vc-node[data-nid="' + node.id + '"]');
+      if (group) group.setAttribute("transform", "translate(" + node.x.toFixed(1) + "," + node.y.toFixed(1) + ")");
+    });
+    el.wfVisualSvg.querySelectorAll(".vc-wire").forEach((wire) => {
+      const from = layout.byId[wire.getAttribute("data-from")];
+      const to = layout.byId[wire.getAttribute("data-to")];
+      if (!from || !to) return;
+      wire.setAttribute("d", TC.edgePath(from, to, wire.getAttribute("data-port") || "success", "web", layout.nodes, layout.edges, layout.orient, sim.wfLab.zoom || 1));
+    });
+    placeCanvas(layout);
+  }
+
+  let treeLayoutCache = null;
   function currentTreeLayout() {
     if (!TC || !sim.wfLab.tree) return null;
-    return TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "web", { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG, seed: webSeed(), viewW: el.wfVisualWrap ? el.wfVisualWrap.clientWidth : 720 });
+    const opts = { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG, seed: webSeed(), zoom: sim.wfLab.zoom || 1, viewW: el.wfVisualWrap ? el.wfVisualWrap.clientWidth : 720 };
+    const key = [JSON.stringify(sim.wfLab.tree), JSON.stringify(sim.wfLab.collapsed || {}), JSON.stringify(readTreePos()), sim.wfLab.treeLayout || "web", opts.orient, opts.seed, opts.zoom, opts.viewW].join("|");
+    if (treeLayoutCache && treeLayoutCache.key === key) return treeLayoutCache.layout;
+    const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "web", opts);
+    treeLayoutCache = { key: key, layout: layout };
+    return layout;
   }
 
   let wrapScrollBound = false;
@@ -3979,7 +4066,7 @@
         const from = nodeItem(path.getAttribute("data-from"));
         const to = nodeItem(path.getAttribute("data-to"));
         if (!from || !to) return;
-        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", sim.wfLab.treeLayout || "web", layout.nodes, layout.edges, layout.orient));
+        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", sim.wfLab.treeLayout || "web", layout.nodes, layout.edges, layout.orient, sim.wfLab.zoom || 1));
       });
     }
 
@@ -4504,7 +4591,7 @@
       sizeCanvasToViewport();
       syncPaletteDrawer();
       if (sim.wfLab.fitPending && !sim.wfLab.userZoom) fitWebCanvas();
-      const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "web", { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG, seed: webSeed(), viewW: el.wfVisualWrap ? el.wfVisualWrap.clientWidth : 720 });
+      const layout = currentTreeLayout();
       if (!sim.wfLab.userZoom && sim.wfLab.fitMode !== "all" && el.wfVisualWrap) {
         const avail = canvasAvail();
         const policy = TC.autoFitPolicy
@@ -4517,6 +4604,7 @@
         }
       }
       placeCanvas(layout);
+      renderedSpiderLayout = layout;
       TC.renderSvg(el.wfVisualSvg, layout, {
         statuses: statuses,
         messages: messages,
@@ -4566,6 +4654,7 @@
       if (!sim.wfLab.userZoom && layout.nodes[0] && el.wfVisualWrap) {
         panTreeIntoView(layout);
       }
+      guardRenderedSpider();
 
       // Failure callout banner under visual canvas
       const failedEntry = Object.keys(statuses).find((id) => statuses[id] === "FAILURE" && messages[id]);
@@ -4845,14 +4934,7 @@
     const panelView = viewManager.getState().currentView;
     if (panelView === "ai" || panelView === "parts" || panelView === "recovery") {
       setView("simulator");
-      if (modalOpenerEl) {
-        const menu = modalOpenerEl.closest && modalOpenerEl.closest("details.actions-menu");
-        if (menu) {
-          menu.open = true;
-          modalOpenerEl.focus();
-          menu.open = false;
-        } else modalOpenerEl.focus();
-      }
+      restoreModalFocus();
     }
   });
 
@@ -5311,7 +5393,7 @@
         const from = layout.byId[path.getAttribute("data-from")];
         const to = layout.byId[path.getAttribute("data-to")];
         if (!from || !to) return;
-        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", next, layout.nodes, layout.edges, layout.orient));
+        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", next, layout.nodes, layout.edges, layout.orient, sim.wfLab.zoom || 1));
       });
       if (t < 1) {
         requestAnimationFrame(tick);

@@ -83,10 +83,18 @@
   }
 
   const CARD_PAD = 10;
+  let activeObstaclePad = CARD_PAD;
+  let lastWebZoom = 1;
+
+  function webObstaclePad(zoom) {
+    const scale = zoom > 0 ? zoom : 1;
+    return Math.max(CARD_PAD, Math.ceil(6 / scale) + 2);
+  }
 
   function obstacleRects(card) {
+    const pad = activeObstaclePad;
     return [
-      { id: card.id, x: card.x - CARD_PAD, y: card.y - CARD_PAD, w: card.w + CARD_PAD * 2, h: card.h + CARD_PAD * 2 },
+      { id: card.id, x: card.x - pad, y: card.y - pad, w: card.w + pad * 2, h: card.h + pad * 2 },
       { id: card.id, x: card.x + card.w / 2 - 8, y: card.y - 12, w: 16, h: 14 },
       { id: card.id, x: card.x + card.w / 2 - 8, y: card.y + card.h - 2, w: 16, h: 14 },
       { id: card.id, x: card.x + card.w * 0.78 - 8, y: card.y + card.h - 2, w: 16, h: 14 },
@@ -101,8 +109,14 @@
     for (let i = 0; i < (points || []).length - 1; i++) {
       const a = points[i];
       const b = points[i + 1];
+      const left = Math.min(a.x, b.x);
+      const right = Math.max(a.x, b.x);
+      const top = Math.min(a.y, b.y);
+      const bottom = Math.max(a.y, b.y);
       for (let n = 0; n < boxes.length; n++) {
-        if (segmentHitsRect(a, b, boxes[n])) return true;
+        const box = boxes[n];
+        if (right < box.x || left > box.x + box.w || bottom < box.y || top > box.y + box.h) continue;
+        if (segmentHitsRect(a, b, box)) return true;
       }
     }
     return false;
@@ -344,13 +358,20 @@
     maxY += 24;
     const cols = Math.max(2, Math.ceil((maxX - minX) / step));
     const rows = Math.max(2, Math.ceil((maxY - minY) / step));
+    const blockedGrid = new Uint8Array(cols * rows);
+    for (let iy = 0; iy < rows; iy++) {
+      for (let ix = 0; ix < cols; ix++) {
+        const x = minX + ix * step;
+        const y = minY + iy * step;
+        const hit = (nodes || []).some((card) => {
+          if (card.id === from.id || card.id === to.id) return false;
+          return x >= card.x - pad && x <= card.x + card.w + pad && y >= card.y - pad && y <= card.y + card.h + pad;
+        });
+        blockedGrid[iy * cols + ix] = hit ? 1 : 0;
+      }
+    }
     function blocked(ix, iy) {
-      const x = minX + ix * step;
-      const y = minY + iy * step;
-      return (nodes || []).some((card) => {
-        if (card.id === from.id || card.id === to.id) return false;
-        return x >= card.x - pad && x <= card.x + card.w + pad && y >= card.y - pad && y <= card.y + card.h + pad;
-      });
+      return blockedGrid[iy * cols + ix] === 1;
     }
     function nearest(px, py) {
       let best = null;
@@ -437,13 +458,14 @@
   }
 
   function clearWebEdges(nodes, edges, byId) {
-    for (let pass = 0; pass < 28; pass++) {
+    for (let pass = 0; pass < 16; pass++) {
       edges.forEach((edge) => {
         const from = byId[edge.fromId];
         const to = byId[edge.toId];
         if (!from || !to) return;
-        edge.d = edgePath(from, to, "success", "web", nodes, edges, "right");
         const others = nodes.filter((card) => card.id !== from.id && card.id !== to.id);
+        if (edge.d && !pathHitsObstacles(pathSamples(edge.d), others)) return;
+        edge.d = edgePath(from, to, "success", "web", nodes, edges, "right");
         if (pathHitsObstacles(pathSamples(edge.d), others)) edge.d = routeAround(from, to, nodes, "web");
       });
       let moved = false;
@@ -492,11 +514,16 @@
     }
   }
 
-  function edgePath(from, to, port, mode, nodes, edges, orient) {
+  function edgePath(from, to, port, mode, nodes, edges, orient, zoom) {
     const layoutMode = mode || "workflow";
-    if (layoutMode === "bracket") return routeAround(from, to, nodes, orient === "down" ? "bracket-down" : "bracket");
-    if (layoutMode === "web") return webCurvePath(from, to, nodes);
-    return workflowTreePath(from, to, nodes);
+    const previousPad = activeObstaclePad;
+    if (layoutMode === "web") activeObstaclePad = webObstaclePad(zoom || lastWebZoom);
+    let path = "";
+    if (layoutMode === "bracket") path = routeAround(from, to, nodes, orient === "down" ? "bracket-down" : "bracket");
+    else if (layoutMode === "web") path = webCurvePath(from, to, nodes);
+    else path = workflowTreePath(from, to, nodes);
+    activeObstaclePad = previousPad;
+    return path;
   }
 
   function boxesOverlap(a, b) {
@@ -862,12 +889,60 @@
       for (let s = 0; s < samples.length - 1; s++) {
         nodes.forEach((card) => {
           if (card.id === from.id || card.id === to.id) return;
-          const padded = { x: card.x - 1.5, y: card.y - 1.5, w: card.w + 3, h: card.h + 3 };
+          const padded = { x: card.x - 6, y: card.y - 6, w: card.w + 12, h: card.h + 12 };
           if (segmentHitsRect(samples[s], samples[s + 1], padded)) hits.push(edge.fromId + " -> " + edge.toId + " hits " + card.id);
         });
       }
     });
     return hits;
+  }
+
+  function domWireHits(svg, pad) {
+    if (!svg || !svg.querySelectorAll) return [];
+    const padding = pad == null ? 6 : pad;
+    const cards = [];
+    svg.querySelectorAll(".vc-node").forEach((group) => {
+      const rect = group.querySelector("rect");
+      if (!rect) return;
+      const box = rect.getBoundingClientRect();
+      cards.push({
+        id: group.getAttribute("data-nid"),
+        x: box.left - padding,
+        y: box.top - padding,
+        w: box.width + padding * 2,
+        h: box.height + padding * 2,
+      });
+    });
+    const hits = [];
+    svg.querySelectorAll(".vc-wire").forEach((path) => {
+      const fromId = path.getAttribute("data-from");
+      const toId = path.getAttribute("data-to");
+      const matrix = path.getScreenCTM();
+      if (!matrix) return;
+      const length = path.getTotalLength();
+      const toScreen = (point) => ({
+        x: matrix.a * point.x + matrix.c * point.y + matrix.e,
+        y: matrix.b * point.x + matrix.d * point.y + matrix.f,
+      });
+      let prev = toScreen(path.getPointAtLength(0));
+      for (let dist = 4; dist <= length + 4; dist += 4) {
+        const point = toScreen(path.getPointAtLength(Math.min(dist, length)));
+        cards.forEach((card) => {
+          if (!card.id || card.id === fromId || card.id === toId) return;
+          if (segmentHitsRect(prev, point, card)) {
+            hits.push({ fromId: fromId, toId: toId, cardId: card.id, text: fromId + " -> " + toId + " hits " + card.id });
+          }
+        });
+        prev = point;
+        if (dist >= length) break;
+      }
+    });
+    const seen = {};
+    return hits.filter((hit) => {
+      if (seen[hit.text]) return false;
+      seen[hit.text] = true;
+      return true;
+    });
   }
 
   function guardWebEdges(nodes, edges, byId, seed) {
@@ -902,6 +977,9 @@
     if (!root) return { width: 480, height: 280, nodes: [], edges: [], mode: mode || "workflow" };
     const layoutMode = mode === "bracket" || mode === "workflow" ? mode : "web";
     const orient = opts && opts.orient === "down" ? "down" : "right";
+    const previousPad = activeObstaclePad;
+    if (layoutMode === "web") lastWebZoom = (opts && opts.zoom) || 1;
+    activeObstaclePad = layoutMode === "web" ? webObstaclePad(lastWebZoom) : CARD_PAD;
     const nodes = [];
     const edges = [];
     const byId = {};
@@ -1009,7 +1087,7 @@
     edges.forEach((edge) => {
       const from = byId[edge.fromId];
       const to = byId[edge.toId];
-      edge.d = edgePath(from, to, "success", layoutMode, nodes, edges, orient);
+      edge.d = edgePath(from, to, "success", layoutMode, nodes, edges, orient, opts && opts.zoom);
       if (layoutMode === "web") {
         const others = nodes.filter((card) => card.id !== from.id && card.id !== to.id);
         if (pathHitsObstacles(pathSamples(edge.d), others)) edge.d = routeAround(from, to, nodes, "web");
@@ -1037,6 +1115,7 @@
       });
     }
 
+    activeObstaclePad = previousPad;
     return {
       width: Math.round(maxX),
       height: Math.round(maxY),
@@ -1078,6 +1157,11 @@
   function renderSvg(svgEl, layout, opts) {
     if (!svgEl || !layout) return;
     const o = opts || {};
+    const previousPad = activeObstaclePad;
+    if ((layout.mode || o.layoutMode) === "web") {
+      lastWebZoom = o.zoom || lastWebZoom || 1;
+      activeObstaclePad = webObstaclePad(lastWebZoom);
+    }
     const catalog = o.catalog || {};
     const statuses = o.statuses || {};
     const selectedNodeId = o.selectedNodeId || null;
@@ -1115,7 +1199,7 @@
         const parentNode = from && from.node;
         const failLabel = failPathLabel(parentNode, e.index);
         const port = failLabel || childSt === "FAILURE" ? "fail" : "success";
-        const d = from && to ? edgePath(from, to, port, layout.mode || o.layoutMode || "web", layout.nodes, layout.edges, layout.orient) : e.d;
+        const d = from && to ? edgePath(from, to, port, layout.mode || o.layoutMode || "web", layout.nodes, layout.edges, layout.orient, o.zoom) : e.d;
         const taken = childSt === "SUCCESS" || childSt === "FAILURE" || childSt === "RUNNING" || e.toId === activeNodeId;
         const modeName = layout.mode || o.layoutMode || "web";
         const stroke = port === "fail"
@@ -1196,6 +1280,7 @@
       .join("");
 
     svgEl.innerHTML = defs + edgeHtml + failTrunkHtml + nodeHtml;
+    activeObstaclePad = previousPad;
   }
 
   function buildTutorialHtml(catalog) {
@@ -2078,6 +2163,7 @@
     renderSvg: renderSvg,
     edgePath: edgePath,
     settleWeb: settleWeb,
+    domWireHits: domWireHits,
     buildTutorialHtml: buildTutorialHtml,
   };
 
