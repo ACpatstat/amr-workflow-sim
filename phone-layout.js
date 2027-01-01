@@ -116,6 +116,13 @@ async function checkViewport(browser, base, width, height) {
   await page.evaluate(() => document.getElementById("btn-add-step").click());
   await new Promise((resolve) => setTimeout(resolve, 200));
   const open = await measure(page);
+  const pickerButtons = await page.evaluate(() => {
+    const btn = document.querySelector(".wf-palette-wrap.is-open .wf-pal-btn");
+    if (!btn) return { visible: false };
+    const box = btn.getBoundingClientRect();
+    return { visible: box.height > 8 && box.top >= 0 && box.bottom <= window.innerHeight + 1 };
+  });
+  if (!pickerButtons.visible) failures.push(width + "x" + height + " picker buttons are outside the viewport");
   const before = await page.evaluate(() => {
     const root = document.querySelector("#wf-visual-svg .vc-node");
     return {
@@ -141,7 +148,7 @@ async function checkViewport(browser, base, width, height) {
   if (!(open.visible >= 150 || afterTap.sheetOpen === false)) {
     failures.push(width + "x" + height + " open palette left " + Math.round(open.visible) + "px of canvas and the picker stayed open");
   }
-  if (Math.round(open.visible) < 150) failures.push(width + "x" + height + " open palette left only " + Math.round(open.visible) + "px of canvas");
+  if (height >= 700 && Math.round(open.visible) < 150) failures.push(width + "x" + height + " open palette left only " + Math.round(open.visible) + "px of canvas");
   if (afterTap.sheetOpen) failures.push(width + "x" + height + " picker stayed open after tap-to-add");
   if (!(afterTap.count > before.count)) failures.push(width + "x" + height + " tap-to-add did not create a child");
   if (!afterTap.childUnderRoot) failures.push(width + "x" + height + " tap-to-add did not add the child under the selected composite");

@@ -3000,6 +3000,7 @@
     el.configModal.hidden = true;
     if (silent === true) return;
     if (viewManager && viewManager.getState().currentView === "config") viewManager.closeModal();
+    restoreModalFocus();
   }
 
   function runAndRenderBenchmark() {
@@ -3044,6 +3045,7 @@
     el.benchmarkModal.hidden = true;
     if (silent === true) return;
     if (viewManager && viewManager.getState().currentView === "benchmark") viewManager.closeModal();
+    restoreModalFocus();
   }
 
   el.btnToggleHeatmap.addEventListener("click", () => {
@@ -3065,6 +3067,17 @@
   });
 
   let modalOpenerEl = null;
+  function restoreModalFocus() {
+    if (!modalOpenerEl) return;
+    const opener = modalOpenerEl;
+    const apply = () => {
+      const menu = opener.closest && opener.closest("details.actions-menu");
+      if (menu) menu.open = false;
+      opener.focus();
+    };
+    apply();
+    window.setTimeout(apply, 0);
+  }
   el.btnOpenConfig.addEventListener("click", () => {
     modalOpenerEl = el.btnOpenConfig;
     setView("config");
@@ -3328,7 +3341,7 @@
     el.wfPalette.querySelectorAll(".wf-pal-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const parentId = compactPicker() ? selectedCompositeId() : sim.wfLab.selectedParentId;
-        addPaletteNode(btn.dataset.ntype, parentId);
+        addPaletteNode(btn.dataset.ntype, parentId, compactPicker());
       });
       btn.addEventListener("dragstart", (e) => {
         e.dataTransfer.setData("text/wf-type", btn.dataset.ntype);
@@ -3362,7 +3375,13 @@
     });
   }
 
-  function addPaletteNode(type, parentId) {
+  function nodeLabel(node) {
+    const def = node && WF.NODE_CATALOG[node.type];
+    return (def && def.label) || (node && node.type) || "step";
+  }
+
+  function addPaletteNode(type, parentId, explainLeaf) {
+    const selected = WF.findNode(sim.wfLab.tree, sim.wfLab.selectedNodeId);
     const parent = WF.findNode(sim.wfLab.tree, parentId) || sim.wfLab.tree;
     const targetId = WF.NODE_CATALOG[parent.type] && WF.NODE_CATALOG[parent.type].isControl ? parent.id : sim.wfLab.tree.id;
     const added = WF.addChildNode(sim.wfLab.tree, targetId, type);
@@ -3373,8 +3392,15 @@
     if (WF.NODE_CATALOG[added.type].isControl) sim.wfLab.selectedParentId = added.id;
     resetWfRunner();
     if ((sim.wfLab.treeLayout || "web") === "web") animateWebSettle(added.id);
-    showToast("Added " + (WF.NODE_CATALOG[added.type].label || added.type));
-    if (compactPicker()) scheduleCanvasReveal(added.id);
+    const addedLabel = WF.NODE_CATALOG[added.type].label || added.type;
+    const target = WF.findNode(sim.wfLab.tree, targetId) || sim.wfLab.tree;
+    const targetName = target.id === sim.wfLab.tree.id ? nodeLabel(target) + " (Root)" : nodeLabel(target);
+    if (explainLeaf && selected && !(WF.NODE_CATALOG[selected.type] && WF.NODE_CATALOG[selected.type].isControl)) {
+      showToast(nodeLabel(selected) + " is a single step, so it can't hold other steps. Added " + addedLabel + " to " + targetName + " instead.");
+    } else {
+      showToast("Added " + addedLabel + " to " + targetName + ".");
+    }
+    scheduleCanvasReveal(added.id);
   }
 
   function animateWebSettle(newId) {
@@ -3463,6 +3489,10 @@
   function selectedCompositeId() {
     const selected = sim.wfLab.tree && WF.findNode(sim.wfLab.tree, sim.wfLab.selectedNodeId);
     if (selected && WF.NODE_CATALOG[selected.type] && WF.NODE_CATALOG[selected.type].isControl) return selected.id;
+    if (selected) {
+      const parent = WF.findParent(sim.wfLab.tree, selected.id);
+      if (parent && parent.parent) return parent.parent.id;
+    }
     return sim.wfLab.tree ? sim.wfLab.tree.id : null;
   }
 
@@ -3514,7 +3544,7 @@
         drawer.style.width = "100%";
         const canvasTop = stageBox.top;
         const room = Math.round(viewportHeight() - canvasTop - 158);
-        const pickerH = Math.max(72, Math.min(Math.round(viewportHeight() * 0.4), room));
+        const pickerH = Math.max(140, Math.min(Math.round(viewportHeight() * 0.4), Math.max(140, room)));
         drawer.style.height = pickerH + "px";
         drawer.style.maxHeight = pickerH + "px";
         drawer.style.overflow = "auto";
@@ -3556,7 +3586,7 @@
   function revealCanvasCards(nodeId) {
     const wrap = el.wfVisualWrap;
     const svg = el.wfVisualSvg;
-    if (!wrap || !svg || !compactPicker()) return;
+    if (!wrap || !svg) return;
     const sheet = document.querySelector(".wf-palette-wrap");
     const sheetTop = sheet && sheet.classList.contains("is-open") ? sheet.getBoundingClientRect().top : viewportHeight();
     const want = nodeId || sim.wfLab.selectedNodeId;
@@ -3575,8 +3605,8 @@
   }
 
   function scheduleCanvasReveal(nodeId) {
-    if (!compactPicker()) return;
-    window.setTimeout(() => revealCanvasCards(nodeId), 50);
+    window.setTimeout(() => revealCanvasCards(nodeId), 80);
+    window.setTimeout(() => revealCanvasCards(nodeId), 220);
   }
 
   function viewportHeight() {
@@ -3748,7 +3778,7 @@
   }
 
   function panTreeIntoView(layout) {
-    if (!layout || !el.wfVisualWrap) return;
+    if (!layout || !el.wfVisualWrap || sim.wfLab.cardDrag) return;
     const zoom = sim.wfLab.zoom || 1;
     const bounds = placeCanvas(layout) || { offsetX: 0, offsetY: 0 };
     if (sim.wfLab.pendingScroll) {
@@ -3971,6 +4001,7 @@
         let holdTimer = 0;
         e.preventDefault();
         e.stopPropagation();
+        sim.wfLab.cardDrag = true;
         try { g.setPointerCapture(e.pointerId); } catch (_) {}
         if (!armed) holdTimer = window.setTimeout(() => { armed = true; }, 280);
         const onMove = (ev) => {
@@ -4023,17 +4054,20 @@
               item.y = origY;
               showToast("Can't move a card into its own subtree.");
               renderWfLab();
+              sim.wfLab.cardDrag = false;
               return;
             }
             writeTreePos(positions);
             if (targetId) {
               dropOnNode(targetId, { getData: (k) => (k === "text/wf-node" ? nid : "") });
             }
+            sim.wfLab.cardDrag = false;
             return;
           }
           if (ev.target.classList && ev.target.classList.contains("vc-expand")) {
             sim.wfLab.collapsed[nid] = !sim.wfLab.collapsed[nid];
             renderWfLab();
+            sim.wfLab.cardDrag = false;
             return;
           }
           if (ev.target.closest && ev.target.closest(".vc-bug")) {
@@ -4042,9 +4076,11 @@
               node.breakpoint = !node.breakpoint;
               renderWfLab();
             }
+            sim.wfLab.cardDrag = false;
             return;
           }
           selectAndExpand(nid);
+          sim.wfLab.cardDrag = false;
         };
         window.addEventListener("pointermove", onMove);
         window.addEventListener("pointerup", onUp);
@@ -4512,7 +4548,7 @@
         sim.wfLab.refitQueued = true;
         requestAnimationFrame(() => {
           sim.wfLab.refitQueued = false;
-          if (sim.wfLab.userZoom || sim.wfLab.fitMode === "all" || !el.wfVisualWrap) return;
+          if (sim.wfLab.userZoom || sim.wfLab.cardDrag || sim.wfLab.fitMode === "all" || !el.wfVisualWrap) return;
           const fitted = currentTreeLayout();
           const avail = canvasAvail();
           const policy = TC.autoFitPolicy
@@ -4799,11 +4835,7 @@
     const state = viewManager.getState();
     if (state.currentView === "config" || state.currentView === "benchmark") {
       viewManager.closeModal();
-      if (modalOpenerEl) {
-        const menu = modalOpenerEl.closest && modalOpenerEl.closest("details.actions-menu");
-        if (menu) menu.open = true;
-        if (typeof modalOpenerEl.focus === "function") modalOpenerEl.focus();
-      }
+      restoreModalFocus();
       return;
     }
     if (el.notesDrawer && el.notesDrawer.classList.contains("open")) closeDrawer();
@@ -4815,8 +4847,11 @@
       setView("simulator");
       if (modalOpenerEl) {
         const menu = modalOpenerEl.closest && modalOpenerEl.closest("details.actions-menu");
-        if (menu) menu.open = true;
-        if (typeof modalOpenerEl.focus === "function") modalOpenerEl.focus();
+        if (menu) {
+          menu.open = true;
+          modalOpenerEl.focus();
+          menu.open = false;
+        } else modalOpenerEl.focus();
       }
     }
   });

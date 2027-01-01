@@ -1468,7 +1468,7 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
 .wf-visual-wrap::-webkit-scrollbar-thumb { background: #64748b; border-radius: 8px; border: 2px solid #0b1220; }
 .wf-visual-wrap[hidden] { display: none; }
 .wf-canvas-sizer { position: relative; }
-.wf-visual-svg { display: block; margin: 0; max-width: none; height: auto; position: absolute; left: 0; top: 0; background: transparent; }
+.wf-visual-svg { display: block; margin: 0; max-width: none; height: auto; position: absolute; left: 0; top: 0; background: transparent; touch-action: none; }
 .vc-node { cursor: grab; touch-action: none; }
 .vc-wire-active {
   stroke-dasharray: 8 5;
@@ -2636,6 +2636,7 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
     max-width: none;
     height: 40%;
     max-height: 40vh;
+    min-height: 140px;
     overflow: auto;
     transform: translateY(110%);
   }
