@@ -3497,17 +3497,47 @@
     }
   }
 
+  function viewportHeight() {
+    if (window.visualViewport && window.visualViewport.height) return window.visualViewport.height;
+    return window.innerHeight;
+  }
+
+  let canvasSizing = false;
   function sizeCanvasToViewport() {
     const wrap = el.wfVisualWrap;
-    if (!wrap || wrap.hidden) return;
+    if (!wrap || wrap.hidden || canvasSizing) return;
+    canvasSizing = true;
     const top = wrap.getBoundingClientRect().top;
-    const lab = document.querySelector(".wf-lab-panel");
-    const learn = document.getElementById("learn-modes-section");
-    let below = 12;
-    if (lab) below += Math.max(0, lab.getBoundingClientRect().bottom - wrap.getBoundingClientRect().bottom);
-    if (learn && getComputedStyle(learn).display !== "none") below += learn.getBoundingClientRect().height;
-    const avail = Math.floor(window.innerHeight - top - below);
-    wrap.style.height = Math.max(phonePalette() ? 180 : 220, avail) + "px";
+    const vh = viewportHeight();
+    const drawer = document.querySelector(".wf-palette-wrap");
+    const sheetOpen = phonePalette() && drawer && drawer.classList.contains("is-open");
+    const sheetH = sheetOpen ? Math.max(140, Math.round(Math.min(vh * 0.45, 280))) : 0;
+    const avail = Math.floor(vh - top - 8);
+    const fitted = avail >= 220 ? avail : Math.max(160, avail);
+    wrap.style.height = fitted + "px";
+    wrap.style.minHeight = Math.min(220, fitted) + "px";
+    const overflow = top + fitted > vh + 1;
+    document.body.classList.toggle("canvas-page-scroll", overflow);
+    canvasSizing = false;
+  }
+
+  function canvasViewportCheck() {
+    const wrap = el.wfVisualWrap;
+    const mini = document.getElementById("wf-minimap");
+    if (!wrap || wrap.hidden) return [];
+    const vh = viewportHeight();
+    const errors = [];
+    const canvasBottom = wrap.getBoundingClientRect().bottom;
+    if (canvasBottom > vh + 2 && !document.body.classList.contains("canvas-page-scroll")) {
+      errors.push("canvas bottom " + Math.round(canvasBottom) + " below viewport " + Math.round(vh));
+    }
+    if (mini && !mini.hidden) {
+      const miniBottom = mini.getBoundingClientRect().bottom;
+      if (miniBottom > vh + 2 && !document.body.classList.contains("canvas-page-scroll")) {
+        errors.push("minimap bottom " + Math.round(miniBottom) + " below viewport " + Math.round(vh));
+      }
+    }
+    return errors;
   }
 
   function syncBriefLine() {
@@ -4605,17 +4635,17 @@
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
+    const drawer = document.querySelector(".wf-palette-wrap");
+    if (drawer && drawer.classList.contains("is-open")) {
+      closePaletteDrawer();
+      return;
+    }
     const state = viewManager.getState();
     if (state.currentView === "config" || state.currentView === "benchmark") {
       viewManager.closeModal();
       return;
     }
     if (el.notesDrawer && el.notesDrawer.classList.contains("open")) closeDrawer();
-    const drawer = document.querySelector(".wf-palette-wrap");
-    if (drawer && drawer.classList.contains("is-open")) {
-      closePaletteDrawer();
-      return;
-    }
     document.querySelectorAll("details.actions-menu[open]").forEach((menu) => {
       menu.open = false;
     });
@@ -4931,7 +4961,7 @@
       const drawer = document.querySelector(".wf-palette-wrap");
       if (!drawer || !drawer.classList.contains("is-open")) return;
       if (drawer.contains(e.target)) return;
-      if (e.target.closest && e.target.closest("#btn-add-step")) return;
+      if (e.target.closest && e.target.closest("#btn-add-step, #more-menu, .actions-menu, .modal, .modal-backdrop")) return;
       closePaletteDrawer();
     });
     const floorThumbBtn = document.getElementById("btn-floor-thumb");
@@ -6537,12 +6567,24 @@
       if (!sim.wfLab.tree || sim.wfLab.viewMode !== "visual") return;
       resetDrawerGeometry();
       sizeCanvasToViewport();
-      sim.wfLab.fitPending = true;
-      sim.wfLab.fitMode = "auto";
-      sim.wfLab.userZoom = false;
+      if (!sim.wfLab.userZoom) {
+        sim.wfLab.fitPending = true;
+        sim.wfLab.fitMode = "auto";
+      }
       renderWfLab();
     }, 160);
   });
+
+  if (typeof ResizeObserver === "function") {
+    const canvasLayoutObserver = new ResizeObserver(() => {
+      if (!sim.wfLab.tree || sim.wfLab.viewMode !== "visual" || !el.wfVisualWrap || el.wfVisualWrap.hidden) return;
+      sizeCanvasToViewport();
+      syncPaletteDrawer();
+    });
+    const labPanel = document.querySelector(".wf-lab-panel");
+    if (labPanel) canvasLayoutObserver.observe(labPanel);
+    canvasLayoutObserver.observe(document.documentElement);
+  }
 
   const workspaceGrid = document.querySelector(".wf-workspace-grid");
   if (workspaceGrid && window.AMRPanels) workspaceGrid.classList.toggle("palette-rail", !window.AMRPanels.isOpen("wf-palette"));

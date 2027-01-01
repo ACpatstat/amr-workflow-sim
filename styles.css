@@ -3178,7 +3178,7 @@ body.focus-mode .hero-workbench #floor-svg { min-height: 280px; }
   [data-panel="wf-brief"] > .panel-body,
   [data-panel="state-cards"] > .panel-body { grid-template-columns: 1fr; }
   .wf-visual-wrap,
-  .hero-workbench .wf-visual-wrap { height: 560px; min-height: 360px; }
+  .hero-workbench .wf-visual-wrap { min-height: 220px; }
   .hero-workbench .wf-workspace-grid.palette-rail {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3195,11 +3195,17 @@ body.focus-mode .hero-workbench #floor-svg { min-height: 280px; }
 html, body { overflow-x: hidden; }
 body:has(#hero-workbench:not([hidden])) {
   overflow: hidden;
-  height: 100vh;
+  height: 100dvh;
 }
 body:has(#hero-workbench:not([hidden])) .app-shell {
-  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
+}
+body.canvas-page-scroll:has(#hero-workbench:not([hidden])),
+body.canvas-page-scroll:has(#hero-workbench:not([hidden])) .app-shell {
+  height: auto;
+  min-height: 100dvh;
+  overflow: auto;
 }
 @media (max-width: 430px) {
   .topbar { display: flex; flex-wrap: nowrap; align-items: center; }

@@ -311,7 +311,106 @@
     for (let i = 0; i < around.length; i++) {
       if (!pathHitsObstacles(around[i], blockers)) return polyPath(around[i]);
     }
+    const grid = gridRoute(from, to, list);
+    if (grid) return grid;
     return polyPath(around[0]);
+  }
+
+  function gridRoute(from, to, nodes) {
+    const step = 16;
+    const pad = 12;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    (nodes || []).forEach((card) => {
+      minX = Math.min(minX, card.x - pad);
+      minY = Math.min(minY, card.y - pad);
+      maxX = Math.max(maxX, card.x + card.w + pad);
+      maxY = Math.max(maxY, card.y + card.h + pad);
+    });
+    minX -= 24;
+    minY -= 24;
+    maxX += 24;
+    maxY += 24;
+    const cols = Math.max(2, Math.ceil((maxX - minX) / step));
+    const rows = Math.max(2, Math.ceil((maxY - minY) / step));
+    function blocked(ix, iy) {
+      const x = minX + ix * step;
+      const y = minY + iy * step;
+      return (nodes || []).some((card) => {
+        if (card.id === from.id || card.id === to.id) return false;
+        return x >= card.x - pad && x <= card.x + card.w + pad && y >= card.y - pad && y <= card.y + card.h + pad;
+      });
+    }
+    function nearest(px, py) {
+      let best = null;
+      let bestD = Infinity;
+      for (let iy = 0; iy < rows; iy++) {
+        for (let ix = 0; ix < cols; ix++) {
+          if (blocked(ix, iy)) continue;
+          const x = minX + ix * step;
+          const y = minY + iy * step;
+          const d = Math.hypot(x - px, y - py);
+          if (d < bestD) {
+            bestD = d;
+            best = { ix: ix, iy: iy };
+          }
+        }
+      }
+      return best;
+    }
+    const start = borderToward(from, { x: to.x + to.w / 2, y: to.y + to.h / 2 });
+    const end = borderToward(to, { x: from.x + from.w / 2, y: from.y + from.h / 2 });
+    const s = nearest(start.x, start.y);
+    const t = nearest(end.x, end.y);
+    if (!s || !t) return "";
+    const key = (ix, iy) => ix + "," + iy;
+    const prev = {};
+    const queue = [s];
+    const seen = { [key(s.ix, s.iy)]: true };
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    let found = false;
+    while (queue.length) {
+      const cur = queue.shift();
+      if (cur.ix === t.ix && cur.iy === t.iy) {
+        found = true;
+        break;
+      }
+      for (let i = 0; i < dirs.length; i++) {
+        const nx = cur.ix + dirs[i][0];
+        const ny = cur.iy + dirs[i][1];
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows || blocked(nx, ny)) continue;
+        const id = key(nx, ny);
+        if (seen[id]) continue;
+        seen[id] = true;
+        prev[id] = cur;
+        queue.push({ ix: nx, iy: ny });
+      }
+    }
+    if (!found) return "";
+    const cells = [];
+    let cur = t;
+    while (cur) {
+      cells.push(cur);
+      if (cur.ix === s.ix && cur.iy === s.iy) break;
+      cur = prev[key(cur.ix, cur.iy)];
+    }
+    cells.reverse();
+    const points = [start];
+    cells.forEach((cell) => points.push({ x: minX + cell.ix * step, y: minY + cell.iy * step }));
+    points.push(end);
+    const simple = [points[0]];
+    for (let i = 1; i < points.length - 1; i++) {
+      const a = simple[simple.length - 1];
+      const b = points[i];
+      const c = points[i + 1];
+      const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+      if (Math.abs(cross) > 0.1) simple.push(b);
+    }
+    simple.push(points[points.length - 1]);
+    if (pathHitsObstacles(simple, (nodes || []).filter((card) => card.id !== from.id && card.id !== to.id))) return "";
+    return polyPath(simple);
   }
 
   function edgeHitsOthers(edge, byId, nodes) {
@@ -357,7 +456,15 @@
           moved = true;
         });
       });
-      if (!moved) break;
+      if (!moved) {
+        const stuck = edges.some((edge) => edgeHitsOthers(edge, byId, nodes).length);
+        if (!stuck) break;
+        nodes.forEach((card, index) => {
+          if (card.locked || card.isRoot) return;
+          card.x += (hashId(card.id + ":x" + pass) - 0.5) * 80;
+          card.y += (hashId(card.id + ":y" + pass) - 0.5) * 80;
+        });
+      }
       separateCards(nodes, {}, 28);
       let minX = Infinity;
       let minY = Infinity;
@@ -1718,7 +1825,9 @@
       return root;
     }
     [40, 56].forEach((size) => {
-      [1, 2, 3, 5, 8].forEach((seed) => {
+      const seeds = [];
+      for (let seed = 1; seed <= 40; seed++) seeds.push(seed);
+      seeds.forEach((seed) => {
         const tree = stressTree(size, seed);
         const webStress = computeLayout(tree, {}, {}, "web", { catalog: WF.NODE_CATALOG, seed: seed });
         const webHits = checkLayout(webStress);
