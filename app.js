@@ -3334,6 +3334,7 @@
     const targetId = WF.NODE_CATALOG[parent.type] && WF.NODE_CATALOG[parent.type].isControl ? parent.id : sim.wfLab.tree.id;
     const added = WF.addChildNode(sim.wfLab.tree, targetId, type);
     if (!added) return;
+    closePaletteDrawer();
     sim.wfLab.selectedNodeId = added.id;
     sim.wfLab.expandedId = added.id;
     if (WF.NODE_CATALOG[added.type].isControl) sim.wfLab.selectedParentId = added.id;
@@ -3418,6 +3419,38 @@
     const onlyRoot = !sim.wfLab.tree.children || sim.wfLab.tree.children.length === 0;
     const open = palettePinned ? drawer.classList.contains("is-open") : onlyRoot;
     drawer.classList.toggle("is-open", open);
+    const stage = document.getElementById("wf-visual-stage");
+    const grid = document.querySelector(".wf-workspace-grid");
+    if (stage) {
+      const stageBox = stage.getBoundingClientRect();
+      drawer.style.position = "fixed";
+      drawer.style.top = stageBox.top + "px";
+      drawer.style.left = stageBox.left + "px";
+      drawer.style.height = Math.max(180, stageBox.height) + "px";
+      drawer.style.bottom = "auto";
+    }
+    if (stage) stage.classList.toggle("drawer-open", open);
+    if (open && drawer) {
+      const inset = Math.ceil(drawer.getBoundingClientRect().width) + 12;
+      if (stage) stage.style.setProperty("--drawer-inset", inset + "px");
+    }
+  }
+
+  function closePaletteDrawer() {
+    const drawer = document.querySelector(".wf-palette-wrap");
+    if (!drawer) return;
+    palettePinned = true;
+    drawer.classList.remove("is-open");
+    const stage = document.getElementById("wf-visual-stage");
+    if (stage) stage.classList.remove("drawer-open");
+  }
+
+  function sizeCanvasToViewport() {
+    const wrap = el.wfVisualWrap;
+    if (!wrap || wrap.hidden) return;
+    const top = wrap.getBoundingClientRect().top;
+    const avail = Math.floor(window.innerHeight - top - 8);
+    wrap.style.height = Math.max(avail >= 560 ? 560 : 240, avail) + "px";
   }
 
   function syncBriefLine() {
@@ -3567,15 +3600,40 @@
     const right = stage.querySelector(".wf-edge-fade-right");
     const top = stage.querySelector(".wf-edge-fade-top");
     const bottom = stage.querySelector(".wf-edge-fade-bottom");
-    if (left) left.hidden = !(overflowX && wrap.scrollLeft > 2);
-    if (right) right.hidden = !(overflowX && wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 2);
-    if (top) top.hidden = !(overflowY && wrap.scrollTop > 2);
-    if (bottom) bottom.hidden = !(overflowY && wrap.scrollTop + wrap.clientHeight < wrap.scrollHeight - 2);
+    const zoom = sim.wfLab.zoom || 1;
+    const bounds = canvasBounds(layout) || { offsetX: 0, offsetY: 0 };
+    function offCount(side) {
+      return layout.nodes.filter((item) => {
+        const leftPx = bounds.offsetX + item.x * zoom - wrap.scrollLeft;
+        const topPx = bounds.offsetY + item.y * zoom - wrap.scrollTop;
+        const rightPx = leftPx + item.w * zoom;
+        const bottomPx = topPx + item.h * zoom;
+        if (side === "left") return rightPx < 0;
+        if (side === "right") return leftPx > wrap.clientWidth;
+        if (side === "top") return bottomPx < 0;
+        return topPx > wrap.clientHeight;
+      }).length;
+    }
+    function paintFade(node, side, arrow) {
+      if (!node) return;
+      const count = offCount(side);
+      node.hidden = count === 0;
+      node.innerHTML = count ? '<span class="wf-fade-count">' + count + " more " + arrow + "</span>" : "";
+    }
+    paintFade(left, "left", "←");
+    paintFade(right, "right", "→");
+    paintFade(top, "top", "↑");
+    paintFade(bottom, "bottom", "↓");
     const mini = document.getElementById("wf-minimap");
     const mapToggle = document.getElementById("wf-map-toggle");
     if (!mini) return;
     const overflow = overflowX || overflowY;
     const phoneMap = window.innerWidth < 600;
+    if (phoneMap && overflow && layout.mode === "web") {
+      try {
+        if (localStorage.getItem("amrsim.pref.minimap") == null) localStorage.setItem("amrsim.pref.minimap", "1");
+      } catch (_) {}
+    }
     if (mapToggle) mapToggle.hidden = !(phoneMap && overflow);
     const show = overflow && (!phoneMap || minimapOpen());
     mini.hidden = !show;
@@ -3591,7 +3649,6 @@
       ctx.fillStyle = item.isRoot ? "#22d3ee" : "#64748b";
       ctx.fillRect(4 + item.x * scale, 4 + item.y * scale, Math.max(3, item.w * scale), Math.max(3, item.h * scale));
     });
-    const zoom = sim.wfLab.zoom || 1;
     ctx.strokeStyle = "#e2e8f0";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(
@@ -4169,6 +4226,8 @@
       const selNode = WF.findNode(sim.wfLab.tree, sim.wfLab.selectedNodeId) || sim.wfLab.tree;
       sim.wfLab.selectedNodeId = selNode.id;
 
+      sizeCanvasToViewport();
+      syncPaletteDrawer();
       if (sim.wfLab.fitPending && !sim.wfLab.userZoom) fitWebCanvas();
       const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "web", { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG, seed: webSeed(), viewW: el.wfVisualWrap ? el.wfVisualWrap.clientWidth : 720 });
       if (!sim.wfLab.userZoom && sim.wfLab.fitMode !== "all" && el.wfVisualWrap) {
@@ -4198,8 +4257,10 @@
 
       bindWebCanvas(layout);
       bindMinimap();
+      sizeCanvasToViewport();
       syncPaletteDrawer();
       syncBriefLine();
+      requestAnimationFrame(() => syncPaletteDrawer());
       if (!wrapScrollBound) {
         wrapScrollBound = true;
         el.wfVisualWrap.addEventListener("scroll", () => {
@@ -4581,6 +4642,9 @@
         document.body.classList.remove("jobs-open");
         if (hero) hero.hidden = false;
         loadWfLab(job.id, false);
+        const labPanel = document.querySelector(".wf-lab-panel");
+        if (labPanel) labPanel.classList.add("brief-collapsed");
+        syncBriefLine();
         setView("simulator");
       });
     }
@@ -4791,8 +4855,19 @@
         if (!drawer) return;
         palettePinned = true;
         drawer.classList.toggle("is-open");
+        syncPaletteDrawer();
+        sim.wfLab.fitPending = true;
+        sim.wfLab.userZoom = false;
+        renderWfLab();
       });
     }
+    document.addEventListener("pointerdown", (e) => {
+      const drawer = document.querySelector(".wf-palette-wrap");
+      if (!drawer || !drawer.classList.contains("is-open")) return;
+      if (drawer.contains(e.target)) return;
+      if (e.target.closest && e.target.closest("#btn-add-step")) return;
+      closePaletteDrawer();
+    });
     const floorThumbBtn = document.getElementById("btn-floor-thumb");
     if (floorThumbBtn) {
       floorThumbBtn.addEventListener("click", () => {
@@ -6391,6 +6466,7 @@
     window.clearTimeout(treeResizeTimer);
     treeResizeTimer = window.setTimeout(() => {
       if (!sim.wfLab.tree || sim.wfLab.viewMode !== "visual" || sim.wfLab.userZoom) return;
+      sizeCanvasToViewport();
       sim.wfLab.fitPending = true;
       sim.wfLab.fitMode = "auto";
       renderWfLab();

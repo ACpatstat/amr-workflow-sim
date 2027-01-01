@@ -2598,7 +2598,7 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
 .wf-palette-wrap.palette-drawer {
   position: absolute;
   left: 12px;
-  top: 52px;
+  top: var(--palette-top, 96px);
   bottom: 12px;
   width: min(280px, 78%);
   z-index: 6;
@@ -2725,9 +2725,24 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
 .bt-row.drop-target { outline: 2px solid #fbbf24; }
 .vc-node.drop-invalid rect { stroke: #ef4444; stroke-width: 3; }
 .hero-workbench .wf-visual-wrap {
-  height: calc(100vh - 160px);
-  min-height: 560px;
+  height: 560px;
+  min-height: 0;
   max-height: none;
+}
+.wf-visual-stage.drawer-open .wf-visual-wrap {
+  margin-left: var(--drawer-inset, 292px);
+  width: calc(100% - var(--drawer-inset, 292px));
+}
+.wf-edge-fade .wf-fade-count {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .hero-workbench .wf-workspace-grid.palette-rail {
   grid-template-columns: 44px minmax(0, 1fr);
@@ -3133,7 +3148,7 @@ body.focus-mode .hero-workbench #floor-svg { min-height: 280px; }
   [data-panel="wf-brief"] > .panel-body,
   [data-panel="state-cards"] > .panel-body { grid-template-columns: 1fr; }
   .wf-visual-wrap,
-  .hero-workbench .wf-visual-wrap { height: 60vh; min-height: 360px; }
+  .hero-workbench .wf-visual-wrap { height: 560px; min-height: 360px; }
   .hero-workbench .wf-workspace-grid.palette-rail {
     grid-template-columns: minmax(0, 1fr);
   }

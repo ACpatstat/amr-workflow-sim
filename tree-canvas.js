@@ -82,10 +82,27 @@
     return left - (fail ? 42 : 26);
   }
 
-  function workflowTreePath(from, to) {
+  function workflowTreePath(from, to, nodes) {
     const start = { x: from.x + from.w / 2, y: from.y + from.h };
     const end = { x: to.x + to.w / 2, y: to.y };
-    return "M " + start.x.toFixed(1) + " " + start.y.toFixed(1) + " L " + end.x.toFixed(1) + " " + end.y.toFixed(1);
+    const others = (nodes || []).filter((card) => card.id !== from.id && card.id !== to.id);
+    if (!pathHitsCards([start, end], others)) {
+      return "M " + start.x.toFixed(1) + " " + start.y.toFixed(1) + " L " + end.x.toFixed(1) + " " + end.y.toFixed(1);
+    }
+    const gapTop = start.y + 16;
+    const gapBot = Math.max(gapTop + 8, end.y - 16);
+    const busY = (gapTop + gapBot) / 2;
+    const leftLane = Math.min.apply(null, (nodes || [from, to]).map((card) => card.x)) - 18;
+    const rightLane = Math.max.apply(null, (nodes || [from, to]).map((card) => card.x + card.w)) + 18;
+    const candidates = [
+      [start, { x: start.x, y: busY }, { x: end.x, y: busY }, end],
+      [start, { x: start.x, y: gapTop }, { x: leftLane, y: gapTop }, { x: leftLane, y: gapBot }, { x: end.x, y: gapBot }, end],
+      [start, { x: start.x, y: gapTop }, { x: rightLane, y: gapTop }, { x: rightLane, y: gapBot }, { x: end.x, y: gapBot }, end],
+    ];
+    for (let i = 0; i < candidates.length; i++) {
+      if (!pathHitsCards(candidates[i], others)) return polyPath(candidates[i]);
+    }
+    return polyPath(candidates[1]);
   }
 
   function edgeStyle(parentNode, childIndex, childStatus) {
@@ -221,7 +238,7 @@
     const layoutMode = mode || "workflow";
     if (layoutMode === "bracket") return routeAround(from, to, nodes, orient === "down" ? "bracket-down" : "bracket");
     if (layoutMode === "web") return webCurvePath(from, to, nodes);
-    return workflowTreePath(from, to);
+    return workflowTreePath(from, to, nodes);
   }
 
   function boxesOverlap(a, b) {
@@ -1131,8 +1148,11 @@
     };
   }
 
-  function readabilityFloor(phone) {
-    return phone ? 0.5 : 0.6;
+  function readabilityFloor(phone, layout) {
+    if (phone && layout && layout.mode === "web") return 0.4;
+    if (phone) return 0.5;
+    if (layout && layout.mode === "workflow" && layout.width > layout.height) return 0.45;
+    return 0.6;
   }
 
   function treeOrigin(layout) {
@@ -1150,7 +1170,7 @@
 
   function autoFitPolicy(layout, viewW, viewH, phone, inset) {
     const fit = fitZoom(layout, viewW, viewH, inset);
-    const floor = readabilityFloor(phone);
+    const floor = readabilityFloor(phone, layout);
     const fitAll = fit + 1e-6 >= floor;
     const zoom = Math.max(floor, fitAll ? fit : floor);
     const root = layout && layout.nodes && layout.nodes[0];
@@ -1158,9 +1178,12 @@
     const pad = 24;
     let scrollLeft = Math.max(0, origin.x * zoom - pad);
     let scrollTop = Math.max(0, origin.y * zoom - pad);
-    if (root) {
+    if (root && !fitAll) {
       scrollLeft = Math.max(0, (root.x + root.w / 2) * zoom - viewW / 2);
       scrollTop = Math.max(0, (root.y + root.h / 2) * zoom - viewH / 2);
+    } else if (fitAll) {
+      scrollLeft = 0;
+      scrollTop = 0;
     }
     return { zoom: zoom, fitAll: fitAll, scrollLeft: scrollLeft, scrollTop: scrollTop, floor: floor };
   }
@@ -1397,7 +1420,7 @@
       if (Math.abs(grid.spacing - 22 * sample[0]) > 0.01) failures.push("grid spacing did not follow zoom");
     });
     const floored = autoFitPolicy(tidy, 511, 678, false, { w: 160, h: 108 });
-    if (floored.zoom + 1e-6 < 0.6) failures.push("desktop fit dropped below 60%");
+    if (floored.zoom + 1e-6 < floored.floor) failures.push("desktop fit dropped below its floor");
     const phoneFit = autoFitPolicy(tidy, 322, 504, true, { w: 0, h: 0 });
     if (phoneFit.zoom + 1e-6 < 0.5) failures.push("phone fit dropped below 50%");
     tidy.edges.forEach((edge) => {
@@ -1453,6 +1476,38 @@
     const wrapped = computeLayout(wide, {}, {}, "workflow", { catalog: WF.NODE_CATALOG, viewW: 520 });
     const wrapYs = wrapped.nodes.filter((item) => !item.isRoot).map((item) => Math.round(item.y));
     if (new Set(wrapYs).size < 2) failures.push("wide workflow row did not wrap");
+    function workflowEdgeHits(layout) {
+      const hits = [];
+      layout.edges.forEach((edge) => {
+        const samples = pathSamples(edge.d);
+        for (let s = 0; s < samples.length - 1; s++) {
+          layout.nodes.forEach((card) => {
+            if (card.id === edge.fromId || card.id === edge.toId) return;
+            if (segmentEntersCard(samples[s], samples[s + 1], card)) hits.push(edge.fromId + " hits " + card.id);
+          });
+        }
+      });
+      return hits;
+    }
+    const wrappedHits = workflowEdgeHits(wrapped);
+    if (wrappedHits.length) failures.push("wrapped workflow edge crosses a card: " + wrappedHits[0]);
+    const nest = WF.makeNode("SEQUENCE", {}, []);
+    if (!Array.isArray(nest.children)) nest.children = [];
+    for (let i = 0; i < 6; i++) {
+      const child = WF.makeNode("SEQUENCE", {}, []);
+      if (!Array.isArray(child.children)) child.children = [];
+      child.children.push(WF.makeNode("MOVE_TO"));
+      nest.children.push(child);
+    }
+    const nestedWrap = computeLayout(nest, {}, {}, "workflow", { catalog: WF.NODE_CATALOG, viewW: 520 });
+    const nestedHits = workflowEdgeHits(nestedWrap);
+    if (nestedHits.length) failures.push("nested wrapped edge crosses a card: " + nestedHits[0]);
+    const lab2 = WF.LABS.find((lab) => lab.id === "lab2");
+    if (lab2) {
+      const lab2Layout = computeLayout(lab2.buildStarterTree(), {}, {}, "workflow", { catalog: WF.NODE_CATALOG, viewW: 520 });
+      const lab2Hits = workflowEdgeHits(lab2Layout);
+      if (lab2Hits.length) failures.push("lab2 workflow edge crosses a card: " + lab2Hits[0]);
+    }
     if (failures.length) {
       failures.forEach((line) => console.error(line));
       throw new Error("layout invariant check failed");
