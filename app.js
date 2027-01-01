@@ -107,7 +107,7 @@
           const value = localStorage.getItem("amrsim.pref.treeLayout");
           if (value === "web" || value === "bracket" || value === "workflow") return value;
         } catch (_) {}
-        return (typeof window !== "undefined" && window.innerWidth <= 900) ? "bracket" : "workflow";
+        return "web";
       })(),
       zoom: 1,
       fitPending: true,
@@ -3000,6 +3000,7 @@
     el.configModal.hidden = true;
     if (silent === true) return;
     if (viewManager && viewManager.getState().currentView === "config") viewManager.closeModal();
+    restoreModalFocus();
   }
 
   function runAndRenderBenchmark() {
@@ -3044,6 +3045,7 @@
     el.benchmarkModal.hidden = true;
     if (silent === true) return;
     if (viewManager && viewManager.getState().currentView === "benchmark") viewManager.closeModal();
+    restoreModalFocus();
   }
 
   el.btnToggleHeatmap.addEventListener("click", () => {
@@ -3064,7 +3066,26 @@
     }
   });
 
-  el.btnOpenConfig.addEventListener("click", () => setView("config"));
+  let modalOpenerEl = null;
+  function restoreModalFocus() {
+    if (!modalOpenerEl) return;
+    const opener = modalOpenerEl;
+    const apply = () => {
+      const menu = opener.closest && opener.closest("details.actions-menu");
+      if (menu) {
+        menu.open = false;
+        const summary = menu.querySelector("summary");
+        if (summary) summary.focus();
+        else opener.focus();
+      } else opener.focus();
+    };
+    apply();
+    window.setTimeout(apply, 0);
+  }
+  el.btnOpenConfig.addEventListener("click", () => {
+    modalOpenerEl = el.btnOpenConfig;
+    setView("config");
+  });
   el.btnCloseConfig.addEventListener("click", () => closeConfigModal());
   el.configBackdrop.addEventListener("click", () => closeConfigModal());
   el.cfgMaxSpeed.addEventListener("input", () => { el.cfgMaxSpeedVal.textContent = Number(el.cfgMaxSpeed.value).toFixed(1) + " m/s"; });
@@ -3079,7 +3100,10 @@
     applyHwConfigFromModal();
   });
 
-  el.btnOpenBenchmark.addEventListener("click", () => setView("benchmark"));
+  el.btnOpenBenchmark.addEventListener("click", () => {
+    modalOpenerEl = el.btnOpenBenchmark;
+    setView("benchmark");
+  });
   el.btnCloseBenchmark.addEventListener("click", () => closeBenchmarkModal());
   el.benchmarkBackdrop.addEventListener("click", () => closeBenchmarkModal());
   el.btnRerunBenchmark.addEventListener("click", () => {
@@ -3320,25 +3344,99 @@
     });
     el.wfPalette.querySelectorAll(".wf-pal-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        addPaletteNode(btn.dataset.ntype, sim.wfLab.selectedParentId);
+        const parentId = compactPicker() ? selectedCompositeId() : sim.wfLab.selectedParentId;
+        addPaletteNode(btn.dataset.ntype, parentId, compactPicker());
       });
       btn.addEventListener("dragstart", (e) => {
         e.dataTransfer.setData("text/wf-type", btn.dataset.ntype);
         e.dataTransfer.effectAllowed = "copy";
       });
+      btn.addEventListener("pointerdown", (e) => {
+        if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+        try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+        const type = btn.dataset.ntype;
+        const startX = e.clientX;
+        const startY = e.clientY;
+        let dragging = false;
+        const onMove = (ev) => {
+          if (Math.abs(ev.clientX - startX) + Math.abs(ev.clientY - startY) > 8) dragging = true;
+        };
+        const onUp = (ev) => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          if (!dragging) return;
+          const targetId = hitTestDropTarget(ev.clientX, ev.clientY, null);
+          if (targetId) {
+            dropOnNode(targetId, { getData: (key) => (key === "text/wf-type" ? type : "") });
+            closePaletteDrawer();
+          }
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+      });
     });
   }
 
-  function addPaletteNode(type, parentId) {
+  function nodeLabel(node) {
+    const def = node && WF.NODE_CATALOG[node.type];
+    return (def && def.label) || (node && node.type) || "step";
+  }
+
+  function addPaletteNode(type, parentId, explainLeaf) {
+    const selected = WF.findNode(sim.wfLab.tree, sim.wfLab.selectedNodeId);
     const parent = WF.findNode(sim.wfLab.tree, parentId) || sim.wfLab.tree;
     const targetId = WF.NODE_CATALOG[parent.type] && WF.NODE_CATALOG[parent.type].isControl ? parent.id : sim.wfLab.tree.id;
     const added = WF.addChildNode(sim.wfLab.tree, targetId, type);
     if (!added) return;
+    closePaletteDrawer();
     sim.wfLab.selectedNodeId = added.id;
     sim.wfLab.expandedId = added.id;
     if (WF.NODE_CATALOG[added.type].isControl) sim.wfLab.selectedParentId = added.id;
     resetWfRunner();
-    showToast("Added " + (WF.NODE_CATALOG[added.type].label || added.type));
+    if ((sim.wfLab.treeLayout || "web") === "web") animateWebSettle(added.id);
+    const addedLabel = WF.NODE_CATALOG[added.type].label || added.type;
+    const target = WF.findNode(sim.wfLab.tree, targetId) || sim.wfLab.tree;
+    const targetName = target.id === sim.wfLab.tree.id ? nodeLabel(target) + " (Root)" : nodeLabel(target);
+    if (explainLeaf && selected && !(WF.NODE_CATALOG[selected.type] && WF.NODE_CATALOG[selected.type].isControl)) {
+      showToast(nodeLabel(selected) + " is a single step, so it can't hold other steps. Added " + addedLabel + " to " + targetName + " instead.");
+    } else {
+      showToast("Added " + addedLabel + " to " + targetName + ".");
+    }
+    scheduleCanvasReveal(added.id);
+  }
+
+  function animateWebSettle(newId) {
+    const layout = currentTreeLayout();
+    const svg = el.wfVisualSvg;
+    if (!layout || !svg || !TC) return;
+    const parentEdge = layout.edges.find((edge) => edge.toId === newId);
+    const parent = parentEdge ? layout.byId[parentEdge.fromId] : null;
+    const child = layout.byId[newId];
+    if (!child) return;
+    const target = { x: child.x, y: child.y };
+    if (parent) {
+      child.x = parent.x + parent.w / 2 - child.w / 2;
+      child.y = parent.y + parent.h + 28;
+    }
+    const start = performance.now();
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / 360);
+      const ease = 1 - Math.pow(1 - t, 3);
+      child.x = (parent ? parent.x + parent.w / 2 - child.w / 2 : target.x) + (target.x - (parent ? parent.x + parent.w / 2 - child.w / 2 : target.x)) * ease;
+      child.y = (parent ? parent.y + parent.h + 28 : target.y) + (target.y - (parent ? parent.y + parent.h + 28 : target.y)) * ease;
+      const g = svg.querySelector('.vc-node[data-nid="' + newId + '"]');
+      if (g) g.setAttribute("transform", "translate(" + child.x.toFixed(1) + "," + child.y.toFixed(1) + ")");
+      svg.querySelectorAll(".vc-wire").forEach((path) => {
+        const from = layout.byId[path.getAttribute("data-from")];
+        const to = layout.byId[path.getAttribute("data-to")];
+        if (!from || !to) return;
+        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", "web", layout.nodes, layout.edges, layout.orient, sim.wfLab.zoom || 1));
+      });
+      if (t < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   }
 
   function selectAndExpand(nid) {
@@ -3359,26 +3457,382 @@
       const value = localStorage.getItem(TREE_LAYOUT_PREF);
       if (value === "web" || value === "bracket" || value === "workflow") return value;
     } catch (_) {}
-    return "workflow";
+    return "web";
   }
 
   function treePosKey() {
-    return "amrsim.treepos." + (sim.wfLab.treeLayout || "workflow") + "." + (sim.wfLab.labId || "tree");
+    return "amrsim.treepos." + (sim.wfLab.treeLayout || "web") + "." + (sim.wfLab.labId || "tree");
+  }
+
+  function webSeedKey() {
+    return "amrsim.webseed." + (sim.wfLab.labId || "tree");
+  }
+
+  function webSeed() {
+    try {
+      const value = Number(localStorage.getItem(webSeedKey()));
+      if (Number.isFinite(value) && value > 0) return value;
+    } catch (_) {}
+    return 1;
+  }
+
+  let palettePinned = false;
+  function phonePalette() {
+    return window.innerWidth <= 700;
+  }
+
+  function shortViewport() {
+    return viewportHeight() < 760;
+  }
+
+  function compactPicker() {
+    const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    return Boolean(coarse || shortViewport() || phonePalette());
+  }
+
+  function selectedCompositeId() {
+    const selected = sim.wfLab.tree && WF.findNode(sim.wfLab.tree, sim.wfLab.selectedNodeId);
+    if (selected && WF.NODE_CATALOG[selected.type] && WF.NODE_CATALOG[selected.type].isControl) return selected.id;
+    if (selected) {
+      const parent = WF.findParent(sim.wfLab.tree, selected.id);
+      if (parent && parent.parent) return parent.parent.id;
+    }
+    return sim.wfLab.tree ? sim.wfLab.tree.id : null;
+  }
+
+  function resetDrawerGeometry() {
+    const drawer = document.querySelector(".wf-palette-wrap");
+    const stage = document.getElementById("wf-visual-stage");
+    const wrap = el.wfVisualWrap;
+    if (stage) {
+      stage.classList.remove("drawer-open");
+      stage.style.setProperty("--drawer-inset", "0px");
+    }
+    if (wrap) {
+      wrap.style.marginLeft = "";
+      wrap.style.width = "";
+    }
+    if (!drawer) return;
+    drawer.style.position = "";
+    drawer.style.top = "";
+    drawer.style.left = "";
+    drawer.style.right = "";
+    drawer.style.bottom = "";
+    drawer.style.width = "";
+    drawer.style.height = "";
+  }
+
+  function syncPaletteDrawer() {
+    const drawer = document.querySelector(".wf-palette-wrap");
+    if (!drawer || !sim.wfLab.tree) return;
+    const onlyRoot = !sim.wfLab.tree.children || sim.wfLab.tree.children.length === 0;
+    const open = palettePinned ? drawer.classList.contains("is-open") : onlyRoot;
+    drawer.classList.toggle("is-open", open);
+    if (open) {
+      drawer.classList.remove("is-collapsed");
+      drawer.setAttribute("data-open", "1");
+      const body = drawer.querySelector(".panel-body");
+      if (body) body.hidden = false;
+      if (window.AMRPanels && !window.AMRPanels.isOpen("wf-palette")) window.AMRPanels.setOpen("wf-palette", true, false);
+    }
+    const stage = document.getElementById("wf-visual-stage");
+    if (stage) {
+      const host = drawer.offsetParent || document.querySelector(".wf-workspace-grid") || stage;
+      const hostBox = host.getBoundingClientRect();
+      const stageBox = stage.getBoundingClientRect();
+      drawer.style.position = "absolute";
+      if (compactPicker()) {
+        drawer.style.position = "fixed";
+        drawer.style.left = "0px";
+        drawer.style.right = "0px";
+        drawer.style.width = "100%";
+        const canvasTop = stageBox.top;
+        const room = Math.round(viewportHeight() - canvasTop - 158);
+        const pickerH = Math.max(140, Math.min(Math.round(viewportHeight() * 0.4), Math.max(140, room)));
+        drawer.style.height = pickerH + "px";
+        drawer.style.maxHeight = pickerH + "px";
+        drawer.style.overflow = "auto";
+        drawer.style.top = "auto";
+        drawer.style.bottom = "0px";
+        stage.classList.remove("drawer-open");
+        stage.style.setProperty("--drawer-inset", "0px");
+      } else {
+        drawer.style.top = Math.round(stageBox.top - hostBox.top + (host.scrollTop || 0)) + "px";
+        drawer.style.left = Math.round(stageBox.left - hostBox.left + (host.scrollLeft || 0)) + "px";
+        drawer.style.height = Math.max(180, stageBox.height) + "px";
+        drawer.style.bottom = "auto";
+        drawer.style.right = "auto";
+        drawer.style.width = "";
+        stage.classList.toggle("drawer-open", open);
+        if (open) {
+          const inset = Math.ceil(drawer.getBoundingClientRect().width) + 12;
+          stage.style.setProperty("--drawer-inset", inset + "px");
+        } else {
+          stage.style.setProperty("--drawer-inset", "0px");
+        }
+      }
+    }
+  }
+
+  function closePaletteDrawer() {
+    const drawer = document.querySelector(".wf-palette-wrap");
+    if (!drawer) return;
+    palettePinned = true;
+    drawer.classList.remove("is-open");
+    const stage = document.getElementById("wf-visual-stage");
+    if (stage) {
+      stage.classList.remove("drawer-open");
+      stage.style.setProperty("--drawer-inset", "0px");
+    }
+    sizeCanvasToViewport();
+  }
+
+  function revealCanvasCards(nodeId) {
+    const wrap = el.wfVisualWrap;
+    const svg = el.wfVisualSvg;
+    if (!wrap || !svg) return;
+    const sheet = document.querySelector(".wf-palette-wrap");
+    const sheetTop = sheet && sheet.classList.contains("is-open") ? sheet.getBoundingClientRect().top : viewportHeight();
+    const want = nodeId || sim.wfLab.selectedNodeId;
+    const node = want ? svg.querySelector('.vc-node[data-nid="' + want + '"] rect') : null;
+    const card = node || svg.querySelector(".vc-node rect");
+    if (!card) return;
+    const box = card.getBoundingClientRect();
+    const wrapBox = wrap.getBoundingClientRect();
+    const visibleTop = Math.max(wrapBox.top, 0) + 8;
+    const visibleBottom = Math.min(wrapBox.bottom, sheetTop, viewportHeight()) - 8;
+    if (visibleBottom - visibleTop < 24) return;
+    if (box.top >= visibleTop && box.bottom <= visibleBottom && box.left >= wrapBox.left && box.right <= wrapBox.right) return;
+    wrap.scrollTop += box.top - visibleTop;
+    wrap.scrollLeft += box.left - wrapBox.left - 12;
+    syncCanvasGrid();
+  }
+
+  function scheduleCanvasReveal(nodeId) {
+    window.setTimeout(() => revealCanvasCards(nodeId), 80);
+    window.setTimeout(() => revealCanvasCards(nodeId), 220);
+  }
+
+  function viewportHeight() {
+    if (window.visualViewport && window.visualViewport.height) return window.visualViewport.height;
+    return window.innerHeight;
+  }
+
+  let canvasSizing = false;
+  function sizeCanvasToViewport() {
+    const wrap = el.wfVisualWrap;
+    if (!wrap || wrap.hidden || canvasSizing) return;
+    canvasSizing = true;
+    const top = wrap.getBoundingClientRect().top;
+    const vh = viewportHeight();
+    const shortLayout = compactPicker() || shortViewport();
+    let fitted;
+    if (shortLayout) {
+      const runRow = document.querySelector(".wf-debug-btns");
+      const runH = runRow ? Math.round(runRow.getBoundingClientRect().height) : 0;
+      fitted = Math.max(150, Math.round(vh - top - runH));
+      wrap.style.minHeight = "0px";
+    } else {
+      const avail = Math.floor(vh - top - 8);
+      fitted = Math.max(220, avail >= 220 ? avail : Math.max(160, avail));
+      wrap.style.minHeight = Math.min(220, fitted) + "px";
+    }
+    wrap.style.height = fitted + "px";
+    const overflow = top + fitted > vh + 1;
+    document.body.classList.toggle("canvas-page-scroll", shortViewport() || overflow);
+    canvasSizing = false;
+  }
+
+  function canvasViewportCheck() {
+    const wrap = el.wfVisualWrap;
+    const mini = document.getElementById("wf-minimap");
+    if (!wrap || wrap.hidden) return [];
+    const vh = viewportHeight();
+    const errors = [];
+    const canvasBottom = wrap.getBoundingClientRect().bottom;
+    if (canvasBottom > vh + 2 && !document.body.classList.contains("canvas-page-scroll")) {
+      errors.push("canvas bottom " + Math.round(canvasBottom) + " below viewport " + Math.round(vh));
+    }
+    if (mini && !mini.hidden) {
+      const miniBottom = mini.getBoundingClientRect().bottom;
+      if (miniBottom > vh + 2 && !document.body.classList.contains("canvas-page-scroll")) {
+        errors.push("minimap bottom " + Math.round(miniBottom) + " below viewport " + Math.round(vh));
+      }
+    }
+    return errors;
+  }
+
+  function syncBriefLine() {
+    const line = document.getElementById("wf-brief-line");
+    const panel = document.querySelector(".wf-lab-panel");
+    if (!line || !panel) return;
+    const Jobs = window.AMRJobs;
+    const job = Jobs ? Jobs.jobById(sim.wfLab.labId) : null;
+    const items = Jobs && sim.wfLab.runner ? Jobs.checklist(sim.wfLab.labId, sim.wfLab.runner.getBlackboard(), sim.wfLab.faultLatch) : [];
+    const first = items[0] ? items[0].text + " " + items[0].value : "";
+    line.textContent = (job ? "Job " + job.number + " · " + job.name : "Job") + (first ? " · " + first : "");
+    line.hidden = !panel.classList.contains("brief-collapsed");
+  }
+
+  function applyFloorThumb() {
+    const hero = document.getElementById("hero-workbench");
+    if (!hero) return;
+    let collapsed = false;
+    try { collapsed = localStorage.getItem("amrsim.panel.floor") === "0"; } catch (_) {}
+    hero.classList.toggle("floor-thumb", collapsed);
   }
 
   function treeLayoutOrient() {
     return window.innerWidth <= 900 ? "down" : "right";
   }
 
+  let renderedSpiderLayout = null;
+  let spiderGuardBusy = false;
+
+  function guardRenderedSpider() {
+    if (spiderGuardBusy || !TC || !TC.domWireHits || !el.wfVisualSvg) return;
+    if ((sim.wfLab.treeLayout || "web") !== "web") return;
+    spiderGuardBusy = true;
+    const started = Date.now();
+    let hits = TC.domWireHits(el.wfVisualSvg, 6);
+    let tries = 0;
+    while (hits.length && tries < 12 && Date.now() - started < 480) {
+      tries += 1;
+      const next = webSeed() + 1;
+      safeStorageSet(webSeedKey(), String(next));
+      safeStorageRemove(treePosKey());
+      renderWfLab();
+      hits = TC.domWireHits(el.wfVisualSvg, 6);
+    }
+    let nudges = 0;
+    while (hits.length && nudges < 36) {
+      nudges += 1;
+      nudgeRenderedSpider(hits[0]);
+      hits = TC.domWireHits(el.wfVisualSvg, 6);
+    }
+    spiderGuardBusy = false;
+    spiderLayoutFresh = false;
+  }
+
+  function nudgeRenderedSpider(hit) {
+    const layout = renderedSpiderLayout;
+    if (!layout || !hit) return;
+    const card = layout.byId[hit.cardId];
+    const path = el.wfVisualSvg && el.wfVisualSvg.querySelector('.vc-wire[data-from="' + hit.fromId + '"][data-to="' + hit.toId + '"]');
+    if (!card || !path) return;
+    const length = path.getTotalLength();
+    let nearest = path.getPointAtLength(0);
+    let best = Infinity;
+    for (let dist = 0; dist <= length; dist += 4) {
+      const point = path.getPointAtLength(Math.min(dist, length));
+      const dx = point.x - (card.x + card.w / 2);
+      const dy = point.y - (card.y + card.h / 2);
+      const score = dx * dx + dy * dy;
+      if (score < best) {
+        best = score;
+        nearest = point;
+      }
+    }
+    let dx = card.x + card.w / 2 - nearest.x;
+    let dy = card.y + card.h / 2 - nearest.y;
+    const span = Math.hypot(dx, dy) || 1;
+    card.x += (dx / span) * 18;
+    card.y += (dy / span) * 18;
+    layout.nodes.forEach((other) => {
+      if (other.id === card.id) return;
+      const overlapX = card.x < other.x + other.w + 16 && card.x + card.w + 16 > other.x;
+      const overlapY = card.y < other.y + other.h + 16 && card.y + card.h + 16 > other.y;
+      if (overlapX && overlapY) {
+        card.x = other.x + other.w + 18;
+      }
+    });
+    const positions = readTreePos();
+    layout.nodes.forEach((node) => {
+      positions[node.id] = { x: node.x, y: node.y };
+    });
+    writeTreePos(positions);
+    layout.nodes.forEach((node) => {
+      const group = el.wfVisualSvg.querySelector('.vc-node[data-nid="' + node.id + '"]');
+      if (group) group.setAttribute("transform", "translate(" + node.x.toFixed(1) + "," + node.y.toFixed(1) + ")");
+    });
+    el.wfVisualSvg.querySelectorAll(".vc-wire").forEach((wire) => {
+      const from = layout.byId[wire.getAttribute("data-from")];
+      const to = layout.byId[wire.getAttribute("data-to")];
+      if (!from || !to) return;
+      wire.setAttribute("d", TC.edgePath(from, to, wire.getAttribute("data-port") || "success", "web", layout.nodes, layout.edges, layout.orient, sim.wfLab.zoom || 1));
+    });
+    placeCanvas(layout);
+  }
+
+  let treeLayoutCache = null;
+  let spiderLayoutFresh = false;
+  let pinchActive = false;
+  let pinchLayout = null;
+  let pinchMid = null;
+  let cancelCardGesture = null;
+  const canvasPointers = new Map();
   function currentTreeLayout() {
+    if (pinchActive && pinchLayout) return pinchLayout;
     if (!TC || !sim.wfLab.tree) return null;
-    return TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "workflow", { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG });
+    const opts = { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG, seed: webSeed(), viewW: el.wfVisualWrap ? el.wfVisualWrap.clientWidth : 720 };
+    const key = [JSON.stringify(sim.wfLab.tree), JSON.stringify(sim.wfLab.collapsed || {}), JSON.stringify(readTreePos()), sim.wfLab.treeLayout || "web", opts.orient, opts.seed, opts.viewW].join("|");
+    if (treeLayoutCache && treeLayoutCache.key === key) return treeLayoutCache.layout;
+    const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "web", opts);
+    treeLayoutCache = { key: key, layout: layout };
+    spiderLayoutFresh = true;
+    return layout;
   }
 
   let wrapScrollBound = false;
 
   function zoomFloor() {
     return 0.2;
+  }
+
+  function fitFloor() {
+    return window.innerWidth <= 900 ? 0.5 : 0.6;
+  }
+
+  let spacePanHeld = false;
+  window.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" || e.repeat) return;
+    const tag = e.target && e.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    spacePanHeld = true;
+    if (el.wfVisualWrap) el.wfVisualWrap.classList.add("is-space-pan");
+    e.preventDefault();
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.code !== "Space") return;
+    spacePanHeld = false;
+    if (el.wfVisualWrap) el.wfVisualWrap.classList.remove("is-space-pan");
+  });
+
+  function syncCanvasGrid() {
+    const wrap = el.wfVisualWrap;
+    if (!wrap || !TC || !TC.gridPattern) return;
+    const grid = TC.gridPattern(sim.wfLab.zoom || 1, wrap.scrollLeft, wrap.scrollTop);
+    wrap.style.backgroundSize = grid.spacing + "px " + grid.spacing + "px";
+    wrap.style.backgroundPosition = grid.offsetX + "px " + grid.offsetY + "px";
+  }
+
+  function canvasBounds(layout) {
+    if (!layout || !el.wfVisualWrap || !TC || !TC.contentBounds) return null;
+    return TC.contentBounds(layout, el.wfVisualWrap.clientWidth, el.wfVisualWrap.clientHeight, sim.wfLab.zoom || 1);
+  }
+
+  function placeCanvas(layout) {
+    const wrap = el.wfVisualWrap;
+    const sizer = document.getElementById("wf-canvas-sizer");
+    const svg = el.wfVisualSvg;
+    const bounds = canvasBounds(layout);
+    if (!wrap || !sizer || !svg || !bounds) return bounds;
+    sizer.style.width = bounds.width + "px";
+    sizer.style.height = bounds.height + "px";
+    svg.style.left = bounds.offsetX + "px";
+    svg.style.top = bounds.offsetY + "px";
+    syncCanvasGrid();
+    return bounds;
   }
 
   function minimapInset() {
@@ -3399,13 +3853,7 @@
   }
 
   function fitAllZoom(layout) {
-    if (!layout || !el.wfVisualWrap) return;
-    const avail = canvasAvail();
-    const inset = minimapInset();
-    const fit = TC && TC.fitZoom ? TC.fitZoom(layout, avail.w, avail.h, inset) : Math.min(avail.w / Math.max(1, layout.width), avail.h / Math.max(1, layout.height), 1);
-    sim.wfLab.zoom = Number(Math.min(1, fit).toFixed(2));
-    sim.wfLab.userZoom = false;
-    sim.wfLab.fitPending = false;
+    fitReadableZoom(layout);
     sim.wfLab.fitMode = "all";
     if (el.vcZoomLabel) el.vcZoomLabel.textContent = Math.round(sim.wfLab.zoom * 100) + "%";
   }
@@ -3418,7 +3866,7 @@
     const policy = TC && TC.autoFitPolicy
       ? TC.autoFitPolicy(layout, avail.w, avail.h, phone, inset)
       : { zoom: Math.min(1, avail.w / Math.max(1, layout.width), avail.h / Math.max(1, layout.height)), fitAll: true, scrollLeft: 0, scrollTop: 0 };
-    sim.wfLab.zoom = Number(Math.min(1, policy.zoom).toFixed(2));
+    sim.wfLab.zoom = Number(Math.max(fitFloor(), Math.min(1, policy.zoom)).toFixed(2));
     sim.wfLab.userZoom = false;
     sim.wfLab.fitPending = false;
     sim.wfLab.fitMode = policy.fitAll ? "all" : "auto";
@@ -3426,25 +3874,20 @@
   }
 
   function panTreeIntoView(layout) {
-    if (!layout || !el.wfVisualWrap) return;
+    if (!layout || !el.wfVisualWrap || sim.wfLab.cardDrag) return;
     const zoom = sim.wfLab.zoom || 1;
+    const bounds = placeCanvas(layout) || { offsetX: 0, offsetY: 0 };
     if (sim.wfLab.pendingScroll) {
-      el.wfVisualWrap.scrollLeft = sim.wfLab.pendingScroll.left;
-      el.wfVisualWrap.scrollTop = sim.wfLab.pendingScroll.top;
+      el.wfVisualWrap.scrollLeft = Math.max(0, sim.wfLab.pendingScroll.left + bounds.offsetX);
+      el.wfVisualWrap.scrollTop = Math.max(0, sim.wfLab.pendingScroll.top + bounds.offsetY);
       sim.wfLab.pendingScroll = null;
-    } else if (layout.width * zoom <= el.wfVisualWrap.clientWidth + 1 && layout.height * zoom <= el.wfVisualWrap.clientHeight + 1) {
-      el.wfVisualWrap.scrollLeft = 0;
-      el.wfVisualWrap.scrollTop = 0;
-    } else if (layout.nodes[0]) {
-      let minX = Infinity;
-      let minY = Infinity;
-      layout.nodes.forEach((item) => {
-        minX = Math.min(minX, item.x);
-        minY = Math.min(minY, item.y);
-      });
-      el.wfVisualWrap.scrollLeft = Math.max(0, minX * zoom - 24);
-      el.wfVisualWrap.scrollTop = Math.max(0, minY * zoom - 24);
+    } else if (layout.nodes[0] && TC && TC.autoFitPolicy) {
+      const avail = canvasAvail();
+      const policy = TC.autoFitPolicy(layout, avail.w, avail.h, window.innerWidth <= 900, minimapInset());
+      el.wfVisualWrap.scrollLeft = Math.max(0, (policy.scrollLeft || 0) + bounds.offsetX);
+      el.wfVisualWrap.scrollTop = Math.max(0, (policy.scrollTop || 0) + bounds.offsetY);
     }
+    syncCanvasGrid();
     updateCanvasChrome(layout);
   }
 
@@ -3458,15 +3901,40 @@
     const right = stage.querySelector(".wf-edge-fade-right");
     const top = stage.querySelector(".wf-edge-fade-top");
     const bottom = stage.querySelector(".wf-edge-fade-bottom");
-    if (left) left.hidden = !(overflowX && wrap.scrollLeft > 2);
-    if (right) right.hidden = !(overflowX && wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 2);
-    if (top) top.hidden = !(overflowY && wrap.scrollTop > 2);
-    if (bottom) bottom.hidden = !(overflowY && wrap.scrollTop + wrap.clientHeight < wrap.scrollHeight - 2);
+    const zoom = sim.wfLab.zoom || 1;
+    const bounds = canvasBounds(layout) || { offsetX: 0, offsetY: 0 };
+    function offCount(side) {
+      return layout.nodes.filter((item) => {
+        const leftPx = bounds.offsetX + item.x * zoom - wrap.scrollLeft;
+        const topPx = bounds.offsetY + item.y * zoom - wrap.scrollTop;
+        const rightPx = leftPx + item.w * zoom;
+        const bottomPx = topPx + item.h * zoom;
+        if (side === "left") return rightPx < 0;
+        if (side === "right") return leftPx > wrap.clientWidth;
+        if (side === "top") return bottomPx < 0;
+        return topPx > wrap.clientHeight;
+      }).length;
+    }
+    function paintFade(node, side, arrow) {
+      if (!node) return;
+      const count = offCount(side);
+      node.hidden = count === 0;
+      node.innerHTML = count ? '<span class="wf-fade-count">' + count + " more " + arrow + "</span>" : "";
+    }
+    paintFade(left, "left", "←");
+    paintFade(right, "right", "→");
+    paintFade(top, "top", "↑");
+    paintFade(bottom, "bottom", "↓");
     const mini = document.getElementById("wf-minimap");
     const mapToggle = document.getElementById("wf-map-toggle");
     if (!mini) return;
     const overflow = overflowX || overflowY;
     const phoneMap = window.innerWidth < 600;
+    if (phoneMap && overflow && layout.mode === "web") {
+      try {
+        if (localStorage.getItem("amrsim.pref.minimap") == null) localStorage.setItem("amrsim.pref.minimap", "1");
+      } catch (_) {}
+    }
     if (mapToggle) mapToggle.hidden = !(phoneMap && overflow);
     const show = overflow && (!phoneMap || minimapOpen());
     mini.hidden = !show;
@@ -3482,7 +3950,6 @@
       ctx.fillStyle = item.isRoot ? "#22d3ee" : "#64748b";
       ctx.fillRect(4 + item.x * scale, 4 + item.y * scale, Math.max(3, item.w * scale), Math.max(3, item.h * scale));
     });
-    const zoom = sim.wfLab.zoom || 1;
     ctx.strokeStyle = "#e2e8f0";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(
@@ -3520,8 +3987,9 @@
       const x = ((e.clientX - rect.left) * (mini.width / rect.width) - 4) / scale;
       const y = ((e.clientY - rect.top) * (mini.height / rect.height) - 4) / scale;
       const zoom = sim.wfLab.zoom || 1;
-      wrap.scrollLeft = Math.max(0, x * zoom - wrap.clientWidth / 2);
-      wrap.scrollTop = Math.max(0, y * zoom - wrap.clientHeight / 2);
+      const bounds = canvasBounds(layout) || { offsetX: 0, offsetY: 0 };
+      wrap.scrollLeft = Math.max(0, bounds.offsetX + x * zoom - wrap.clientWidth / 2);
+      wrap.scrollTop = Math.max(0, bounds.offsetY + y * zoom - wrap.clientHeight / 2);
       sim.wfLab.userZoom = true;
       updateCanvasChrome(layout);
     }
@@ -3607,31 +4075,71 @@
         const from = nodeItem(path.getAttribute("data-from"));
         const to = nodeItem(path.getAttribute("data-to"));
         if (!from || !to) return;
-        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", sim.wfLab.treeLayout || "workflow", layout.nodes, layout.edges, layout.orient));
+        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", sim.wfLab.treeLayout || "web", layout.nodes, layout.edges, layout.orient, sim.wfLab.zoom || 1));
       });
     }
 
     svg.querySelectorAll(".vc-node").forEach((g) => {
       g.addEventListener("pointerdown", (e) => {
         if (e.button != null && e.button !== 0) return;
+        if (spacePanHeld) return;
         const nid = g.getAttribute("data-nid");
         const item = nodeItem(nid);
         if (!item) return;
         const startX = e.clientX;
         const startY = e.clientY;
+        const startScrollLeft = wrap.scrollLeft;
+        const startScrollTop = wrap.scrollTop;
         const origX = item.x;
         const origY = item.y;
+        const origPos = layout.nodes.map((node) => ({ id: node.id, x: node.x, y: node.y }));
         let moved = false;
+        let armed = e.pointerType !== "touch";
+        let holdTimer = 0;
         e.preventDefault();
-        e.stopPropagation();
+        if (canvasPointers.size >= 1 || pinchActive) {
+          if (typeof cancelCardGesture === "function") cancelCardGesture();
+          return;
+        }
+        sim.wfLab.cardDrag = true;
+        try { g.setPointerCapture(e.pointerId); } catch (_) {}
+        if (!armed) holdTimer = window.setTimeout(() => { armed = true; }, 280);
+        cancelCardGesture = () => {
+          window.clearTimeout(holdTimer);
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          clearDropHighlight();
+          origPos.forEach((saved) => {
+            const node = layout.byId[saved.id];
+            if (!node) return;
+            node.x = saved.x;
+            node.y = saved.y;
+          });
+          layout.nodes.forEach((nodeItemLive) => {
+            const live = svg.querySelector('.vc-node[data-nid="' + nodeItemLive.id + '"]');
+            if (live) live.setAttribute("transform", "translate(" + nodeItemLive.x.toFixed(1) + "," + nodeItemLive.y.toFixed(1) + ")");
+          });
+          redrawEdges();
+          try { g.releasePointerCapture(e.pointerId); } catch (_) {}
+          sim.wfLab.cardDrag = false;
+          cancelCardGesture = null;
+        };
         const onMove = (ev) => {
-          const dx = (ev.clientX - startX) / (sim.wfLab.zoom || 1);
-          const dy = (ev.clientY - startY) / (sim.wfLab.zoom || 1);
+          if (!armed) return;
+          const box = wrap.getBoundingClientRect();
+          const edge = 36;
+          if (ev.clientX > box.right - edge) wrap.scrollLeft += 18;
+          else if (ev.clientX < box.left + edge) wrap.scrollLeft -= 18;
+          if (ev.clientY > box.bottom - edge) wrap.scrollTop += 18;
+          else if (ev.clientY < box.top + edge) wrap.scrollTop -= 18;
+          const dx = (ev.clientX - startX + (wrap.scrollLeft - startScrollLeft)) / (sim.wfLab.zoom || 1);
+          const dy = (ev.clientY - startY + (wrap.scrollTop - startScrollTop)) / (sim.wfLab.zoom || 1);
           if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
           if (!moved) return;
           item.x = Math.max(8, origX + dx);
           item.y = Math.max(8, origY + dy);
-          if ((sim.wfLab.treeLayout || "workflow") === "web" && TC.settleWeb) {
+          if ((sim.wfLab.treeLayout || "web") === "web" && TC.settleWeb) {
             const pinned = {};
             pinned[nid] = true;
             TC.settleWeb(layout.nodes, layout.edges, pinned, 6);
@@ -3644,12 +4152,13 @@
           highlightDropTarget(nid, ev.clientX, ev.clientY);
         };
         const onUp = (ev) => {
+          window.clearTimeout(holdTimer);
           window.removeEventListener("pointermove", onMove);
           window.removeEventListener("pointerup", onUp);
           window.removeEventListener("pointercancel", onUp);
           clearDropHighlight();
           if (moved) {
-            if ((sim.wfLab.treeLayout || "workflow") === "web" && TC.settleWeb) {
+            if ((sim.wfLab.treeLayout || "web") === "web" && TC.settleWeb) {
               const pinned = {};
               pinned[nid] = true;
               TC.settleWeb(layout.nodes, layout.edges, pinned, 36);
@@ -3666,17 +4175,20 @@
               item.y = origY;
               showToast("Can't move a card into its own subtree.");
               renderWfLab();
+              sim.wfLab.cardDrag = false;
               return;
             }
             writeTreePos(positions);
             if (targetId) {
               dropOnNode(targetId, { getData: (k) => (k === "text/wf-node" ? nid : "") });
             }
+            sim.wfLab.cardDrag = false;
             return;
           }
           if (ev.target.classList && ev.target.classList.contains("vc-expand")) {
             sim.wfLab.collapsed[nid] = !sim.wfLab.collapsed[nid];
             renderWfLab();
+            sim.wfLab.cardDrag = false;
             return;
           }
           if (ev.target.closest && ev.target.closest(".vc-bug")) {
@@ -3685,9 +4197,11 @@
               node.breakpoint = !node.breakpoint;
               renderWfLab();
             }
+            sim.wfLab.cardDrag = false;
             return;
           }
           selectAndExpand(nid);
+          sim.wfLab.cardDrag = false;
         };
         window.addEventListener("pointermove", onMove);
         window.addEventListener("pointerup", onUp);
@@ -3707,24 +4221,66 @@
 
     let pan = null;
     wrap.onpointerdown = (e) => {
-      if (e.target.closest && e.target.closest(".vc-node")) return;
-      pan = { x: e.clientX, y: e.clientY, left: wrap.scrollLeft, top: wrap.scrollTop };
-      wrap.setPointerCapture(e.pointerId);
+      canvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (canvasPointers.size >= 2) {
+        if (typeof cancelCardGesture === "function") cancelCardGesture();
+        pan = null;
+        const pts = [...canvasPointers.values()];
+        wrap._pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        beginPinch((pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2);
+        try { wrap.releasePointerCapture(e.pointerId); } catch (_) {}
+        return;
+      }
+      const onCard = e.target.closest && e.target.closest(".vc-node");
+      if (onCard && !spacePanHeld) return;
+      if (e.pointerType === "touch" && onCard && !spacePanHeld) return;
+      pan = { x: e.clientX, y: e.clientY, left: wrap.scrollLeft, top: wrap.scrollTop, id: e.pointerId };
+      if (e.pointerType !== "touch") wrap.setPointerCapture(e.pointerId);
     };
     wrap.onpointermove = (e) => {
-      if (!pan) return;
+      if (canvasPointers.has(e.pointerId)) canvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (canvasPointers.size >= 2) {
+        pan = null;
+        const pts = [...canvasPointers.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (!wrap._pinchDist) wrap._pinchDist = dist;
+        const ratio = dist / wrap._pinchDist;
+        if (Math.abs(ratio - 1) > 0.02) {
+          wrap._pinchDist = dist;
+          pinchZoomAt(Math.max(zoomFloor(), Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2)))), (pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2);
+        }
+        return;
+      }
+      if (!pan || (pan.id != null && e.pointerId !== pan.id)) return;
       wrap.scrollLeft = pan.left - (e.clientX - pan.x);
       wrap.scrollTop = pan.top - (e.clientY - pan.y);
       if (Math.abs(e.clientX - pan.x) + Math.abs(e.clientY - pan.y) > 4) sim.wfLab.userZoom = true;
+      syncCanvasGrid();
     };
-    wrap.onpointerup = () => { pan = null; };
+    const endCanvasPointer = (e) => {
+      canvasPointers.delete(e.pointerId);
+      if (canvasPointers.size < 2) {
+        wrap._pinchDist = 0;
+        endPinch();
+      }
+      if (!pan || pan.id === e.pointerId) pan = null;
+    };
+    wrap.onpointerup = endCanvasPointer;
+    wrap.onpointercancel = endCanvasPointer;
 
     wrap.onwheel = (e) => {
       e.preventDefault();
-      const next = sim.wfLab.zoom + (e.deltaY < 0 ? 0.08 : -0.08);
-      sim.wfLab.zoom = Math.max(zoomFloor(), Math.min(1.6, Number(next.toFixed(2))));
+      if (e.ctrlKey || e.metaKey) {
+        const next = sim.wfLab.zoom + (e.deltaY < 0 ? 0.08 : -0.08);
+        zoomCanvasAt(Math.max(zoomFloor(), Math.min(1.6, Number(next.toFixed(2)))), e.clientX, e.clientY);
+        return;
+      }
+      const sideways = e.shiftKey ? (e.deltaY || e.deltaX) : e.deltaX;
+      const vertical = e.shiftKey ? 0 : e.deltaY;
+      wrap.scrollLeft += sideways;
+      wrap.scrollTop += vertical;
       sim.wfLab.userZoom = true;
-      renderWfLab();
+      syncCanvasGrid();
       updateCanvasChrome(currentTreeLayout());
     };
 
@@ -3742,26 +4298,55 @@
     svg.addEventListener("pointermove", (e) => {
       if (!pointers.has(e.pointerId) || pointers.size < 2) return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      const pts = [...pointers.values()];
-      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      if (!wrap._pinchDist) wrap._pinchDist = dist;
-      const ratio = dist / wrap._pinchDist;
-      if (Math.abs(ratio - 1) > 0.04) {
-        sim.wfLab.zoom = Math.max(zoomFloor(), Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2))));
-        sim.wfLab.userZoom = true;
-        wrap._pinchDist = dist;
-        renderWfLab();
-        updateCanvasChrome(currentTreeLayout());
-      }
     });
     svg.addEventListener("pointerup", (e) => {
       pointers.delete(e.pointerId);
-      if (pointers.size < 2) wrap._pinchDist = 0;
+      if (pointers.size < 2) {
+        wrap._pinchDist = 0;
+        endPinch();
+      }
     });
     svg.addEventListener("pointercancel", (e) => {
       pointers.delete(e.pointerId);
-      if (pointers.size < 2) wrap._pinchDist = 0;
+      if (pointers.size < 2) {
+        wrap._pinchDist = 0;
+        endPinch();
+      }
     });
+    let gestureScale = 1;
+    wrap.addEventListener("gesturestart", (e) => {
+      e.preventDefault();
+      gestureScale = e.scale || 1;
+    });
+    wrap.addEventListener("gesturechange", (e) => {
+      e.preventDefault();
+      const next = (e.scale || 1) / (gestureScale || 1);
+      gestureScale = e.scale || 1;
+      pinchZoomAt(Math.max(zoomFloor(), Math.min(1.6, Number((sim.wfLab.zoom * next).toFixed(2)))), e.clientX || 0, e.clientY || 0);
+    });
+    wrap.addEventListener("touchstart", (e) => {
+      if (!e.touches || e.touches.length < 2) return;
+      const a = e.touches[0];
+      const b = e.touches[1];
+      wrap._touchDist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      beginPinch((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+    }, { passive: true });
+    wrap.addEventListener("touchend", (e) => {
+      if (!e.touches || e.touches.length < 2) endPinch();
+    });
+    wrap.addEventListener("touchcancel", () => endPinch());
+    wrap.addEventListener("touchmove", (e) => {
+      if (!e.touches || e.touches.length < 2 || !wrap._touchDist) return;
+      e.preventDefault();
+      const a = e.touches[0];
+      const b = e.touches[1];
+      const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      const ratio = dist / wrap._touchDist;
+      if (Math.abs(ratio - 1) > 0.02) {
+        wrap._touchDist = dist;
+        pinchZoomAt(Math.max(zoomFloor(), Math.min(1.6, Number((sim.wfLab.zoom * ratio).toFixed(2)))), (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+      }
+    }, { passive: false });
   }
 
   function dropOnNode(targetId, dataTransfer) {
@@ -4018,7 +4603,7 @@
     el.wfZoomControls.hidden = !isVisual;
     if (el.wfLayoutSwitch) el.wfLayoutSwitch.hidden = !isVisual;
     if (el.wfLayoutSelectWrap) el.wfLayoutSelectWrap.hidden = !isVisual;
-    const layoutMode = sim.wfLab.treeLayout || "workflow";
+    const layoutMode = sim.wfLab.treeLayout || "web";
     if (el.wfLayoutSwitch) {
       el.wfLayoutSwitch.querySelectorAll(".wf-layout-btn").forEach((btn) => {
         const on = btn.getAttribute("data-layout") === layoutMode;
@@ -4041,19 +4626,23 @@
       const selNode = WF.findNode(sim.wfLab.tree, sim.wfLab.selectedNodeId) || sim.wfLab.tree;
       sim.wfLab.selectedNodeId = selNode.id;
 
+      sizeCanvasToViewport();
+      syncPaletteDrawer();
       if (sim.wfLab.fitPending && !sim.wfLab.userZoom) fitWebCanvas();
-      const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "workflow", { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG });
+      const layout = currentTreeLayout();
       if (!sim.wfLab.userZoom && sim.wfLab.fitMode !== "all" && el.wfVisualWrap) {
         const avail = canvasAvail();
         const policy = TC.autoFitPolicy
           ? TC.autoFitPolicy(layout, avail.w, avail.h, window.innerWidth <= 900, minimapInset())
           : { zoom: Math.min(1, avail.w / Math.max(1, layout.width), avail.h / Math.max(1, layout.height)) };
-        const nextZoom = Number(Math.min(1, policy.zoom).toFixed(2));
+        const nextZoom = Number(Math.max(fitFloor(), Math.min(1, policy.zoom)).toFixed(2));
         if (nextZoom !== sim.wfLab.zoom) {
           sim.wfLab.zoom = nextZoom;
           sim.wfLab.fitPending = true;
         }
       }
+      placeCanvas(layout);
+      renderedSpiderLayout = layout;
       TC.renderSvg(el.wfVisualSvg, layout, {
         statuses: statuses,
         messages: messages,
@@ -4063,27 +4652,35 @@
         catalog: WF.NODE_CATALOG,
         zoom: sim.wfLab.zoom,
         collapsed: sim.wfLab.collapsed,
-        layoutMode: sim.wfLab.treeLayout || "workflow",
+        layoutMode: sim.wfLab.treeLayout || "web",
       });
       el.vcZoomLabel.textContent = Math.round(sim.wfLab.zoom * 100) + "%";
 
       bindWebCanvas(layout);
       bindMinimap();
+      sizeCanvasToViewport();
+      sizeCanvasToViewport();
+      syncPaletteDrawer();
+      syncBriefLine();
+      requestAnimationFrame(() => syncPaletteDrawer());
       if (!wrapScrollBound) {
         wrapScrollBound = true;
-        el.wfVisualWrap.addEventListener("scroll", () => updateCanvasChrome(currentTreeLayout()));
+        el.wfVisualWrap.addEventListener("scroll", () => {
+          syncCanvasGrid();
+          updateCanvasChrome(currentTreeLayout());
+        });
       }
       if (!sim.wfLab.userZoom && el.wfVisualWrap && !sim.wfLab.refitQueued) {
         sim.wfLab.refitQueued = true;
         requestAnimationFrame(() => {
           sim.wfLab.refitQueued = false;
-          if (sim.wfLab.userZoom || sim.wfLab.fitMode === "all" || !el.wfVisualWrap) return;
+          if (sim.wfLab.userZoom || sim.wfLab.cardDrag || sim.wfLab.fitMode === "all" || !el.wfVisualWrap) return;
           const fitted = currentTreeLayout();
           const avail = canvasAvail();
           const policy = TC.autoFitPolicy
             ? TC.autoFitPolicy(fitted, avail.w, avail.h, window.innerWidth <= 900, minimapInset())
             : { zoom: Math.min(1, avail.w / Math.max(1, fitted.width), avail.h / Math.max(1, fitted.height)) };
-          const nextZoom = Number(Math.min(1, policy.zoom).toFixed(2));
+          const nextZoom = Number(Math.max(fitFloor(), Math.min(1, policy.zoom)).toFixed(2));
           if (nextZoom !== sim.wfLab.zoom) {
             sim.wfLab.zoom = nextZoom;
             renderWfLab();
@@ -4094,6 +4691,10 @@
       }
       if (!sim.wfLab.userZoom && layout.nodes[0] && el.wfVisualWrap) {
         panTreeIntoView(layout);
+      }
+      if (spiderLayoutFresh) {
+        spiderLayoutFresh = false;
+        guardRenderedSpider();
       }
 
       // Failure callout banner under visual canvas
@@ -4327,11 +4928,15 @@
       showLab(name === "simulator" ? "workflow" : name);
     },
     openModal(name) {
+      document.querySelectorAll("details.actions-menu[open]").forEach((menu) => { menu.open = false; });
       if (name === "config") openConfigModal();
       else openBenchmarkModal();
     },
     activeElement() {
       return document.activeElement;
+    },
+    modalOpener() {
+      return modalOpenerEl || document.activeElement;
     },
   });
 
@@ -4352,12 +4957,26 @@
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
+    const drawer = document.querySelector(".wf-palette-wrap");
+    if (drawer && drawer.classList.contains("is-open")) {
+      closePaletteDrawer();
+      return;
+    }
     const state = viewManager.getState();
     if (state.currentView === "config" || state.currentView === "benchmark") {
       viewManager.closeModal();
+      restoreModalFocus();
       return;
     }
     if (el.notesDrawer && el.notesDrawer.classList.contains("open")) closeDrawer();
+    document.querySelectorAll("details.actions-menu[open]").forEach((menu) => {
+      menu.open = false;
+    });
+    const panelView = viewManager.getState().currentView;
+    if (panelView === "ai" || panelView === "parts" || panelView === "recovery") {
+      setView("simulator");
+      restoreModalFocus();
+    }
   });
 
   function showLab(id) {
@@ -4447,6 +5066,9 @@
         document.body.classList.remove("jobs-open");
         if (hero) hero.hidden = false;
         loadWfLab(job.id, false);
+        const labPanel = document.querySelector(".wf-lab-panel");
+        if (labPanel) labPanel.classList.add("brief-collapsed");
+        syncBriefLine();
         setView("simulator");
       });
     }
@@ -4602,17 +5224,98 @@
   }
 
   // v7: Visual Canvas Zoom & Fit View
-  el.btnVcZoomOut.addEventListener("click", () => {
-    sim.wfLab.zoom = Math.max(zoomFloor(), Number((sim.wfLab.zoom - 0.1).toFixed(2)));
+  let pinchAnchor = null;
+  function worldPointAt(clientX, clientY) {
+    const svg = el.wfVisualSvg;
+    if (!svg) return null;
+    const box = svg.getBoundingClientRect();
+    const viewW = svg.viewBox && svg.viewBox.baseVal ? svg.viewBox.baseVal.width : 0;
+    const zoom = viewW ? box.width / viewW : (sim.wfLab.zoom || 1);
+    return {
+      x: (clientX - box.left) / zoom,
+      y: (clientY - box.top) / zoom,
+    };
+  }
+  function beginPinch(clientX, clientY) {
+    pinchActive = true;
+    pinchLayout = treeLayoutCache && treeLayoutCache.layout ? treeLayoutCache.layout : currentTreeLayout();
+    pinchAnchor = worldPointAt(clientX, clientY);
+    pinchMid = { x: clientX, y: clientY };
+  }
+  function anchorPinch(clientX, clientY) {
+    const wrap = el.wfVisualWrap;
+    const svg = el.wfVisualSvg;
+    if (!wrap || !svg || !pinchAnchor) return;
+    const viewW = svg.viewBox && svg.viewBox.baseVal ? svg.viewBox.baseVal.width : 0;
+    const zoom = viewW ? svg.getBoundingClientRect().width / viewW : (sim.wfLab.zoom || 1);
+    const box = svg.getBoundingClientRect();
+    wrap.scrollLeft += (box.left + pinchAnchor.x * zoom) - clientX;
+    wrap.scrollTop += (box.top + pinchAnchor.y * zoom) - clientY;
+  }
+  function pinchZoomAt(nextZoom, clientX, clientY) {
+    const wrap = el.wfVisualWrap;
+    if (!wrap) return;
+    if (!pinchAnchor) beginPinch(clientX, clientY);
+    pinchMid = { x: clientX, y: clientY };
+    const zoom = Math.max(zoomFloor(), Math.min(1.6, nextZoom));
+    sim.wfLab.zoom = zoom;
+    sim.wfLab.userZoom = true;
+    const layout = pinchLayout || currentTreeLayout();
+    if (layout && el.wfVisualSvg) {
+      el.wfVisualSvg.style.width = Math.round(layout.width * zoom) + "px";
+      el.wfVisualSvg.style.height = Math.round(layout.height * zoom) + "px";
+      placeCanvas(layout);
+    }
+    anchorPinch(clientX, clientY);
+    syncCanvasGrid();
+    updateCanvasChrome(layout);
+    if (el.vcZoomLabel) el.vcZoomLabel.textContent = Math.round(sim.wfLab.zoom * 100) + "%";
+  }
+  function endPinch() {
+    if (!pinchActive) return;
+    const anchor = pinchAnchor;
+    const mid = pinchMid;
+    pinchActive = false;
+    pinchLayout = null;
+    pinchAnchor = anchor;
+    if (anchor && mid) {
+      pinchAnchor = anchor;
+      anchorPinch(mid.x, mid.y);
+    }
+    pinchAnchor = null;
+    pinchMid = null;
+  }
+  function zoomCanvasAt(nextZoom, clientX, clientY) {
+    const wrap = el.wfVisualWrap;
+    const layout = currentTreeLayout();
+    if (!wrap || !layout) return;
+    const oldZoom = sim.wfLab.zoom || 1;
+    const rect = wrap.getBoundingClientRect();
+    const cx = clientX - rect.left;
+    const cy = clientY - rect.top;
+    const before = canvasBounds(layout) || { offsetX: 0, offsetY: 0 };
+    const layoutX = (wrap.scrollLeft + cx - before.offsetX) / oldZoom;
+    const layoutY = (wrap.scrollTop + cy - before.offsetY) / oldZoom;
+    sim.wfLab.zoom = nextZoom;
     sim.wfLab.userZoom = true;
     renderWfLab();
+    const after = canvasBounds(currentTreeLayout()) || before;
+    wrap.scrollLeft = Math.max(0, after.offsetX + layoutX * nextZoom - cx);
+    wrap.scrollTop = Math.max(0, after.offsetY + layoutY * nextZoom - cy);
+    syncCanvasGrid();
     updateCanvasChrome(currentTreeLayout());
+    if (el.vcZoomLabel) el.vcZoomLabel.textContent = Math.round(sim.wfLab.zoom * 100) + "%";
+  }
+
+  el.btnVcZoomOut.addEventListener("click", () => {
+    const wrap = el.wfVisualWrap;
+    const rect = wrap.getBoundingClientRect();
+    zoomCanvasAt(Math.max(zoomFloor(), Number((sim.wfLab.zoom - 0.1).toFixed(2))), rect.left + wrap.clientWidth / 2, rect.top + wrap.clientHeight / 2);
   });
   el.btnVcZoomIn.addEventListener("click", () => {
-    sim.wfLab.zoom = Math.min(1.6, Number((sim.wfLab.zoom + 0.1).toFixed(2)));
-    sim.wfLab.userZoom = true;
-    renderWfLab();
-    updateCanvasChrome(currentTreeLayout());
+    const wrap = el.wfVisualWrap;
+    const rect = wrap.getBoundingClientRect();
+    zoomCanvasAt(Math.min(1.6, Number((sim.wfLab.zoom + 0.1).toFixed(2))), rect.left + wrap.clientWidth / 2, rect.top + wrap.clientHeight / 2);
   });
   el.btnVcFit.addEventListener("click", () => {
     if (!TC || !sim.wfLab.tree || !el.wfVisualWrap) return;
@@ -4622,7 +5325,85 @@
     panTreeIntoView(layout);
     if (el.vcZoomLabel) el.vcZoomLabel.textContent = Math.round(sim.wfLab.zoom * 100) + "%";
   });
-  const relayoutBtn = document.getElementById("btn-vc-relayout");
+    const briefLine = document.getElementById("wf-brief-line");
+    if (briefLine) {
+      briefLine.addEventListener("click", () => {
+        const panel = document.querySelector(".wf-lab-panel");
+        if (panel) panel.classList.remove("brief-collapsed");
+        briefLine.hidden = true;
+        sizeCanvasToViewport();
+        scheduleCanvasReveal();
+      });
+    }
+    const addStepBtn = document.getElementById("btn-add-step");
+    if (addStepBtn) {
+      addStepBtn.addEventListener("click", () => {
+        const drawer = document.querySelector(".wf-palette-wrap");
+        if (!drawer) return;
+        const keepY = window.scrollY;
+        const wrap = el.wfVisualWrap;
+        palettePinned = true;
+        const opening = !drawer.classList.contains("is-open");
+        drawer.classList.toggle("is-open");
+        if (opening && compactPicker()) {
+          const panel = document.querySelector(".wf-lab-panel");
+          if (panel) panel.classList.add("brief-collapsed");
+          syncBriefLine();
+        }
+        syncPaletteDrawer();
+        sizeCanvasToViewport();
+        scheduleCanvasReveal(sim.wfLab.selectedNodeId);
+        window.scrollTo(0, keepY);
+        if (wrap) {
+          const box = wrap.getBoundingClientRect();
+          if (box.bottom < 80 || box.top > viewportHeight() - 80) wrap.scrollIntoView({ block: "nearest" });
+        }
+      });
+    }
+    let paletteTap = null;
+    document.addEventListener("pointerdown", (e) => {
+      const drawer = document.querySelector(".wf-palette-wrap");
+      if (!drawer || !drawer.classList.contains("is-open")) return;
+      if (drawer.contains(e.target)) return;
+      if (e.target.closest && e.target.closest("#btn-add-step, #more-menu, .actions-menu, .modal, .modal-backdrop")) return;
+      paletteTap = { x: e.clientX, y: e.clientY };
+    });
+    document.addEventListener("pointerup", (e) => {
+      if (!paletteTap) return;
+      const moved = Math.abs(e.clientX - paletteTap.x) + Math.abs(e.clientY - paletteTap.y);
+      paletteTap = null;
+      if (moved > 8) return;
+      const drawer = document.querySelector(".wf-palette-wrap");
+      if (!drawer || !drawer.classList.contains("is-open")) return;
+      if (drawer.contains(e.target)) return;
+      if (e.target.closest && e.target.closest("#btn-add-step, #more-menu, .actions-menu, .modal, .modal-backdrop")) return;
+      closePaletteDrawer();
+    });
+    const floorThumbBtn = document.getElementById("btn-floor-thumb");
+    if (floorThumbBtn) {
+      floorThumbBtn.addEventListener("click", () => {
+        let collapsed = false;
+        try { collapsed = localStorage.getItem("amrsim.panel.floor") === "0"; } catch (_) {}
+        try { localStorage.setItem("amrsim.panel.floor", collapsed ? "1" : "0"); } catch (_) {}
+        applyFloorThumb();
+        sim.wfLab.fitPending = true;
+        sim.wfLab.userZoom = false;
+        renderWfLab();
+      });
+    }
+    const shakeBtn = document.getElementById("btn-vc-shake");
+    if (shakeBtn) {
+      shakeBtn.addEventListener("click", () => {
+        const next = webSeed() + 1;
+        try { localStorage.setItem(webSeedKey(), String(next)); } catch (_) {}
+        safeStorageRemove(treePosKey());
+        sim.wfLab.fitPending = true;
+        sim.wfLab.userZoom = false;
+        renderWfLab();
+      });
+    }
+    applyFloorThumb();
+    const relayoutBtn = document.getElementById("btn-vc-relayout");
   if (relayoutBtn) {
     relayoutBtn.addEventListener("click", () => {
       safeStorageRemove(treePosKey());
@@ -4637,8 +5418,8 @@
   }
 
   function applyTreeLayout(mode, animate) {
-    const next = mode === "web" || mode === "bracket" ? mode : "workflow";
-    if (next === (sim.wfLab.treeLayout || "workflow") && !animate) {
+    const next = mode === "workflow" || mode === "bracket" ? mode : "web";
+    if (next === (sim.wfLab.treeLayout || "web") && !animate) {
       renderWfLab();
       return;
     }
@@ -4676,7 +5457,7 @@
         const from = layout.byId[path.getAttribute("data-from")];
         const to = layout.byId[path.getAttribute("data-to")];
         if (!from || !to) return;
-        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", next, layout.nodes, layout.edges, layout.orient));
+        path.setAttribute("d", TC.edgePath(from, to, path.getAttribute("data-port") || "success", next, layout.nodes, layout.edges, layout.orient, sim.wfLab.zoom || 1));
       });
       if (t < 1) {
         requestAnimationFrame(tick);
@@ -4790,6 +5571,9 @@
         if (!imported || !imported.type) throw new Error("Invalid tree");
         sim.wfLab.tree = WF.cloneTree(imported);
         sim.wfLab.selectedParentId = sim.wfLab.tree.id;
+        sim.wfLab.fitPending = true;
+        sim.wfLab.fitMode = "auto";
+        sim.wfLab.userZoom = false;
         resetWfRunner();
         showToast("Imported custom Behavior Tree JSON!");
       } catch (_) {
@@ -4806,6 +5590,9 @@
       renderWfLab();
       return;
     }
+    const labPanel = document.querySelector(".wf-lab-panel");
+    if (labPanel) labPanel.classList.add("brief-collapsed");
+    syncBriefLine();
     if (!sim.wfLab.runner) resetWfRunner();
     const st = sim.wfLab.runner.getStatus();
     if (st === "SUCCESS" || st === "FAILURE") resetWfRunner();
@@ -5229,7 +6016,10 @@
   refreshPartDropdowns();
 
   // v8.0: Parts & QPC panel
-  el.btnOpenParts.addEventListener("click", () => setView("parts"));
+  el.btnOpenParts.addEventListener("click", () => {
+    modalOpenerEl = el.btnOpenParts;
+    setView("parts");
+  });
   el.btnCloseParts.addEventListener("click", () => restorePreviousView());
   el.btnDispatchPartsWave.addEventListener("click", dispatchPartsWave);
   el.btnPartsReset.addEventListener("click", () => {
@@ -5559,8 +6349,14 @@
     renderAiLab();
   }
 
-  el.btnOpenAiLab.addEventListener("click", () => setView("ai"));
-  el.btnCloseAiLab.addEventListener("click", () => restorePreviousView());
+  el.btnOpenAiLab.addEventListener("click", () => {
+    modalOpenerEl = el.btnOpenAiLab;
+    setView("ai");
+  });
+  el.btnCloseAiLab.addEventListener("click", () => {
+    restorePreviousView();
+    restoreModalFocus();
+  });
   el.btnAiPresetNaive.addEventListener("click", () => {
     sim.aiLab.config = AIDISP.getPresetConfig("naive");
     sim.aiLab.lastRun = null;
@@ -6168,7 +6964,10 @@
       if (RECOVERY) RECOVERY.open();
     }
   }
-  if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => setView("recovery"));
+  if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => {
+    modalOpenerEl = el.btnOpenRecoveryLab;
+    setView("recovery");
+  });
   document.addEventListener("amr-panel-toggle", (e) => {
     const grid = document.querySelector(".wf-workspace-grid");
     if (grid && window.AMRPanels) grid.classList.toggle("palette-rail", !window.AMRPanels.isOpen("wf-palette"));
@@ -6189,19 +6988,52 @@
   });
 
   let treeResizeTimer = 0;
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", () => {
+      if (!sim.wfLab.tree || sim.wfLab.viewMode !== "visual") return;
+      sizeCanvasToViewport();
+      syncPaletteDrawer();
+      revealCanvasCards(sim.wfLab.selectedNodeId);
+    });
+  }
   window.addEventListener("resize", () => {
     window.clearTimeout(treeResizeTimer);
     treeResizeTimer = window.setTimeout(() => {
-      if (!sim.wfLab.tree || sim.wfLab.viewMode !== "visual" || sim.wfLab.userZoom) return;
-      sim.wfLab.fitPending = true;
-      sim.wfLab.fitMode = "auto";
+      if (!sim.wfLab.tree || sim.wfLab.viewMode !== "visual") return;
+      resetDrawerGeometry();
+      sizeCanvasToViewport();
+      if (!sim.wfLab.userZoom) {
+        sim.wfLab.fitPending = true;
+        sim.wfLab.fitMode = "auto";
+      }
       renderWfLab();
     }, 160);
   });
 
+    if (typeof ResizeObserver === "function") {
+    let canvasObserveQueued = false;
+    let lastCanvasBox = "";
+    const canvasLayoutObserver = new ResizeObserver(() => {
+      if (canvasObserveQueued) return;
+      canvasObserveQueued = true;
+      requestAnimationFrame(() => {
+        canvasObserveQueued = false;
+        if (!sim.wfLab.tree || sim.wfLab.viewMode !== "visual" || !el.wfVisualWrap || el.wfVisualWrap.hidden) return;
+        const box = Math.round(el.wfVisualWrap.clientWidth) + "x" + Math.round(viewportHeight()) + "x" + Math.round(el.wfVisualWrap.getBoundingClientRect().top);
+        if (box === lastCanvasBox) return;
+        lastCanvasBox = box;
+        sizeCanvasToViewport();
+        syncPaletteDrawer();
+      });
+    });
+    const labPanel = document.querySelector(".wf-lab-panel");
+    if (labPanel) canvasLayoutObserver.observe(labPanel);
+    canvasLayoutObserver.observe(document.documentElement);
+  }
+
   const workspaceGrid = document.querySelector(".wf-workspace-grid");
   if (workspaceGrid && window.AMRPanels) workspaceGrid.classList.toggle("palette-rail", !window.AMRPanels.isOpen("wf-palette"));
-  addLog("info", "sync", "Sonic T3L2 workflow simulator v12.0.0 ready. Pick a job, build the tree, and run it. The robot does only what the tree says.");
+  addLog("info", "sync", "Sonic T3L2 workflow simulator v12.0.1 ready. Pick a job, build the tree, and run it. The robot does only what the tree says.");
   renderAll();
   requestAnimationFrame(tick);
 })();

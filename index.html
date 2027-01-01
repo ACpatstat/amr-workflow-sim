@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Sonic T3L2 AMR Workflow Simulator v12.0.0</title>
+  <title>Sonic T3L2 AMR Workflow Simulator v12.0.1</title>
   <meta name="description" content="Interactive Sonic T3L2 multi-AMR industrial SCADA/HMI simulator with dynamic A* obstacle rerouting, live Floor Layout Editor, Shift Timeline Incident Replay, Conveyor PLC I/O monitor, AI Fleet Copilot, and VDA 5050 MQTT/WebSocket Broker Bridge." />
   <link rel="stylesheet" href="styles.css" />
   <link rel="icon" href="data:," />
@@ -25,7 +25,7 @@
         <div>
           <div class="brand-row">
             <h1>Sonic T3L2 AMR Fleet Simulator</h1>
-            <span class="ver-badge">v12.0.0</span>
+            <span class="ver-badge">v12.0.1</span>
             <span class="model-badge">Sonic T3L2</span>
           </div>
         </div>
@@ -193,6 +193,7 @@
           </div>
         </div>
 
+        <button type="button" id="wf-brief-line" class="wf-brief-line" hidden></button>
         <div class="wf-brief-grid" data-panel="wf-brief">
           <div class="wf-brief-card" id="job-brief-card">
             <div class="wf-brief-top">
@@ -232,7 +233,7 @@
 
         <!-- MAIN 2-COLUMN BUILDER + BLACKBOARD -->
         <div class="wf-workspace-grid">
-          <div class="wf-palette-wrap" data-panel="wf-palette">
+          <div class="wf-palette-wrap palette-drawer" data-panel="wf-palette">
             <div id="wf-palette" class="wf-palette"></div>
           </div>
           <!-- TREE -->
@@ -245,14 +246,14 @@
               </div>
               <div class="wf-layout-switch" id="wf-layout-switch" role="group" aria-label="Layout">
                 <span class="wf-layout-label">Layout</span>
-                <button type="button" class="wf-layout-btn active" data-layout="workflow" aria-pressed="true">Workflow</button>
-                <button type="button" class="wf-layout-btn" data-layout="web" aria-pressed="false">Spider web</button>
+                <button type="button" class="wf-layout-btn active" data-layout="web" aria-pressed="true">Spider web</button>
+                <button type="button" class="wf-layout-btn" data-layout="workflow" aria-pressed="false">Workflow</button>
                 <button type="button" class="wf-layout-btn" data-layout="bracket" aria-pressed="false">Bracket</button>
               </div>
               <label class="wf-layout-select-wrap" id="wf-layout-select-wrap">Layout
                 <select id="wf-layout-select" aria-label="Layout">
-                  <option value="workflow">Workflow</option>
                   <option value="web">Spider web</option>
+                  <option value="workflow">Workflow</option>
                   <option value="bracket">Bracket</option>
                 </select>
               </label>
@@ -262,6 +263,9 @@
                 <button id="btn-vc-zoom-in" class="bt-act-btn" type="button" title="Zoom In">+</button>
                 <button id="btn-vc-fit" class="btn btn-ghost btn-sm" type="button" style="padding:3px 7px;font-size:10.5px;">Fit View</button>
                 <button id="btn-vc-relayout" class="btn btn-ghost btn-sm" type="button" style="padding:3px 7px;font-size:10.5px;">Re-layout</button>
+                <button id="btn-vc-shake" class="btn btn-ghost btn-sm" type="button" style="padding:3px 7px;font-size:10.5px;">Shake</button>
+                <button id="btn-add-step" class="btn btn-secondary btn-sm" type="button" style="padding:3px 7px;font-size:10.5px;">+ Add step</button>
+                <button id="btn-floor-thumb" class="btn btn-ghost btn-sm" type="button" style="padding:3px 7px;font-size:10.5px;">Floor</button>
                 <button type="button" id="wf-map-toggle" class="wf-map-toggle" hidden>Map</button>
               </div>
               <span id="wf-parent-label" class="mono small-muted">Target parent: SEQUENCE (Root)</span>
@@ -271,7 +275,9 @@
             <div class="wf-visual-stage" id="wf-visual-stage">
               <div id="wf-visual-wrap" class="wf-visual-wrap">
                 <div id="wf-canvas-placeholder" class="wf-canvas-placeholder">Drag a step here</div>
-                <svg id="wf-visual-svg" class="wf-visual-svg" role="img" aria-label="Visual Behavior Tree Node and Wire Flowchart"></svg>
+                <div id="wf-canvas-sizer" class="wf-canvas-sizer">
+                  <svg id="wf-visual-svg" class="wf-visual-svg" role="img" aria-label="Visual Behavior Tree Node and Wire Flowchart"></svg>
+                </div>
               </div>
               <div class="wf-edge-fade wf-edge-fade-left" hidden></div>
               <div class="wf-edge-fade wf-edge-fade-right" hidden></div>
@@ -1263,7 +1269,7 @@
   <aside id="notes-drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
     <div class="drawer-header">
       <div>
-        <span class="tag">ARCHITECTURE BRIEF · v12.0.0 · SONIC T3L2</span>
+        <span class="tag">ARCHITECTURE BRIEF · v12.0.1 · SONIC T3L2</span>
         <h2 id="drawer-title">Factory faults a workflow can hit</h2>
       </div>
       <button id="btn-close-notes" class="btn btn-ghost" type="button" aria-label="Close Engineering Notes">&times;</button>
