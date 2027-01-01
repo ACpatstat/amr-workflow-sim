@@ -148,6 +148,7 @@ html, body {
 /* LAB + LIVE FLOOR */
 body.jobs-open main,
 body.jobs-open #learn-modes-section { display: none; }
+body.jobs-mode:not(.jobs-open) main.workspace { display: none; }
 body.jobs-mode #btn-wf-pause,
 body.jobs-mode .fleet-sim-label,
 body.jobs-mode #sim-controls-bar,
@@ -2324,6 +2325,9 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
   font-weight: 700;
   padding: 8px 0;
 }
+.learn-modes-section:not([open]) > :not(summary) {
+  display: none;
+}
 .wf-node-expand {
   margin: 8px 0;
   padding: 10px;
@@ -2526,6 +2530,9 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
   border-radius: 8px;
   min-width: 180px;
 }
+.actions-menu:not([open]) > .actions-menu-list {
+  display: none;
+}
 .kpi-line {
   margin: 8px 0 0;
   font-family: var(--mono);
@@ -2599,7 +2606,7 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
   position: absolute;
   left: 12px;
   top: var(--palette-top, 96px);
-  bottom: 12px;
+  bottom: auto;
   width: min(280px, 78%);
   z-index: 6;
   overflow: auto;
@@ -2663,10 +2670,13 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
 }
 .hero-workbench .wf-workspace-grid { align-items: start; }
 .hero-workbench .wf-editor-col,
-.hero-workbench .wf-palette-wrap,
 .hero-workbench .wf-inspector-col {
   align-self: start;
   height: auto;
+  min-width: 0;
+}
+.hero-workbench .wf-palette-wrap {
+  align-self: start;
   min-width: 0;
 }
 .wf-visual-stage {

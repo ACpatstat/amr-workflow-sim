@@ -3420,14 +3420,16 @@
     const open = palettePinned ? drawer.classList.contains("is-open") : onlyRoot;
     drawer.classList.toggle("is-open", open);
     const stage = document.getElementById("wf-visual-stage");
-    const grid = document.querySelector(".wf-workspace-grid");
     if (stage) {
+      const host = drawer.offsetParent || document.querySelector(".wf-workspace-grid") || stage;
+      drawer.style.position = "absolute";
+      const hostBox = host.getBoundingClientRect();
       const stageBox = stage.getBoundingClientRect();
-      drawer.style.position = "fixed";
-      drawer.style.top = stageBox.top + "px";
-      drawer.style.left = stageBox.left + "px";
+      drawer.style.top = Math.round(stageBox.top - hostBox.top + (host.scrollTop || 0)) + "px";
+      drawer.style.left = Math.round(stageBox.left - hostBox.left + (host.scrollLeft || 0)) + "px";
       drawer.style.height = Math.max(180, stageBox.height) + "px";
       drawer.style.bottom = "auto";
+      drawer.style.right = "auto";
     }
     if (stage) stage.classList.toggle("drawer-open", open);
     if (open && drawer) {
@@ -4235,7 +4237,7 @@
         const policy = TC.autoFitPolicy
           ? TC.autoFitPolicy(layout, avail.w, avail.h, window.innerWidth <= 900, minimapInset())
           : { zoom: Math.min(1, avail.w / Math.max(1, layout.width), avail.h / Math.max(1, layout.height)) };
-        const nextZoom = Number(Math.min(1, policy.zoom).toFixed(2));
+        const nextZoom = Number(Math.max(fitFloor(), Math.min(1, policy.zoom)).toFixed(2));
         if (nextZoom !== sim.wfLab.zoom) {
           sim.wfLab.zoom = nextZoom;
           sim.wfLab.fitPending = true;
@@ -4278,7 +4280,7 @@
           const policy = TC.autoFitPolicy
             ? TC.autoFitPolicy(fitted, avail.w, avail.h, window.innerWidth <= 900, minimapInset())
             : { zoom: Math.min(1, avail.w / Math.max(1, fitted.width), avail.h / Math.max(1, fitted.height)) };
-          const nextZoom = Number(Math.min(1, policy.zoom).toFixed(2));
+          const nextZoom = Number(Math.max(fitFloor(), Math.min(1, policy.zoom)).toFixed(2));
           if (nextZoom !== sim.wfLab.zoom) {
             sim.wfLab.zoom = nextZoom;
             renderWfLab();
@@ -5060,6 +5062,9 @@
         if (!imported || !imported.type) throw new Error("Invalid tree");
         sim.wfLab.tree = WF.cloneTree(imported);
         sim.wfLab.selectedParentId = sim.wfLab.tree.id;
+        sim.wfLab.fitPending = true;
+        sim.wfLab.fitMode = "auto";
+        sim.wfLab.userZoom = false;
         resetWfRunner();
         showToast("Imported custom Behavior Tree JSON!");
       } catch (_) {

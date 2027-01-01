@@ -180,8 +180,11 @@
     const gapX = Math.min(to.x - 18, Math.max(from.x + from.w + 18, midX));
     const gapY = Math.min(to.y - 16, Math.max(from.y + from.h + 16, midY));
     const list = nodes || [];
+    const blockers = list.filter((node) => node.id !== from.id && node.id !== to.id);
     const leftGutter = Math.min.apply(null, list.map((node) => node.x)) - 22;
     const rightGutter = Math.max.apply(null, list.map((node) => node.x + node.w)) + 22;
+    const topGutter = Math.min.apply(null, list.map((node) => node.y)) - 22;
+    const botGutter = Math.max.apply(null, list.map((node) => node.y + node.h)) + 22;
     const exitFrom = outwardFrom(from, start, 14);
     const exitTo = outwardFrom(to, end, 14);
     const candidates = prefer === "bracket-down"
@@ -203,9 +206,11 @@
             [start, { x: midX, y: start.y }, { x: midX, y: end.y }, end],
             [start, exitFrom, { x: leftGutter, y: exitFrom.y }, { x: leftGutter, y: exitTo.y }, exitTo, end],
             [start, exitFrom, { x: rightGutter, y: exitFrom.y }, { x: rightGutter, y: exitTo.y }, exitTo, end],
+            [start, exitFrom, { x: exitFrom.x, y: topGutter }, { x: exitTo.x, y: topGutter }, exitTo, end],
+            [start, exitFrom, { x: exitFrom.x, y: botGutter }, { x: exitTo.x, y: botGutter }, exitTo, end],
           ];
     for (let i = 0; i < candidates.length; i++) {
-      if (!pathHitsCards(candidates[i], list)) return polyPath(candidates[i]);
+      if (!pathHitsCards(candidates[i], blockers)) return polyPath(candidates[i]);
     }
     const below = Math.max.apply(null, list.map((node) => node.y + node.h)) + 28;
     function clearVertical(preferred, y0, y1) {
@@ -213,7 +218,7 @@
         const offsets = step === 0 ? [0] : [step * 10, -step * 10];
         for (let o = 0; o < offsets.length; o++) {
           const x = preferred + offsets[o];
-          const blocked = list.some((card) => segmentEntersCard({ x: x, y: y0 }, { x: x, y: y1 }, card));
+          const blocked = blockers.some((card) => segmentEntersCard({ x: x, y: y0 }, { x: x, y: y1 }, card));
           if (!blocked) return x;
         }
       }
@@ -231,7 +236,78 @@
       exitTo,
       end,
     ];
+    if (!pathHitsCards(fallback, blockers)) return polyPath(fallback);
+    const around = [
+      [start, exitFrom, { x: leftGutter, y: exitFrom.y }, { x: leftGutter, y: botGutter }, { x: rightGutter, y: botGutter }, { x: rightGutter, y: exitTo.y }, exitTo, end],
+      [start, exitFrom, { x: rightGutter, y: exitFrom.y }, { x: rightGutter, y: botGutter }, { x: leftGutter, y: botGutter }, { x: leftGutter, y: exitTo.y }, exitTo, end],
+      [start, exitFrom, { x: exitFrom.x, y: topGutter }, { x: leftGutter, y: topGutter }, { x: leftGutter, y: botGutter }, { x: exitTo.x, y: botGutter }, exitTo, end],
+    ];
+    for (let i = 0; i < around.length; i++) {
+      if (!pathHitsCards(around[i], blockers)) return polyPath(around[i]);
+    }
     return polyPath(fallback);
+  }
+
+  function edgeHitsOthers(edge, byId, nodes) {
+    const from = byId[edge.fromId];
+    const to = byId[edge.toId];
+    if (!from || !to) return [];
+    const samples = pathSamples(edge.d);
+    return (nodes || []).filter((card) => {
+      if (card.id === from.id || card.id === to.id) return false;
+      for (let s = 0; s < samples.length - 1; s++) {
+        if (segmentEntersCard(samples[s], samples[s + 1], card)) return true;
+      }
+      return false;
+    });
+  }
+
+  function clearWebEdges(nodes, edges, byId) {
+    for (let pass = 0; pass < 16; pass++) {
+      edges.forEach((edge) => {
+        const from = byId[edge.fromId];
+        const to = byId[edge.toId];
+        if (!from || !to) return;
+        edge.d = edgePath(from, to, "success", "web", nodes, edges, "right");
+        const others = nodes.filter((card) => card.id !== from.id && card.id !== to.id);
+        if (pathHitsCards(pathSamples(edge.d), others)) edge.d = routeAround(from, to, nodes, "web");
+      });
+      let moved = false;
+      edges.forEach((edge) => {
+        const hits = edgeHitsOthers(edge, byId, nodes);
+        if (!hits.length) return;
+        const from = byId[edge.fromId];
+        const to = byId[edge.toId];
+        const dx = (to.x + to.w / 2) - (from.x + from.w / 2);
+        const dy = (to.y + to.h / 2) - (from.y + from.h / 2);
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        hits.forEach((card) => {
+          if (card.locked) return;
+          const side = hashId(card.id + ":" + pass) >= 0.5 ? 1 : -1;
+          card.x += nx * 42 * side;
+          card.y += ny * 42 * side;
+          moved = true;
+        });
+      });
+      if (!moved) return;
+      separateCards(nodes, {}, 28);
+      let minX = Infinity;
+      let minY = Infinity;
+      nodes.forEach((item) => {
+        minX = Math.min(minX, item.x);
+        minY = Math.min(minY, item.y);
+      });
+      const shiftX = minX < PAD ? PAD - minX : 0;
+      const shiftY = minY < PAD ? PAD - minY : 0;
+      if (shiftX || shiftY) {
+        nodes.forEach((item) => {
+          item.x += shiftX;
+          item.y += shiftY;
+        });
+      }
+    }
   }
 
   function edgePath(from, to, port, mode, nodes, edges, orient) {
@@ -584,24 +660,14 @@
     const nx = -dy / len;
     const ny = dx / len;
     const bend = 28 + (hashId(from.id + ">" + to.id) - 0.5) * 36;
+    const others = (nodes || []).filter((card) => card.id !== from.id && card.id !== to.id);
     for (let step = 0; step < 16; step++) {
       const side = step % 2 === 0 ? 1 : -1;
       const mag = bend + Math.floor(step / 2) * 22;
       const cx = mx + nx * mag * side;
       const cy = my + ny * mag * side;
-      const samples = [];
-      for (let s = 0; s <= 10; s++) {
-        const t = s / 10;
-        const u = 1 - t;
-        samples.push({
-          x: u * u * start.x + 2 * u * t * cx + t * t * end.x,
-          y: u * u * start.y + 2 * u * t * cy + t * t * end.y,
-        });
-      }
-      const others = (nodes || []).filter((card) => card.id !== from.id && card.id !== to.id);
-      if (!pathHitsCards(samples, others)) {
-        return "M " + start.x.toFixed(1) + " " + start.y.toFixed(1) + " Q " + cx.toFixed(1) + " " + cy.toFixed(1) + " " + end.x.toFixed(1) + " " + end.y.toFixed(1);
-      }
+      const d = "M " + start.x.toFixed(1) + " " + start.y.toFixed(1) + " Q " + cx.toFixed(1) + " " + cy.toFixed(1) + " " + end.x.toFixed(1) + " " + end.y.toFixed(1);
+      if (!pathHitsCards(pathSamples(d), others)) return d;
     }
     return routeAround(from, to, nodes, "web");
   }
@@ -705,10 +771,23 @@
       maxY = Math.max(maxY, box.y + box.h + PAD);
     });
 
+    if (layoutMode === "web") {
+      clearWebEdges(nodes, edges, byId);
+      nodes.forEach((item) => {
+        const box = renderedCardRect(item);
+        maxX = Math.max(maxX, box.x + box.w + PAD);
+        maxY = Math.max(maxY, box.y + box.h + PAD);
+      });
+    }
+
     edges.forEach((edge) => {
       const from = byId[edge.fromId];
       const to = byId[edge.toId];
       edge.d = edgePath(from, to, "success", layoutMode, nodes, edges, orient);
+      if (layoutMode === "web") {
+        const others = nodes.filter((card) => card.id !== from.id && card.id !== to.id);
+        if (pathHitsCards(pathSamples(edge.d), others)) edge.d = routeAround(from, to, nodes, "web");
+      }
       pathSamples(edge.d).forEach((point) => {
         maxX = Math.max(maxX, point.x + PAD);
         maxY = Math.max(maxY, point.y + PAD);
@@ -990,8 +1069,8 @@
         const y1 = Number(tokens[i++]);
         const x2 = Number(tokens[i++]);
         const y2 = Number(tokens[i++]);
-        for (let s = 1; s <= 8; s++) {
-          const t = s / 8;
+        for (let s = 1; s <= 16; s++) {
+          const t = s / 16;
           const u = 1 - t;
           points.push({
             x: u * u * cx + 2 * u * t * x1 + t * t * x2,
@@ -1148,10 +1227,8 @@
     };
   }
 
-  function readabilityFloor(phone, layout) {
-    if (phone && layout && layout.mode === "web") return 0.4;
+  function readabilityFloor(phone) {
     if (phone) return 0.5;
-    if (layout && layout.mode === "workflow" && layout.width > layout.height) return 0.45;
     return 0.6;
   }
 
@@ -1170,7 +1247,7 @@
 
   function autoFitPolicy(layout, viewW, viewH, phone, inset) {
     const fit = fitZoom(layout, viewW, viewH, inset);
-    const floor = readabilityFloor(phone, layout);
+    const floor = readabilityFloor(phone);
     const fitAll = fit + 1e-6 >= floor;
     const zoom = Math.max(floor, fitAll ? fit : floor);
     const root = layout && layout.nodes && layout.nodes[0];
@@ -1423,6 +1500,12 @@
     if (floored.zoom + 1e-6 < floored.floor) failures.push("desktop fit dropped below its floor");
     const phoneFit = autoFitPolicy(tidy, 322, 504, true, { w: 0, h: 0 });
     if (phoneFit.zoom + 1e-6 < 0.5) failures.push("phone fit dropped below 50%");
+    const sixKids = [];
+    for (let i = 0; i < 6; i++) sixKids.push(WF.makeNode("SEQUENCE", {}, [WF.makeNode("MOVE_TO"), WF.makeNode("HAS_LOAD")]));
+    const sixWide = computeLayout(WF.makeNode("SEQUENCE", {}, sixKids), {}, {}, "workflow", { catalog: WF.NODE_CATALOG, viewW: 511 });
+    const sixFit = autoFitPolicy(sixWide, 511, 678, false, { w: 160, h: 108 });
+    if (sixFit.zoom + 1e-6 < 0.6) failures.push("wide workflow fit dropped below 60%");
+    if (readabilityFloor(false) !== 0.6 || readabilityFloor(true) !== 0.5) failures.push("fit floor is not 60% desktop and 50% phone");
     tidy.edges.forEach((edge) => {
       const parent = tidy.byId[edge.fromId];
       const child = tidy.byId[edge.toId];
@@ -1508,6 +1591,14 @@
       const lab2Hits = workflowEdgeHits(lab2Layout);
       if (lab2Hits.length) failures.push("lab2 workflow edge crosses a card: " + lab2Hits[0]);
     }
+    const stressKids = [];
+    for (let i = 0; i < 13; i++) stressKids.push(WF.makeNode("SEQUENCE", {}, [WF.makeNode("MOVE_TO"), WF.makeNode("HAS_LOAD")]));
+    const stress = WF.makeNode("SEQUENCE", {}, stressKids);
+    [1, 2, 3, 4, 5].forEach((seed) => {
+      const webStress = computeLayout(stress, {}, {}, "web", { catalog: WF.NODE_CATALOG, seed: seed });
+      const webHits = checkLayout(webStress);
+      if (webHits.length) failures.push("40-node spider seed " + seed + ": " + webHits[0]);
+    });
     if (failures.length) {
       failures.forEach((line) => console.error(line));
       throw new Error("layout invariant check failed");
