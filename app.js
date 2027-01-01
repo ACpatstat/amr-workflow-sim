@@ -3399,13 +3399,54 @@
     return "amrsim.treepos." + (sim.wfLab.treeLayout || "web") + "." + (sim.wfLab.labId || "tree");
   }
 
+  function webSeedKey() {
+    return "amrsim.webseed." + (sim.wfLab.labId || "tree");
+  }
+
+  function webSeed() {
+    try {
+      const value = Number(localStorage.getItem(webSeedKey()));
+      if (Number.isFinite(value) && value > 0) return value;
+    } catch (_) {}
+    return 1;
+  }
+
+  let palettePinned = false;
+  function syncPaletteDrawer() {
+    const drawer = document.querySelector(".wf-palette-wrap");
+    if (!drawer || !sim.wfLab.tree) return;
+    const onlyRoot = !sim.wfLab.tree.children || sim.wfLab.tree.children.length === 0;
+    const open = palettePinned ? drawer.classList.contains("is-open") : onlyRoot;
+    drawer.classList.toggle("is-open", open);
+  }
+
+  function syncBriefLine() {
+    const line = document.getElementById("wf-brief-line");
+    const panel = document.querySelector(".wf-lab-panel");
+    if (!line || !panel) return;
+    const Jobs = window.AMRJobs;
+    const job = Jobs ? Jobs.jobById(sim.wfLab.labId) : null;
+    const items = Jobs && sim.wfLab.runner ? Jobs.checklist(sim.wfLab.labId, sim.wfLab.runner.getBlackboard(), sim.wfLab.faultLatch) : [];
+    const first = items[0] ? items[0].text + " " + items[0].value : "";
+    line.textContent = (job ? "Job " + job.number + " · " + job.name : "Job") + (first ? " · " + first : "");
+    line.hidden = !panel.classList.contains("brief-collapsed");
+  }
+
+  function applyFloorThumb() {
+    const hero = document.getElementById("hero-workbench");
+    if (!hero) return;
+    let collapsed = false;
+    try { collapsed = localStorage.getItem("amrsim.panel.floor") === "0"; } catch (_) {}
+    hero.classList.toggle("floor-thumb", collapsed);
+  }
+
   function treeLayoutOrient() {
     return window.innerWidth <= 900 ? "down" : "right";
   }
 
   function currentTreeLayout() {
     if (!TC || !sim.wfLab.tree) return null;
-    return TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "web", { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG });
+    return TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "web", { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG, seed: webSeed(), viewW: el.wfVisualWrap ? el.wfVisualWrap.clientWidth : 720 });
   }
 
   let wrapScrollBound = false;
@@ -4129,7 +4170,7 @@
       sim.wfLab.selectedNodeId = selNode.id;
 
       if (sim.wfLab.fitPending && !sim.wfLab.userZoom) fitWebCanvas();
-      const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "web", { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG });
+      const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "web", { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG, seed: webSeed(), viewW: el.wfVisualWrap ? el.wfVisualWrap.clientWidth : 720 });
       if (!sim.wfLab.userZoom && sim.wfLab.fitMode !== "all" && el.wfVisualWrap) {
         const avail = canvasAvail();
         const policy = TC.autoFitPolicy
@@ -4157,6 +4198,8 @@
 
       bindWebCanvas(layout);
       bindMinimap();
+      syncPaletteDrawer();
+      syncBriefLine();
       if (!wrapScrollBound) {
         wrapScrollBound = true;
         el.wfVisualWrap.addEventListener("scroll", () => {
@@ -4733,7 +4776,48 @@
     panTreeIntoView(layout);
     if (el.vcZoomLabel) el.vcZoomLabel.textContent = Math.round(sim.wfLab.zoom * 100) + "%";
   });
-  const relayoutBtn = document.getElementById("btn-vc-relayout");
+    const briefLine = document.getElementById("wf-brief-line");
+    if (briefLine) {
+      briefLine.addEventListener("click", () => {
+        const panel = document.querySelector(".wf-lab-panel");
+        if (panel) panel.classList.remove("brief-collapsed");
+        briefLine.hidden = true;
+      });
+    }
+    const addStepBtn = document.getElementById("btn-add-step");
+    if (addStepBtn) {
+      addStepBtn.addEventListener("click", () => {
+        const drawer = document.querySelector(".wf-palette-wrap");
+        if (!drawer) return;
+        palettePinned = true;
+        drawer.classList.toggle("is-open");
+      });
+    }
+    const floorThumbBtn = document.getElementById("btn-floor-thumb");
+    if (floorThumbBtn) {
+      floorThumbBtn.addEventListener("click", () => {
+        let collapsed = false;
+        try { collapsed = localStorage.getItem("amrsim.panel.floor") === "0"; } catch (_) {}
+        try { localStorage.setItem("amrsim.panel.floor", collapsed ? "1" : "0"); } catch (_) {}
+        applyFloorThumb();
+        sim.wfLab.fitPending = true;
+        sim.wfLab.userZoom = false;
+        renderWfLab();
+      });
+    }
+    const shakeBtn = document.getElementById("btn-vc-shake");
+    if (shakeBtn) {
+      shakeBtn.addEventListener("click", () => {
+        const next = webSeed() + 1;
+        try { localStorage.setItem(webSeedKey(), String(next)); } catch (_) {}
+        safeStorageRemove(treePosKey());
+        sim.wfLab.fitPending = true;
+        sim.wfLab.userZoom = false;
+        renderWfLab();
+      });
+    }
+    applyFloorThumb();
+    const relayoutBtn = document.getElementById("btn-vc-relayout");
   if (relayoutBtn) {
     relayoutBtn.addEventListener("click", () => {
       safeStorageRemove(treePosKey());
@@ -4917,6 +5001,9 @@
       renderWfLab();
       return;
     }
+    const labPanel = document.querySelector(".wf-lab-panel");
+    if (labPanel) labPanel.classList.add("brief-collapsed");
+    syncBriefLine();
     if (!sim.wfLab.runner) resetWfRunner();
     const st = sim.wfLab.runner.getStatus();
     if (st === "SUCCESS" || st === "FAILURE") resetWfRunner();

@@ -88,6 +88,12 @@
     return "M " + start.x.toFixed(1) + " " + start.y.toFixed(1) + " L " + end.x.toFixed(1) + " " + end.y.toFixed(1);
   }
 
+  function edgeStyle(parentNode, childIndex, childStatus) {
+    const label = failPathLabel(parentNode, childIndex);
+    const fail = Boolean(label) || childStatus === "FAILURE";
+    return { stroke: fail ? "#f43f5e" : "#10b981", dash: fail, label: label };
+  }
+
   function failPathLabel(parentNode, childIndex) {
     if (!parentNode) return "";
     if (parentNode.type === "IF" && childIndex === 2) return "Else";
@@ -268,7 +274,7 @@
   const SIBLING_GAP = 24;
   const ROW_GAP = 56;
 
-  function placeWorkflow(root, collapsed, byId) {
+  function placeWorkflow(root, collapsed, byId, viewW) {
     function subtreeWidth(node) {
       const item = byId[node.id];
       const kids = visibleKids(node, collapsed);
@@ -305,16 +311,38 @@
         kidsWidth += subtreeWidth(child);
         if (index) kidsWidth += SIBLING_GAP;
       });
-      let cursor = left + (width - kidsWidth) / 2;
-      kids.forEach((child) => {
-        const childWidth = subtreeWidth(child);
-        place(child, cursor, depth + 1);
-        cursor += childWidth + SIBLING_GAP;
+      const wrap = kids.length >= 5 && viewW && kidsWidth * 0.6 > viewW;
+      const rows = wrap ? [kids.slice(0, Math.ceil(kids.length / 2)), kids.slice(Math.ceil(kids.length / 2))] : [kids];
+      rows.forEach((row) => {
+        let rowWidth = 0;
+        row.forEach((child, index) => {
+          rowWidth += subtreeWidth(child);
+          if (index) rowWidth += SIBLING_GAP;
+        });
+        let cursor = left + (width - rowWidth) / 2;
+        row.forEach((child) => {
+          const childWidth = subtreeWidth(child);
+          place(child, cursor, depth + 1);
+          cursor += childWidth + SIBLING_GAP;
+        });
       });
-      const first = byId[kids[0].id];
-      const last = byId[kids[kids.length - 1].id];
-      const mid = (first.x + first.w / 2 + last.x + last.w / 2) / 2;
-      item.x = mid - item.w / 2;
+      if (wrap) {
+        const shift = (depthH[depth + 1] || item.h) + ROW_GAP;
+        const nudge = (byId[rows[0][0].id].w + SIBLING_GAP) / 2;
+        rows[1].forEach((child) => {
+          const stack = [child];
+          while (stack.length) {
+            const node = stack.pop();
+            byId[node.id].y += shift;
+            byId[node.id].x += nudge;
+            visibleKids(node, collapsed).forEach((grand) => stack.push(grand));
+          }
+        });
+      }
+      const placed = kids.map((child) => byId[child.id]);
+      const leftEdge = Math.min.apply(null, placed.map((child) => child.x + child.w / 2));
+      const rightEdge = Math.max.apply(null, placed.map((child) => child.x + child.w / 2));
+      item.x = (leftEdge + rightEdge) / 2 - item.w / 2;
     }
     place(root, PAD, 0);
   }
@@ -458,8 +486,10 @@
         for (let j = i + 1; j < nodes.length; j++) {
           const a = nodes[i];
           const b = nodes[j];
-          const overlapX = Math.min(a.x + a.w + gap, b.x + b.w + gap) - Math.max(a.x, b.x);
-          const overlapY = Math.min(a.y + a.h + gap, b.y + b.h + gap) - Math.max(a.y, b.y);
+          const ca = collisionBox(a);
+          const cb = collisionBox(b);
+          const overlapX = Math.min(ca.x + ca.w + gap, cb.x + cb.w + gap) - Math.max(ca.x, cb.x);
+          const overlapY = Math.min(ca.y + ca.h + gap, cb.y + cb.h + gap) - Math.max(ca.y, cb.y);
           if (overlapX <= 0 || overlapY <= 0) continue;
           const pushX = overlapX / 2 + 0.5;
           const pushY = overlapY / 2 + 0.5;
@@ -479,7 +509,12 @@
     }
   }
 
-  function placeWeb(root, collapsed, nodes, edges, byId) {
+  function collisionBox(item) {
+    return { x: item.x - 6, y: item.y - 12, w: item.w + 12, h: item.h + 22 };
+  }
+
+  function placeWeb(root, collapsed, nodes, edges, byId, seed) {
+    const salt = String(seed || 1);
     const kidsOf = {};
     edges.forEach((edge) => {
       if (!kidsOf[edge.fromId]) kidsOf[edge.fromId] = [];
@@ -490,25 +525,25 @@
     const rootItem = byId[root.id];
     rootItem.x = cx - rootItem.w / 2;
     rootItem.y = cy - rootItem.h / 2;
-    function seed(id, angle) {
+    function seedKids(id, angle) {
       const kids = kidsOf[id] || [];
       const parent = byId[id];
       kids.forEach((childId, index) => {
         const item = byId[childId];
-        const jitter = (hashId(childId) - 0.5) * 0.9;
+        const jitter = (hashId(salt + ":" + childId) - 0.5) * 0.9;
         const spread = kids.length === 1 ? 0 : (index - (kids.length - 1) / 2) * 0.72;
         const childAngle = angle + spread + jitter;
-        const dist = 250 + hashId(childId + ":d") * 46;
+        const dist = 250 + hashId(salt + ":" + childId + ":d") * 46;
         item.x = parent.x + parent.w / 2 + Math.cos(childAngle) * dist - item.w / 2;
         item.y = parent.y + parent.h / 2 + Math.sin(childAngle) * dist - item.h / 2;
-        seed(childId, childAngle);
+        seedKids(childId, childAngle);
       });
     }
-    seed(root.id, -Math.PI / 2 + (hashId(root.id) - 0.5) * 0.4);
+    seedKids(root.id, -Math.PI / 2 + (hashId(salt + ":" + root.id) - 0.5) * 0.4);
     settleWeb(nodes, edges, { [root.id]: true }, 160);
-    separateCards(nodes, {}, 18);
+    separateCards(nodes, {}, 28);
     settleWeb(nodes, edges, { [root.id]: true }, 40);
-    separateCards(nodes, {}, 18);
+    separateCards(nodes, {}, 28);
     let minX = Infinity;
     let minY = Infinity;
     nodes.forEach((item) => {
@@ -570,8 +605,8 @@
     });
     if (layoutMode === "bracket" && orient === "down") placeBracketDown(root, collapsed, byId);
     else if (layoutMode === "bracket") placeBracket(root, collapsed, byId);
-    else if (layoutMode === "workflow") placeWorkflow(root, collapsed, byId);
-    else placeWeb(root, collapsed, nodes, edges, byId);
+    else if (layoutMode === "workflow") placeWorkflow(root, collapsed, byId, opts && opts.viewW);
+    else placeWeb(root, collapsed, nodes, edges, byId, opts && opts.seed);
 
     const locked = saved || {};
     function applySaved(node, dx, dy) {
@@ -748,7 +783,7 @@
           ? "#f43f5e"
           : childSt === "SUCCESS" ? "#10b981" : childSt === "FAILURE" ? "#f43f5e" : childSt === "RUNNING" ? "#22d3ee" : "#34d399";
         const marker = port === "fail" || childSt === "FAILURE" ? "url(#arrow-fail)" : "url(#arrow-ok)";
-        const dash = modeName === "workflow" || port === "fail" ? ' stroke-dasharray="6 4"' : "";
+        const dash = port === "fail" ? ' stroke-dasharray="6 4"' : "";
         let label = "";
         if (failLabel && from && to) {
           const lx = (from.x + from.w / 2 + to.x + to.w / 2) / 2;
@@ -784,7 +819,7 @@
             ((item.badge || item.order)
               ? (item.badge
                 ? '<g class="vc-order vc-if-badge"><rect x="8" y="10" width="' + (item.badge === "Then" || item.badge === "Else" ? 40 : 28) + '" height="20" rx="10" fill="#0f172a" stroke="#67e8f9" /><text x="' + (item.badge === "Then" || item.badge === "Else" ? 28 : 22) + '" y="24" text-anchor="middle" fill="#e0f2fe" font-size="12" font-weight="700">' + item.badge + "</text></g>"
-                : '<g class="vc-order"><circle cx="22" cy="22" r="11" fill="#0f172a" stroke="#67e8f9" /><text x="22" y="26" text-anchor="middle" fill="#e0f2fe" font-size="12" font-weight="700">' + item.order + "</text></g>")
+                : '<g class="vc-order"><circle cx="24" cy="24" r="14" fill="#0f172a" stroke="#67e8f9" stroke-width="2" /><text x="24" y="29" text-anchor="middle" fill="#e0f2fe" font-size="16" font-weight="700">' + item.order + "</text></g>")
               : "") +
             titleLines((def.icon || "") + "  " + title, item.w, item.badge || item.order).map((line, lineIndex) =>
               '<text x="' + ((item.badge || item.order) ? 42 : 16) + '" y="' + (lineIndex ? 58 : 42) + '" fill="#f8fafc" font-size="14" font-weight="700">' + escapeXml(line) + "</text>"
@@ -1123,15 +1158,9 @@
     const pad = 24;
     let scrollLeft = Math.max(0, origin.x * zoom - pad);
     let scrollTop = Math.max(0, origin.y * zoom - pad);
-    if (!fitAll && root) {
-      const workflow = layout.mode === "workflow";
-      if (workflow) scrollLeft = Math.max(0, (root.x + root.w / 2) * zoom - viewW / 2);
-      else if (layout.mode === "web") {
-        scrollLeft = Math.max(0, (root.x + root.w / 2) * zoom - viewW / 2);
-        scrollTop = Math.max(0, (root.y + root.h / 2) * zoom - viewH / 2);
-        return { zoom: zoom, fitAll: fitAll, scrollLeft: scrollLeft, scrollTop: scrollTop, floor: floor };
-      } else scrollLeft = Math.max(0, root.x * zoom - pad);
-      scrollTop = Math.max(0, root.y * zoom - pad);
+    if (root) {
+      scrollLeft = Math.max(0, (root.x + root.w / 2) * zoom - viewW / 2);
+      scrollTop = Math.max(0, (root.y + root.h / 2) * zoom - viewH / 2);
     }
     return { zoom: zoom, fitAll: fitAll, scrollLeft: scrollLeft, scrollTop: scrollTop, floor: floor };
   }
@@ -1398,6 +1427,32 @@
     const posB = webB.nodes.map((item) => item.id + ":" + item.x.toFixed(2) + "," + item.y.toFixed(2)).join("|");
     if (posA !== posB) failures.push("spider layout is not deterministic");
     if (appSrc.indexOf('return "web";') === -1) failures.push("default layout is not spider web when the pref is unset");
+    webA.nodes.forEach((a, i) => {
+      webA.nodes.slice(i + 1).forEach((b) => {
+        const ca = collisionBox(a);
+        const cb = collisionBox(b);
+        if (ca.x < cb.x + cb.w && ca.x + ca.w > cb.x && ca.y < cb.y + cb.h && ca.y + ca.h > cb.y) {
+          failures.push("spider collision box overlap " + a.id + " " + b.id);
+        }
+      });
+    });
+    const webSeed2 = computeLayout(webTree, {}, {}, "web", { catalog: WF.NODE_CATALOG, seed: 2 });
+    const webSeed2b = computeLayout(webTree, {}, {}, "web", { catalog: WF.NODE_CATALOG, seed: 2 });
+    const pos2 = webSeed2.nodes.map((item) => item.x.toFixed(2) + "," + item.y.toFixed(2)).join("|");
+    const pos2b = webSeed2b.nodes.map((item) => item.x.toFixed(2) + "," + item.y.toFixed(2)).join("|");
+    if (pos2 !== pos2b) failures.push("shake seed is not deterministic");
+    if (pos2 === posA) failures.push("shake seed did not change the web");
+    const seqEdge = edgeStyle({ type: "SEQUENCE" }, 0, "IDLE");
+    const elseEdge = edgeStyle({ type: "IF" }, 2, "IDLE");
+    const failEdge = edgeStyle({ type: "FALLBACK" }, 1, "IDLE");
+    if (seqEdge.dash || seqEdge.stroke !== "#10b981") failures.push("normal edge is not solid green");
+    if (!elseEdge.dash || elseEdge.label !== "Else" || !failEdge.dash || failEdge.label !== "FAIL") failures.push("fail edge style does not match the edge type");
+    const wide = WF.makeNode("SEQUENCE", {}, []);
+    if (!Array.isArray(wide.children)) wide.children = [];
+    for (let i = 0; i < 6; i++) wide.children.push(WF.makeNode("MOVE_TO"));
+    const wrapped = computeLayout(wide, {}, {}, "workflow", { catalog: WF.NODE_CATALOG, viewW: 520 });
+    const wrapYs = wrapped.nodes.filter((item) => !item.isRoot).map((item) => Math.round(item.y));
+    if (new Set(wrapYs).size < 2) failures.push("wide workflow row did not wrap");
     if (failures.length) {
       failures.forEach((line) => console.error(line));
       throw new Error("layout invariant check failed");
@@ -1415,6 +1470,8 @@
     contentBounds: contentBounds,
     gridPattern: gridPattern,
     readabilityFloor: readabilityFloor,
+    edgeStyle: edgeStyle,
+    collisionBox: collisionBox,
     cardsInsideView: cardsInsideView,
     rootFullyVisible: rootFullyVisible,
     selfCheck: selfCheck,
