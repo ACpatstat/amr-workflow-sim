@@ -3413,28 +3413,75 @@
   }
 
   let palettePinned = false;
+  function phonePalette() {
+    return window.innerWidth <= 700;
+  }
+
+  function resetDrawerGeometry() {
+    const drawer = document.querySelector(".wf-palette-wrap");
+    const stage = document.getElementById("wf-visual-stage");
+    const wrap = el.wfVisualWrap;
+    if (stage) {
+      stage.classList.remove("drawer-open");
+      stage.style.setProperty("--drawer-inset", "0px");
+    }
+    if (wrap) {
+      wrap.style.marginLeft = "";
+      wrap.style.width = "";
+    }
+    if (!drawer) return;
+    drawer.style.position = "";
+    drawer.style.top = "";
+    drawer.style.left = "";
+    drawer.style.right = "";
+    drawer.style.bottom = "";
+    drawer.style.width = "";
+    drawer.style.height = "";
+  }
+
   function syncPaletteDrawer() {
     const drawer = document.querySelector(".wf-palette-wrap");
     if (!drawer || !sim.wfLab.tree) return;
     const onlyRoot = !sim.wfLab.tree.children || sim.wfLab.tree.children.length === 0;
     const open = palettePinned ? drawer.classList.contains("is-open") : onlyRoot;
     drawer.classList.toggle("is-open", open);
+    if (open) {
+      drawer.classList.remove("is-collapsed");
+      drawer.setAttribute("data-open", "1");
+      const body = drawer.querySelector(".panel-body");
+      if (body) body.hidden = false;
+      if (window.AMRPanels && !window.AMRPanels.isOpen("wf-palette")) window.AMRPanels.setOpen("wf-palette", true, false);
+    }
     const stage = document.getElementById("wf-visual-stage");
     if (stage) {
       const host = drawer.offsetParent || document.querySelector(".wf-workspace-grid") || stage;
-      drawer.style.position = "absolute";
       const hostBox = host.getBoundingClientRect();
       const stageBox = stage.getBoundingClientRect();
-      drawer.style.top = Math.round(stageBox.top - hostBox.top + (host.scrollTop || 0)) + "px";
-      drawer.style.left = Math.round(stageBox.left - hostBox.left + (host.scrollLeft || 0)) + "px";
-      drawer.style.height = Math.max(180, stageBox.height) + "px";
-      drawer.style.bottom = "auto";
-      drawer.style.right = "auto";
-    }
-    if (stage) stage.classList.toggle("drawer-open", open);
-    if (open && drawer) {
-      const inset = Math.ceil(drawer.getBoundingClientRect().width) + 12;
-      if (stage) stage.style.setProperty("--drawer-inset", inset + "px");
+      drawer.style.position = "absolute";
+      if (phonePalette()) {
+        drawer.style.left = Math.round(stageBox.left - hostBox.left + (host.scrollLeft || 0)) + "px";
+        drawer.style.right = "auto";
+        drawer.style.width = Math.round(stageBox.width) + "px";
+        drawer.style.height = Math.max(140, Math.round(Math.min(stageBox.height * 0.45, window.innerHeight * 0.45))) + "px";
+        drawer.style.top = Math.round(stageBox.bottom - hostBox.top - parseFloat(drawer.style.height)) + "px";
+        drawer.style.bottom = "auto";
+        stage.classList.remove("drawer-open");
+        stage.style.setProperty("--drawer-inset", "0px");
+      } else {
+        drawer.style.top = Math.round(stageBox.top - hostBox.top + (host.scrollTop || 0)) + "px";
+        drawer.style.left = Math.round(stageBox.left - hostBox.left + (host.scrollLeft || 0)) + "px";
+        drawer.style.height = Math.max(180, stageBox.height) + "px";
+        drawer.style.bottom = "auto";
+        drawer.style.right = "auto";
+        drawer.style.width = "";
+        stage.classList.toggle("drawer-open", open);
+        if (open) {
+          const inset = Math.ceil(drawer.getBoundingClientRect().width) + 12;
+          stage.style.setProperty("--drawer-inset", inset + "px");
+        } else {
+          stage.style.setProperty("--drawer-inset", "0px");
+        }
+      }
     }
   }
 
@@ -3444,15 +3491,23 @@
     palettePinned = true;
     drawer.classList.remove("is-open");
     const stage = document.getElementById("wf-visual-stage");
-    if (stage) stage.classList.remove("drawer-open");
+    if (stage) {
+      stage.classList.remove("drawer-open");
+      stage.style.setProperty("--drawer-inset", "0px");
+    }
   }
 
   function sizeCanvasToViewport() {
     const wrap = el.wfVisualWrap;
     if (!wrap || wrap.hidden) return;
     const top = wrap.getBoundingClientRect().top;
-    const avail = Math.floor(window.innerHeight - top - 8);
-    wrap.style.height = Math.max(avail >= 560 ? 560 : 240, avail) + "px";
+    const lab = document.querySelector(".wf-lab-panel");
+    const learn = document.getElementById("learn-modes-section");
+    let below = 12;
+    if (lab) below += Math.max(0, lab.getBoundingClientRect().bottom - wrap.getBoundingClientRect().bottom);
+    if (learn && getComputedStyle(learn).display !== "none") below += learn.getBoundingClientRect().height;
+    const avail = Math.floor(window.innerHeight - top - below);
+    wrap.style.height = Math.max(phonePalette() ? 180 : 220, avail) + "px";
   }
 
   function syncBriefLine() {
@@ -4260,6 +4315,7 @@
       bindWebCanvas(layout);
       bindMinimap();
       sizeCanvasToViewport();
+      sizeCanvasToViewport();
       syncPaletteDrawer();
       syncBriefLine();
       requestAnimationFrame(() => syncPaletteDrawer());
@@ -4555,6 +4611,14 @@
       return;
     }
     if (el.notesDrawer && el.notesDrawer.classList.contains("open")) closeDrawer();
+    const drawer = document.querySelector(".wf-palette-wrap");
+    if (drawer && drawer.classList.contains("is-open")) {
+      closePaletteDrawer();
+      return;
+    }
+    document.querySelectorAll("details.actions-menu[open]").forEach((menu) => {
+      menu.open = false;
+    });
   });
 
   function showLab(id) {
@@ -6470,10 +6534,12 @@
   window.addEventListener("resize", () => {
     window.clearTimeout(treeResizeTimer);
     treeResizeTimer = window.setTimeout(() => {
-      if (!sim.wfLab.tree || sim.wfLab.viewMode !== "visual" || sim.wfLab.userZoom) return;
+      if (!sim.wfLab.tree || sim.wfLab.viewMode !== "visual") return;
+      resetDrawerGeometry();
       sizeCanvasToViewport();
       sim.wfLab.fitPending = true;
       sim.wfLab.fitMode = "auto";
+      sim.wfLab.userZoom = false;
       renderWfLab();
     }, 160);
   });

@@ -2618,6 +2618,31 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
   transition: transform 160ms ease;
 }
 .wf-palette-wrap.palette-drawer.is-open { transform: none; }
+.wf-palette-wrap.palette-drawer:not(.is-open) {
+  overflow: hidden;
+  pointer-events: none;
+}
+@media (max-width: 700px) {
+  .wf-visual-stage.drawer-open .wf-visual-wrap {
+    margin-left: 0;
+    width: 100%;
+  }
+  .wf-palette-wrap.palette-drawer {
+    left: 0;
+    right: auto;
+    top: auto;
+    bottom: 0;
+    width: 100%;
+    max-width: none;
+    height: 45%;
+    max-height: 45%;
+    transform: translateY(110%);
+  }
+  .wf-palette-wrap.palette-drawer.is-open > .panel-body {
+    display: block !important;
+  }
+  .wf-palette-wrap.palette-drawer.is-open { transform: none; }
+}
 .wf-brief-line {
   display: none;
   width: 100%;
@@ -2755,20 +2780,15 @@ body.jobs-mode #more-menu #btn-focus-mode { display: flex; }
   pointer-events: none;
 }
 .hero-workbench .wf-workspace-grid.palette-rail {
-  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 .hero-workbench .wf-workspace-grid.palette-rail .wf-palette-wrap {
-  width: 44px;
-  max-width: 44px;
-  overflow: hidden;
+  width: min(280px, 78%);
+  max-width: min(280px, 78%);
 }
 .hero-workbench .wf-workspace-grid.palette-rail .wf-palette-wrap > .panel-toggle {
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  height: auto;
-  min-height: 160px;
-  padding: 10px 0;
-  justify-content: center;
+  writing-mode: horizontal-tb;
+  transform: none;
 }
 .hero-workbench .wf-workspace-grid.palette-rail .wf-palette-wrap .panel-toggle-title {
   white-space: nowrap;
@@ -3173,6 +3193,14 @@ body.focus-mode .hero-workbench #floor-svg { min-height: 280px; }
 }
 
 html, body { overflow-x: hidden; }
+body:has(#hero-workbench:not([hidden])) {
+  overflow: hidden;
+  height: 100vh;
+}
+body:has(#hero-workbench:not([hidden])) .app-shell {
+  height: 100vh;
+  overflow: hidden;
+}
 @media (max-width: 430px) {
   .topbar { display: flex; flex-wrap: nowrap; align-items: center; }
   .brand { width: auto; flex: 1 1 auto; min-width: 0; }

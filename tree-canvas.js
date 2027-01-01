@@ -82,27 +82,83 @@
     return left - (fail ? 42 : 26);
   }
 
+  function obstacleRects(card) {
+    return [
+      { id: card.id, x: card.x - 6, y: card.y - 8, w: card.w + 12, h: card.h + 16 },
+      { id: card.id, x: card.x + card.w / 2 - 8, y: card.y - 12, w: 16, h: 14 },
+      { id: card.id, x: card.x + card.w / 2 - 8, y: card.y + card.h - 2, w: 16, h: 14 },
+      { id: card.id, x: card.x + card.w * 0.78 - 8, y: card.y + card.h - 2, w: 16, h: 14 },
+    ];
+  }
+
+  function pathHitsObstacles(points, nodes) {
+    const boxes = [];
+    (nodes || []).forEach((card) => {
+      obstacleRects(card).forEach((box) => boxes.push(box));
+    });
+    return pathHitsCards(points, boxes);
+  }
+
+  function rowBand(nodes, y, pick) {
+    const row = (nodes || []).filter((card) => Math.abs(card.y - y) < 10);
+    if (!row.length) return pick === "bottom" ? y : y;
+    if (pick === "bottom") return Math.max.apply(null, row.map((card) => card.y + card.h));
+    return Math.min.apply(null, row.map((card) => card.y));
+  }
+
   function workflowTreePath(from, to, nodes) {
     const start = { x: from.x + from.w / 2, y: from.y + from.h };
     const end = { x: to.x + to.w / 2, y: to.y };
-    const others = (nodes || []).filter((card) => card.id !== from.id && card.id !== to.id);
-    if (!pathHitsCards([start, end], others)) {
+    const list = nodes || [from, to];
+    const others = list.filter((card) => card.id !== from.id && card.id !== to.id);
+    const clear = (pts) => !pathHitsObstacles(pts, others);
+    if (clear([start, end])) {
       return "M " + start.x.toFixed(1) + " " + start.y.toFixed(1) + " L " + end.x.toFixed(1) + " " + end.y.toFixed(1);
     }
-    const gapTop = start.y + 16;
-    const gapBot = Math.max(gapTop + 8, end.y - 16);
-    const busY = (gapTop + gapBot) / 2;
-    const leftLane = Math.min.apply(null, (nodes || [from, to]).map((card) => card.x)) - 18;
-    const rightLane = Math.max.apply(null, (nodes || [from, to]).map((card) => card.x + card.w)) + 18;
+    const parentBottom = rowBand(list, from.y, "bottom");
+    let nextTop = Infinity;
+    list.forEach((card) => {
+      if (card.y >= parentBottom - 1) nextTop = Math.min(nextTop, card.y);
+    });
+    const gapBelow = Number.isFinite(nextTop) ? (parentBottom + nextTop) / 2 : parentBottom + 18;
+    const childTop = rowBand(list, to.y, "top");
+    let prevBottom = -Infinity;
+    list.forEach((card) => {
+      if (card.y + card.h <= childTop + 1) prevBottom = Math.max(prevBottom, card.y + card.h);
+    });
+    const gapAbove = Number.isFinite(prevBottom) ? (prevBottom + childTop) / 2 : childTop - 18;
+    const leftLane = Math.min.apply(null, list.map((card) => card.x)) - 28;
+    const rightLane = Math.max.apply(null, list.map((card) => card.x + card.w)) + 28;
+    const gutters = [leftLane, rightLane, start.x, end.x, (start.x + end.x) / 2];
+    list.forEach((card) => {
+      gutters.push(card.x - 18);
+      gutters.push(card.x + card.w + 18);
+    });
     const candidates = [
-      [start, { x: start.x, y: busY }, { x: end.x, y: busY }, end],
-      [start, { x: start.x, y: gapTop }, { x: leftLane, y: gapTop }, { x: leftLane, y: gapBot }, { x: end.x, y: gapBot }, end],
-      [start, { x: start.x, y: gapTop }, { x: rightLane, y: gapTop }, { x: rightLane, y: gapBot }, { x: end.x, y: gapBot }, end],
+      [start, { x: start.x, y: gapBelow }, { x: end.x, y: gapBelow }, { x: end.x, y: end.y }],
+      [start, { x: start.x, y: gapAbove }, { x: end.x, y: gapAbove }, end],
     ];
+    gutters.forEach((gx) => {
+      candidates.push([
+        start,
+        { x: start.x, y: gapBelow },
+        { x: gx, y: gapBelow },
+        { x: gx, y: gapAbove },
+        { x: end.x, y: gapAbove },
+        end,
+      ]);
+    });
     for (let i = 0; i < candidates.length; i++) {
-      if (!pathHitsCards(candidates[i], others)) return polyPath(candidates[i]);
+      if (clear(candidates[i])) return polyPath(candidates[i]);
     }
-    return polyPath(candidates[1]);
+    return polyPath([
+      start,
+      { x: start.x, y: gapBelow },
+      { x: leftLane, y: gapBelow },
+      { x: leftLane, y: gapAbove },
+      { x: end.x, y: gapAbove },
+      end,
+    ]);
   }
 
   function edgeStyle(parentNode, childIndex, childStatus) {
@@ -209,8 +265,13 @@
             [start, exitFrom, { x: exitFrom.x, y: topGutter }, { x: exitTo.x, y: topGutter }, exitTo, end],
             [start, exitFrom, { x: exitFrom.x, y: botGutter }, { x: exitTo.x, y: botGutter }, exitTo, end],
           ];
+    for (let x = leftGutter; x <= rightGutter; x += 28) {
+      candidates.push([start, exitFrom, { x: x, y: exitFrom.y }, { x: x, y: exitTo.y }, exitTo, end]);
+      candidates.push([start, exitFrom, { x: exitFrom.x, y: topGutter }, { x: x, y: topGutter }, { x: x, y: exitTo.y }, exitTo, end]);
+      candidates.push([start, exitFrom, { x: exitFrom.x, y: botGutter }, { x: x, y: botGutter }, { x: x, y: exitTo.y }, exitTo, end]);
+    }
     for (let i = 0; i < candidates.length; i++) {
-      if (!pathHitsCards(candidates[i], blockers)) return polyPath(candidates[i]);
+      if (!pathHitsObstacles(candidates[i], blockers)) return polyPath(candidates[i]);
     }
     const below = Math.max.apply(null, list.map((node) => node.y + node.h)) + 28;
     function clearVertical(preferred, y0, y1) {
@@ -218,7 +279,7 @@
         const offsets = step === 0 ? [0] : [step * 10, -step * 10];
         for (let o = 0; o < offsets.length; o++) {
           const x = preferred + offsets[o];
-          const blocked = blockers.some((card) => segmentEntersCard({ x: x, y: y0 }, { x: x, y: y1 }, card));
+          const blocked = pathHitsObstacles([{ x: x, y: y0 }, { x: x, y: y1 }], blockers);
           if (!blocked) return x;
         }
       }
@@ -236,16 +297,21 @@
       exitTo,
       end,
     ];
-    if (!pathHitsCards(fallback, blockers)) return polyPath(fallback);
+    if (!pathHitsObstacles(fallback, blockers)) return polyPath(fallback);
+    const upFrom = clearVertical(exitFrom.x, Math.min(exitFrom.y, topGutter), Math.max(exitFrom.y, topGutter));
+    const upTo = clearVertical(exitTo.x, Math.min(exitTo.y, topGutter), Math.max(exitTo.y, topGutter));
+    const downFrom = clearVertical(exitFrom.x, Math.min(exitFrom.y, botGutter), Math.max(exitFrom.y, botGutter));
+    const downTo = clearVertical(exitTo.x, Math.min(exitTo.y, botGutter), Math.max(exitTo.y, botGutter));
     const around = [
-      [start, exitFrom, { x: leftGutter, y: exitFrom.y }, { x: leftGutter, y: botGutter }, { x: rightGutter, y: botGutter }, { x: rightGutter, y: exitTo.y }, exitTo, end],
-      [start, exitFrom, { x: rightGutter, y: exitFrom.y }, { x: rightGutter, y: botGutter }, { x: leftGutter, y: botGutter }, { x: leftGutter, y: exitTo.y }, exitTo, end],
-      [start, exitFrom, { x: exitFrom.x, y: topGutter }, { x: leftGutter, y: topGutter }, { x: leftGutter, y: botGutter }, { x: exitTo.x, y: botGutter }, exitTo, end],
+      [start, exitFrom, { x: upFrom, y: exitFrom.y }, { x: upFrom, y: topGutter }, { x: upTo, y: topGutter }, { x: upTo, y: exitTo.y }, exitTo, end],
+      [start, exitFrom, { x: downFrom, y: exitFrom.y }, { x: downFrom, y: botGutter }, { x: downTo, y: botGutter }, { x: downTo, y: exitTo.y }, exitTo, end],
+      [start, exitFrom, { x: upFrom, y: exitFrom.y }, { x: upFrom, y: topGutter }, { x: leftGutter, y: topGutter }, { x: leftGutter, y: botGutter }, { x: downTo, y: botGutter }, { x: downTo, y: exitTo.y }, exitTo, end],
+      [start, exitFrom, { x: upFrom, y: exitFrom.y }, { x: upFrom, y: topGutter }, { x: rightGutter, y: topGutter }, { x: rightGutter, y: botGutter }, { x: downTo, y: botGutter }, { x: downTo, y: exitTo.y }, exitTo, end],
     ];
     for (let i = 0; i < around.length; i++) {
-      if (!pathHitsCards(around[i], blockers)) return polyPath(around[i]);
+      if (!pathHitsObstacles(around[i], blockers)) return polyPath(around[i]);
     }
-    return polyPath(fallback);
+    return polyPath(around[0]);
   }
 
   function edgeHitsOthers(edge, byId, nodes) {
@@ -256,21 +322,21 @@
     return (nodes || []).filter((card) => {
       if (card.id === from.id || card.id === to.id) return false;
       for (let s = 0; s < samples.length - 1; s++) {
-        if (segmentEntersCard(samples[s], samples[s + 1], card)) return true;
+        if (pathHitsObstacles([samples[s], samples[s + 1]], [card])) return true;
       }
       return false;
     });
   }
 
   function clearWebEdges(nodes, edges, byId) {
-    for (let pass = 0; pass < 16; pass++) {
+    for (let pass = 0; pass < 28; pass++) {
       edges.forEach((edge) => {
         const from = byId[edge.fromId];
         const to = byId[edge.toId];
         if (!from || !to) return;
         edge.d = edgePath(from, to, "success", "web", nodes, edges, "right");
         const others = nodes.filter((card) => card.id !== from.id && card.id !== to.id);
-        if (pathHitsCards(pathSamples(edge.d), others)) edge.d = routeAround(from, to, nodes, "web");
+        if (pathHitsObstacles(pathSamples(edge.d), others)) edge.d = routeAround(from, to, nodes, "web");
       });
       let moved = false;
       edges.forEach((edge) => {
@@ -291,7 +357,7 @@
           moved = true;
         });
       });
-      if (!moved) return;
+      if (!moved) break;
       separateCards(nodes, {}, 28);
       let minX = Infinity;
       let minY = Infinity;
@@ -420,7 +486,14 @@
         });
       });
       if (wrap) {
-        const shift = (depthH[depth + 1] || item.h) + ROW_GAP;
+        let firstBottom = 0;
+        function walkBottom(node) {
+          const card = byId[node.id];
+          firstBottom = Math.max(firstBottom, card.y + card.h);
+          visibleKids(node, collapsed).forEach(walkBottom);
+        }
+        rows[0].forEach(walkBottom);
+        const shift = firstBottom + ROW_GAP - byId[rows[1][0].id].y;
         const nudge = (byId[rows[0][0].id].w + SIBLING_GAP) / 2;
         rows[1].forEach((child) => {
           const stack = [child];
@@ -432,9 +505,27 @@
           }
         });
       }
-      const placed = kids.map((child) => byId[child.id]);
-      const leftEdge = Math.min.apply(null, placed.map((child) => child.x + child.w / 2));
-      const rightEdge = Math.max.apply(null, placed.map((child) => child.x + child.w / 2));
+      function blockBounds(id) {
+        const card = byId[id];
+        let left = card.x;
+        let right = card.x + card.w;
+        layoutKids(id).forEach((childId) => {
+          const bounds = blockBounds(childId);
+          left = Math.min(left, bounds.left);
+          right = Math.max(right, bounds.right);
+        });
+        return { left: left, right: right };
+      }
+      function layoutKids(id) {
+        return visibleKids(byId[id].node, collapsed).map((child) => child.id);
+      }
+      let leftEdge = Infinity;
+      let rightEdge = -Infinity;
+      kids.forEach((child) => {
+        const bounds = blockBounds(child.id);
+        leftEdge = Math.min(leftEdge, bounds.left);
+        rightEdge = Math.max(rightEdge, bounds.right);
+      });
       item.x = (leftEdge + rightEdge) / 2 - item.w / 2;
     }
     place(root, PAD, 0);
@@ -667,7 +758,7 @@
       const cx = mx + nx * mag * side;
       const cy = my + ny * mag * side;
       const d = "M " + start.x.toFixed(1) + " " + start.y.toFixed(1) + " Q " + cx.toFixed(1) + " " + cy.toFixed(1) + " " + end.x.toFixed(1) + " " + end.y.toFixed(1);
-      if (!pathHitsCards(pathSamples(d), others)) return d;
+      if (!pathHitsObstacles(pathSamples(d), others)) return d;
     }
     return routeAround(from, to, nodes, "web");
   }
@@ -786,7 +877,7 @@
       edge.d = edgePath(from, to, "success", layoutMode, nodes, edges, orient);
       if (layoutMode === "web") {
         const others = nodes.filter((card) => card.id !== from.id && card.id !== to.id);
-        if (pathHitsCards(pathSamples(edge.d), others)) edge.d = routeAround(from, to, nodes, "web");
+        if (pathHitsObstacles(pathSamples(edge.d), others)) edge.d = routeAround(from, to, nodes, "web");
       }
       pathSamples(edge.d).forEach((point) => {
         maxX = Math.max(maxX, point.x + PAD);
@@ -1146,7 +1237,7 @@
         const b = samples[s + 1];
         nodes.forEach((card) => {
           if (card.id === edge.fromId || card.id === edge.toId) return;
-          if (segmentEntersCard(a, b, card)) {
+          if (pathHitsObstacles([a, b], [card])) {
             errors.push("edge through card " + edge.fromId + " -> " + edge.toId + " hits " + card.id);
           }
         });
@@ -1470,7 +1561,25 @@
     tidy.nodes.forEach((parent) => {
       const kids = tidy.edges.filter((edge) => edge.fromId === parent.id).map((edge) => tidy.byId[edge.toId]).filter(Boolean);
       if (!kids.length) return;
-      const mid = (kids[0].x + kids[0].w / 2 + kids[kids.length - 1].x + kids[kids.length - 1].w / 2) / 2;
+      function descBounds(id) {
+        const card = tidy.byId[id];
+        let left = card.x;
+        let right = card.x + card.w;
+        tidy.edges.filter((edge) => edge.fromId === id).forEach((edge) => {
+          const bounds = descBounds(edge.toId);
+          left = Math.min(left, bounds.left);
+          right = Math.max(right, bounds.right);
+        });
+        return { left: left, right: right };
+      }
+      let leftEdge = Infinity;
+      let rightEdge = -Infinity;
+      kids.forEach((child) => {
+        const bounds = descBounds(child.id);
+        leftEdge = Math.min(leftEdge, bounds.left);
+        rightEdge = Math.max(rightEdge, bounds.right);
+      });
+      const mid = (leftEdge + rightEdge) / 2;
       if (Math.abs(parent.x + parent.w / 2 - mid) > 1.5) failures.push("parent not centered " + parent.id);
       kids.forEach((child) => {
         if (child.y < parent.y + parent.h + 56 - 0.5) failures.push("row gap under " + parent.id);
@@ -1591,14 +1700,48 @@
       const lab2Hits = workflowEdgeHits(lab2Layout);
       if (lab2Hits.length) failures.push("lab2 workflow edge crosses a card: " + lab2Hits[0]);
     }
-    const stressKids = [];
-    for (let i = 0; i < 13; i++) stressKids.push(WF.makeNode("SEQUENCE", {}, [WF.makeNode("MOVE_TO"), WF.makeNode("HAS_LOAD")]));
-    const stress = WF.makeNode("SEQUENCE", {}, stressKids);
-    [1, 2, 3, 4, 5].forEach((seed) => {
-      const webStress = computeLayout(stress, {}, {}, "web", { catalog: WF.NODE_CATALOG, seed: seed });
-      const webHits = checkLayout(webStress);
-      if (webHits.length) failures.push("40-node spider seed " + seed + ": " + webHits[0]);
+    function stressTree(target, salt) {
+      const root = WF.makeNode("SEQUENCE", {}, []);
+      let count = 1;
+      let n = 0;
+      while (count < target) {
+        const parent = WF.makeNode("SEQUENCE", {}, []);
+        root.children.push(parent);
+        count += 1;
+        const leaves = 2 + ((salt + n) % 4);
+        for (let i = 0; i < leaves && count < target; i++) {
+          parent.children.push(WF.makeNode(i % 2 ? "HAS_LOAD" : "MOVE_TO"));
+          count += 1;
+        }
+        n += 1;
+      }
+      return root;
+    }
+    [40, 56].forEach((size) => {
+      [1, 2, 3, 5, 8].forEach((seed) => {
+        const tree = stressTree(size, seed);
+        const webStress = computeLayout(tree, {}, {}, "web", { catalog: WF.NODE_CATALOG, seed: seed });
+        const webHits = checkLayout(webStress);
+        if (webHits.length) failures.push(size + "-node spider seed " + seed + ": " + webHits[0]);
+        const flowStress = computeLayout(tree, {}, {}, "workflow", { catalog: WF.NODE_CATALOG, viewW: 640, seed: seed });
+        const flowHits = checkLayout(flowStress);
+        if (flowHits.length) failures.push(size + "-node workflow seed " + seed + ": " + flowHits[0]);
+      });
     });
+    const wrapKids = [];
+    for (let i = 0; i < 8; i++) wrapKids.push(WF.makeNode("SEQUENCE", {}, [WF.makeNode("MOVE_TO"), WF.makeNode("HAS_LOAD")]));
+    const wrappedEight = computeLayout(WF.makeNode("SEQUENCE", {}, wrapKids), {}, {}, "workflow", { catalog: WF.NODE_CATALOG, viewW: 640 });
+    const wrapRoot = wrappedEight.nodes[0];
+    const wrapKidsPlaced = wrappedEight.edges.filter((edge) => edge.fromId === wrapRoot.id).map((edge) => wrappedEight.byId[edge.toId]);
+    let wrapLeft = Infinity;
+    let wrapRight = -Infinity;
+    wrappedEight.nodes.forEach((card) => {
+      if (card.id === wrapRoot.id) return;
+      wrapLeft = Math.min(wrapLeft, card.x);
+      wrapRight = Math.max(wrapRight, card.x + card.w);
+    });
+    if (Math.abs(wrapRoot.x + wrapRoot.w / 2 - (wrapLeft + wrapRight) / 2) > 1.5) failures.push("wrapped 8-child parent is off-center");
+    if (checkLayout(wrappedEight).length) failures.push("wrapped 8-child workflow edge hits a card");
     if (failures.length) {
       failures.forEach((line) => console.error(line));
       throw new Error("layout invariant check failed");
