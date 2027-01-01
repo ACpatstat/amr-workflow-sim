@@ -2882,6 +2882,10 @@
       el.stackLightPill.className = "stack-light-pill state-green";
       el.stackLightText.textContent = "ANDON OK";
     }
+    if (sim.wfLab && sim.wfLab.faultLatch) {
+      el.stackLightPill.className = "stack-light-pill state-red";
+      el.stackLightText.textContent = sim.wfLab.faultLatch.code;
+    }
 
     const list = ANDON.getAlarms();
     if (list.length === 0) {
@@ -3084,6 +3088,10 @@
 
   // === v6: WORKFLOW TREE BUILDER & BEGINNER DEBUG LAB ===
   function loadWfCompleted() {
+    if (window.AMRJobs) {
+      sim.wfLab.completedLabs = window.AMRJobs.readProgress().completed;
+      return;
+    }
     try {
       const raw = localStorage.getItem(WF_PASSED_KEY);
       if (raw) sim.wfLab.completedLabs = JSON.parse(raw) || {};
@@ -3155,7 +3163,8 @@
   function loadWfLab(labId, forceStarter) {
     if (!WF) return;
     stopWfRunTimer();
-    const lab = WF.LABS.find((l) => l.id === labId) || WF.LABS[0];
+    const Jobs = window.AMRJobs;
+    const lab = Jobs ? Jobs.jobById(labId) : (WF.LABS.find((l) => l.id === labId) || WF.LABS[0]);
     sim.wfLab.labId = lab.id;
 
     let tree = null;
@@ -3165,7 +3174,7 @@
         if (savedAll[lab.id]) tree = WF.cloneTree(savedAll[lab.id]);
       } catch (_) {}
     }
-    if (!tree) tree = lab.buildStarterTree();
+    if (!tree) tree = lab.buildStarterTree ? lab.buildStarterTree() : WF.createBlankTree();
 
     sim.wfLab.tree = tree;
     sim.wfLab.selectedParentId = tree.id;
@@ -3175,16 +3184,18 @@
     sim.wfLab.fitMode = "auto";
     sim.wfLab.userZoom = false;
     try {
-      if (localStorage.getItem("amrsim.levelStarted") === "1" && window.AMRPanels && localStorage.getItem("amrsim.panel.wf-brief") == null) {
-        window.AMRPanels.setOpen("wf-brief", false, true);
-      }
       localStorage.setItem("amrsim.levelStarted", "1");
+      if (window.AMRPanels) window.AMRPanels.setOpen("wf-brief", true, true);
     } catch (_) {}
-    el.wfHintBox.hidden = true;
-    el.wfHintBox.textContent = "💡 Hint: " + lab.hint;
-    el.wfLabLevel.textContent = lab.level;
-    el.wfLabTitle.textContent = lab.title;
-    el.wfLabBrief.textContent = lab.brief;
+    if (el.wfHintBox) {
+      el.wfHintBox.hidden = true;
+      el.wfHintBox.textContent = "";
+    }
+    el.wfLabLevel.textContent = lab.number ? ("Job " + lab.number) : lab.level;
+    el.wfLabTitle.textContent = lab.name || lab.title;
+    el.wfLabBrief.textContent = lab.objective || lab.brief;
+    const passEl = document.getElementById("wf-job-pass");
+    if (passEl) passEl.textContent = lab.pass ? ("Pass: " + lab.pass) : "";
     if (lab.defaultPartNumber && PARTS && PARTS.findPart(sim.parts.catalog, lab.defaultPartNumber)) {
       sim.wfLab.partNumber = lab.defaultPartNumber;
       if (el.wfPartSelect) el.wfPartSelect.value = lab.defaultPartNumber;
@@ -3213,14 +3224,28 @@
     if (out.done) {
       stopWfRunTimer();
       const goals = runner.getGoals();
+      const bb = runner.getBlackboard();
       if (goals.passed) {
-        sim.wfLab.completedLabs[sim.wfLab.labId] = true;
-        saveWfCompleted();
+        const Jobs = window.AMRJobs;
+        if (Jobs) {
+          const progress = Jobs.markPassed(sim.wfLab.labId, Jobs.readProgress());
+          Jobs.writeProgress(progress);
+          sim.wfLab.completedLabs = progress.completed;
+        } else {
+          sim.wfLab.completedLabs[sim.wfLab.labId] = true;
+          saveWfCompleted();
+        }
+        sim.wfLab.faultLatch = null;
         renderWfLab();
-        showToast("Lab passed. The workflow ran cleanly.");
-        addLog("ok", "sync", "[WORKFLOW LAB PASSED] Completed " + sim.wfLab.labId.toUpperCase() + " cleanly on T3L2-07!");
+        showToast("Job passed.");
+        addLog("ok", "sync", "[JOB PASSED] " + sim.wfLab.labId);
       } else if (out.status === "FAILURE") {
-        addLog("error", "fault", "[WORKFLOW LAB] " + (runner.getLastError() || "Workflow failed — inspect the red node!"));
+        const fault = bb.jobFault || { code: "WORKFLOW_FAULT", text: runner.getLastError() || "The workflow failed." };
+        sim.wfLab.faultLatch = window.AMRJobs
+          ? window.AMRJobs.latchFault(sim.wfLab.labId, fault.code, fault.text, sim.wfLab.tree)
+          : { code: fault.code, text: fault.text, latched: true };
+        renderWfLab();
+        addLog("error", "fault", fault.code + ": " + fault.text);
       }
     }
   }
@@ -3913,31 +3938,30 @@
     if (!WF || !sim.wfLab.tree || !sim.wfLab.runner) return;
 
     // 1. Lab Tabs & Progress Indicator (v10.0: 8 Labs)
-    if (el.wfLabProgress) {
-      const totalLabs = WF.LABS.length;
-      const doneLabs = WF.LABS.filter((l) => Boolean(sim.wfLab.completedLabs[l.id])).length;
-      el.wfLabProgress.textContent = doneLabs + " / " + totalLabs + " Labs";
-      el.wfLabProgress.className = "sync-chip " + (doneLabs === totalLabs ? "chip-ok" : doneLabs > 0 ? "chip-warn" : "chip-neutral");
+    const Jobs = window.AMRJobs;
+    if (el.wfLabProgress && Jobs) {
+      const doneLabs = Jobs.JOBS.filter((job) => Boolean(sim.wfLab.completedLabs[job.id])).length;
+      el.wfLabProgress.textContent = doneLabs + " / " + Jobs.JOBS.length + " Jobs";
+      el.wfLabProgress.className = "sync-chip " + (doneLabs === Jobs.JOBS.length ? "chip-ok" : doneLabs > 0 ? "chip-warn" : "chip-neutral");
     }
-    el.wfLabTabs.innerHTML = WF.LABS
-      .map((l) => {
-        const done = Boolean(sim.wfLab.completedLabs[l.id]);
-        const label = l.level.split("·")[0].trim() + ": " + l.title;
-        return '<option value="' + l.id + '"' + (l.id === sim.wfLab.labId ? " selected" : "") + ">" + (done ? "✓ " : "") + label + "</option>";
-      })
-      .join("");
-    el.wfLabTabs.onchange = () => loadWfLab(el.wfLabTabs.value, false);
 
-    // 2. Goals & Run Status
     const runner = sim.wfLab.runner;
     const status = runner.getStatus();
     const goals = runner.getGoals();
-    el.wfPassBanner.hidden = !goals.passed;
-    el.wfGoalList.innerHTML = goals.items
-      .map((g) => '<li class="wf-goal-item ' + (g.done ? "done" : "") + '"><span>' + (g.done ? "✅" : "⬜") + '</span><span>' + g.text + '</span><span class="mono">' + (window.PyLabels ? window.PyLabels.boolHtml(g.done ? 1 : 0) : (g.done ? "True (1)" : "False (0)")) + '</span></li>')
-      .join("");
+    if (el.wfPassBanner) el.wfPassBanner.hidden = !goals.passed;
+    const faultBanner = document.getElementById("wf-fault-banner");
+    const resetFaultBtn = document.getElementById("btn-wf-reset-fault");
+    if (faultBanner) {
+      faultBanner.hidden = !sim.wfLab.faultLatch;
+      if (sim.wfLab.faultLatch) faultBanner.textContent = sim.wfLab.faultLatch.code + " — " + sim.wfLab.faultLatch.text;
+    }
+    if (resetFaultBtn) resetFaultBtn.hidden = !sim.wfLab.faultLatch;
+    if (sim.wfLab.faultLatch && el.stackLightPill) {
+      el.stackLightPill.className = "stack-light-pill state-red";
+      el.stackLightText.textContent = sim.wfLab.faultLatch.code;
+    }
 
-    if (el.btnWfJog) el.btnWfJog.hidden = sim.wfLab.labId !== "lab9";
+    if (el.btnWfJog) el.btnWfJog.hidden = true;
     renderNodeExpand();
     el.wfRunStatus.textContent = status;
     el.wfRunStatus.className = "sync-chip " + (status === "SUCCESS" ? "chip-ok" : status === "FAILURE" ? "chip-error" : status === "RUNNING" || status === "PAUSED_BP" ? "chip-warn" : "chip-neutral");
@@ -4234,12 +4258,9 @@
     el.btnOpenWfLab.classList.toggle("active", next);
     if (next) {
       sim.playing = false; // pause background wave so Alan can debug T3L2-07 cleanly
-      if (!sim.wfLab.tree) {
-        renderWfPalette();
-        loadWfLab("lab9", false);
-      } else {
-        renderWfLab();
-      }
+      renderWfPalette();
+      if (!sim.wfLab.tree) loadWfLab("job1", false);
+      else renderWfLab();
       if (!(opts && opts.skipScroll)) {
         const hero = document.getElementById("hero-workbench") || el.wfLabSection;
         hero.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -4279,11 +4300,74 @@
       showToast(sim.wfLab.jogged ? "Robot jogged. Automatic mode is False (0)." : "Robot returned to automatic mode.");
     });
   }
-  toggleWfLab(true, { skipScroll: true });
-  el.btnWfHint.addEventListener("click", () => { el.wfHintBox.hidden = !el.wfHintBox.hidden; });
+  function renderJobsScreen() {
+    const Jobs = window.AMRJobs;
+    const list = document.getElementById("jobs-list");
+    const screen = document.getElementById("jobs-screen");
+    const hero = document.getElementById("hero-workbench");
+    if (!Jobs || !list || !screen) return;
+    const progress = Jobs.readProgress();
+    sim.wfLab.completedLabs = progress.completed;
+    list.innerHTML = Jobs.JOBS.map((job) => {
+      const unlocked = Jobs.isUnlocked(job.id, progress);
+      const done = Boolean(progress.completed[job.id]);
+      const state = done ? "Completed" : unlocked ? "Unlocked" : "Locked";
+      return '<button type="button" class="job-card" data-job="' + job.id + '"' + (unlocked ? "" : " disabled") + '><strong>Job ' + job.number + " · " + job.name + '</strong><span class="job-state">' + (done ? "✓ " : "") + state + "</span></button>";
+    }).join("");
+    list.querySelectorAll(".job-card").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        screen.hidden = true;
+        document.body.classList.remove("jobs-open");
+        if (hero) hero.hidden = false;
+        sim.wfLab.faultLatch = null;
+        loadWfLab(btn.dataset.job, false);
+        showLab("workflow");
+      });
+    });
+  }
+
+  function showJobsScreen() {
+    const screen = document.getElementById("jobs-screen");
+    const hero = document.getElementById("hero-workbench");
+    if (screen) screen.hidden = false;
+    if (hero) hero.hidden = true;
+    document.body.classList.add("jobs-open");
+    renderJobsScreen();
+  }
+
+  const jobsBtn = document.getElementById("btn-open-jobs");
+  if (jobsBtn) jobsBtn.addEventListener("click", showJobsScreen);
+  const resetProgressBtn = document.getElementById("btn-reset-progress");
+  if (resetProgressBtn) {
+    resetProgressBtn.addEventListener("click", () => {
+      if (!window.AMRJobs) return;
+      window.AMRJobs.resetProgress();
+      sim.wfLab.completedLabs = {};
+      sim.wfLab.faultLatch = null;
+      showJobsScreen();
+      showToast("Job progress reset.");
+    });
+  }
+  const resetFaultBtn = document.getElementById("btn-wf-reset-fault");
+  if (resetFaultBtn) {
+    resetFaultBtn.addEventListener("click", () => {
+      const Jobs = window.AMRJobs;
+      if (!Jobs || !sim.wfLab.faultLatch) return;
+      const next = Jobs.resetFault(sim.wfLab.faultLatch, sim.wfLab.tree);
+      if (next) {
+        showToast("Change the workflow before resetting the fault.");
+        return;
+      }
+      sim.wfLab.faultLatch = null;
+      resetWfRunner();
+      showToast("Fault reset. Run the job again.");
+    });
+  }
+  showJobsScreen();
   el.btnWfResetLab.addEventListener("click", () => {
     loadWfLab(sim.wfLab.labId, true);
-    showToast("Reset lab to starter tree");
+    showToast("Job tree reset.");
   });
   el.btnWfBlankTree.addEventListener("click", () => {
     if (!WF) return;
@@ -4487,14 +4571,15 @@
   // v7: Spoiler-Free Beginner Tutorial Guide toggle
   function setTutorialOpen(open) {
     sim.wfLab.tutorialOpen = open;
+    if (!el.wfTutorialPanel || !el.btnWfTutorial) return;
     el.wfTutorialPanel.hidden = !open;
     el.btnWfTutorial.classList.toggle("active", open);
     if (open && TC && WF && !el.wfTutorialBody.innerHTML) {
       el.wfTutorialBody.innerHTML = TC.buildTutorialHtml(WF.NODE_CATALOG);
     }
   }
-  el.btnWfTutorial.addEventListener("click", () => setTutorialOpen(!sim.wfLab.tutorialOpen));
-  el.btnCloseWfTutorial.addEventListener("click", () => setTutorialOpen(false));
+  if (el.btnWfTutorial) el.btnWfTutorial.addEventListener("click", () => setTutorialOpen(!sim.wfLab.tutorialOpen));
+  if (el.btnCloseWfTutorial) el.btnCloseWfTutorial.addEventListener("click", () => setTutorialOpen(false));
   el.btnWfSaveTree.addEventListener("click", () => {
     try {
       const savedAll = JSON.parse(localStorage.getItem(WF_SAVED_KEY) || "{}");
@@ -4533,6 +4618,11 @@
   });
 
   el.btnWfRun.addEventListener("click", () => {
+    if (sim.wfLab.faultLatch) {
+      showToast("Fault is latched. Change the workflow, then Reset Fault.");
+      renderWfLab();
+      return;
+    }
     if (!sim.wfLab.runner) resetWfRunner();
     const st = sim.wfLab.runner.getStatus();
     if (st === "SUCCESS" || st === "FAILURE") resetWfRunner();
@@ -5923,7 +6013,7 @@
 
   const workspaceGrid = document.querySelector(".wf-workspace-grid");
   if (workspaceGrid && window.AMRPanels) workspaceGrid.classList.toggle("palette-rail", !window.AMRPanels.isOpen("wf-palette"));
-  addLog("info", "sync", "Sonic T3L2 workflow simulator v11.2.6 ready. Build the tree: click a node to expand it, or drag a node onto the workflow. Watch T3L2-07 on the factory floor beside the lab.");
+  addLog("info", "sync", "Sonic T3L2 workflow simulator v12.0.0 ready. Pick a job, build the tree, and run it. The robot does only what the tree says.");
   renderAll();
   requestAnimationFrame(tick);
 })();
