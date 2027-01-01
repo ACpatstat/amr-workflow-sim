@@ -2990,9 +2990,10 @@
     el.configBackdrop.hidden = false;
     el.configModal.hidden = false;
   }
-  function closeConfigModal() {
+  function closeConfigModal(silent) {
     el.configBackdrop.hidden = true;
     el.configModal.hidden = true;
+    if (!silent && currentView === "config") restorePreviousView();
   }
 
   function runAndRenderBenchmark() {
@@ -3031,9 +3032,10 @@
     el.benchmarkModal.hidden = false;
     runAndRenderBenchmark();
   }
-  function closeBenchmarkModal() {
+  function closeBenchmarkModal(silent) {
     el.benchmarkBackdrop.hidden = true;
     el.benchmarkModal.hidden = true;
+    if (!silent && currentView === "benchmark") restorePreviousView();
   }
 
   el.btnToggleHeatmap.addEventListener("click", () => {
@@ -3054,12 +3056,7 @@
     }
   });
 
-  el.btnOpenConfig.addEventListener("click", () => {
-    const jobsScreen = document.getElementById("jobs-screen");
-    if (jobsScreen) jobsScreen.hidden = true;
-    document.body.classList.remove("jobs-open");
-    openConfigModal();
-  });
+  el.btnOpenConfig.addEventListener("click", () => setView("config"));
   el.btnCloseConfig.addEventListener("click", closeConfigModal);
   el.configBackdrop.addEventListener("click", closeConfigModal);
   el.cfgMaxSpeed.addEventListener("input", () => { el.cfgMaxSpeedVal.textContent = Number(el.cfgMaxSpeed.value).toFixed(1) + " m/s"; });
@@ -3074,12 +3071,7 @@
     applyHwConfigFromModal();
   });
 
-  el.btnOpenBenchmark.addEventListener("click", () => {
-    const jobsScreen = document.getElementById("jobs-screen");
-    if (jobsScreen) jobsScreen.hidden = true;
-    document.body.classList.remove("jobs-open");
-    openBenchmarkModal();
-  });
+  el.btnOpenBenchmark.addEventListener("click", () => setView("benchmark"));
   el.btnCloseBenchmark.addEventListener("click", closeBenchmarkModal);
   el.benchmarkBackdrop.addEventListener("click", closeBenchmarkModal);
   el.btnRerunBenchmark.addEventListener("click", () => {
@@ -4306,6 +4298,33 @@
     renderAll();
   }
 
+  let currentView = "jobs";
+  let previousView = "simulator";
+
+  function setView(name) {
+    const next = name || "simulator";
+    if (next === "config" || next === "benchmark") {
+      if (currentView !== "config" && currentView !== "benchmark") previousView = currentView || "simulator";
+      currentView = next;
+      if (next === "config") openConfigModal();
+      else openBenchmarkModal();
+      return;
+    }
+    if (el.configModal && !el.configModal.hidden) closeConfigModal(true);
+    if (el.benchmarkModal && !el.benchmarkModal.hidden) closeBenchmarkModal(true);
+    if (next !== currentView && currentView !== "config" && currentView !== "benchmark") previousView = currentView || "simulator";
+    currentView = next;
+    if (next === "jobs") {
+      showJobsScreen();
+      return;
+    }
+    showLab(next === "simulator" ? "workflow" : next);
+  }
+
+  function restorePreviousView() {
+    setView(previousView || "simulator");
+  }
+
   function showLab(id) {
     const jobsScreen = document.getElementById("jobs-screen");
     const hero = document.getElementById("hero-workbench");
@@ -4331,8 +4350,8 @@
       }
     });
   }
-  el.btnOpenWfLab.addEventListener("click", () => showLab("workflow"));
-  el.btnCloseWfLab.addEventListener("click", () => showLab("workflow"));
+  el.btnOpenWfLab.addEventListener("click", () => setView("simulator"));
+  el.btnCloseWfLab.addEventListener("click", () => setView("simulator"));
   if (el.btnWfJog) {
     el.btnWfJog.addEventListener("click", () => {
       sim.wfLab.jogged = !sim.wfLab.jogged;
@@ -4393,7 +4412,7 @@
         document.body.classList.remove("jobs-open");
         if (hero) hero.hidden = false;
         loadWfLab(job.id, false);
-        showLab("workflow");
+        setView("simulator");
       });
     }
   }
@@ -4422,7 +4441,7 @@
   }
 
   const jobsBtn = document.getElementById("btn-open-jobs");
-  if (jobsBtn) jobsBtn.addEventListener("click", showJobsScreen);
+  if (jobsBtn) jobsBtn.addEventListener("click", () => setView("jobs"));
   const resetProgressBtn = document.getElementById("btn-reset-progress");
   if (resetProgressBtn) {
     resetProgressBtn.addEventListener("click", () => {
@@ -4432,7 +4451,7 @@
       try { localStorage.removeItem(window.AMRJobs.FAULT_KEY); } catch (_) {}
       sim.wfLab.completedLabs = {};
       sim.wfLab.faultLatch = null;
-      showJobsScreen();
+      setView("jobs");
       showToast("Job progress reset.");
     });
   }
@@ -4483,7 +4502,16 @@
     const node = document.getElementById(id);
     if (node && moreList) moreList.appendChild(node);
   });
-  showJobsScreen();
+  setView("jobs");
+  if (moreList) {
+    moreList.addEventListener("click", (e) => {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      if (btn.id === "btn-open-ai-lab" || btn.id === "btn-open-parts" || btn.id === "btn-open-recovery-lab" || btn.id === "btn-open-config" || btn.id === "btn-open-benchmark" || btn.id === "btn-reset-progress") return;
+      const keep = currentView === "config" || currentView === "benchmark" ? previousView : currentView;
+      setView(keep || "simulator");
+    });
+  }
   el.btnWfResetLab.addEventListener("click", () => {
     loadWfLab(sim.wfLab.labId, true);
     showToast("Job tree reset.");
@@ -5165,8 +5193,8 @@
   refreshPartDropdowns();
 
   // v8.0: Parts & QPC panel
-  el.btnOpenParts.addEventListener("click", () => showLab("parts"));
-  el.btnCloseParts.addEventListener("click", () => showLab("workflow"));
+  el.btnOpenParts.addEventListener("click", () => setView("parts"));
+  el.btnCloseParts.addEventListener("click", () => restorePreviousView());
   el.btnDispatchPartsWave.addEventListener("click", dispatchPartsWave);
   el.btnPartsReset.addEventListener("click", () => {
     if (!PARTS) return;
@@ -5495,8 +5523,8 @@
     renderAiLab();
   }
 
-  el.btnOpenAiLab.addEventListener("click", () => showLab("ai"));
-  el.btnCloseAiLab.addEventListener("click", () => showLab("workflow"));
+  el.btnOpenAiLab.addEventListener("click", () => setView("ai"));
+  el.btnCloseAiLab.addEventListener("click", () => restorePreviousView());
   el.btnAiPresetNaive.addEventListener("click", () => {
     sim.aiLab.config = AIDISP.getPresetConfig("naive");
     sim.aiLab.lastRun = null;
@@ -6104,7 +6132,7 @@
       if (RECOVERY) RECOVERY.open();
     }
   }
-  if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => showLab("recovery"));
+  if (el.btnOpenRecoveryLab) el.btnOpenRecoveryLab.addEventListener("click", () => setView("recovery"));
   document.addEventListener("amr-panel-toggle", (e) => {
     const grid = document.querySelector(".wf-workspace-grid");
     if (grid && window.AMRPanels) grid.classList.toggle("palette-rail", !window.AMRPanels.isOpen("wf-palette"));

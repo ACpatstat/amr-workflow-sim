@@ -490,6 +490,9 @@
     if (appSrc && appSrc.indexOf("loadFault(lab.id)") === -1) failures.push("job load does not restore the latch");
     if (appSrc && appSrc.indexOf("renderAndon()") === -1) failures.push("reset does not refresh the Andon");
     if (appSrc && appSrc.indexOf("if (hero) hero.hidden = false") === -1) failures.push("Simulator does not always show the workbench");
+    if (appSrc && (appSrc.indexOf("function setView(") === -1 || appSrc.indexOf("previousView") === -1 || appSrc.indexOf("restorePreviousView") === -1)) {
+      failures.push("view manager does not restore the previous view");
+    }
 
     if (failures.length) {
       failures.forEach((line) => console.error(line));
