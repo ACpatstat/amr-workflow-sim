@@ -490,8 +490,12 @@
     if (appSrc && appSrc.indexOf("loadFault(lab.id)") === -1) failures.push("job load does not restore the latch");
     if (appSrc && appSrc.indexOf("renderAndon()") === -1) failures.push("reset does not refresh the Andon");
     if (appSrc && appSrc.indexOf("if (hero) hero.hidden = false") === -1) failures.push("Simulator does not always show the workbench");
-    if (appSrc && (appSrc.indexOf("function setView(") === -1 || appSrc.indexOf("previousView") === -1 || appSrc.indexOf("restorePreviousView") === -1)) {
-      failures.push("view manager does not restore the previous view");
+    if (typeof require === "function") {
+      try {
+        require("./view-manager").selfCheck();
+      } catch (err) {
+        failures.push(err && err.message ? err.message : "view manager self-check failed");
+      }
     }
 
     if (failures.length) {

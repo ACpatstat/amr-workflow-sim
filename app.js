@@ -2833,22 +2833,25 @@
   el.btnExportJson.addEventListener("click", exportIncidentJson);
   el.btnCopySummary.addEventListener("click", copyShiftSummary);
 
+  let notesFocusReturn = null;
   function openDrawer() {
+    notesFocusReturn = document.activeElement;
     el.drawerBackdrop.hidden = false;
     el.notesDrawer.classList.add("open");
     el.notesDrawer.setAttribute("aria-hidden", "false");
+    if (el.btnCloseNotes) el.btnCloseNotes.focus();
   }
   function closeDrawer() {
+    const wasOpen = el.notesDrawer.classList.contains("open");
     el.drawerBackdrop.hidden = true;
     el.notesDrawer.classList.remove("open");
     el.notesDrawer.setAttribute("aria-hidden", "true");
+    if (wasOpen && notesFocusReturn && typeof notesFocusReturn.focus === "function") notesFocusReturn.focus();
+    notesFocusReturn = null;
   }
-  el.btnOpenNotes.addEventListener("click", openDrawer);
-  el.btnCloseNotes.addEventListener("click", closeDrawer);
-  el.drawerBackdrop.addEventListener("click", closeDrawer);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeDrawer();
-  });
+  el.btnOpenNotes.addEventListener("click", () => openDrawer());
+  el.btnCloseNotes.addEventListener("click", () => closeDrawer());
+  el.drawerBackdrop.addEventListener("click", () => closeDrawer());
 
 
   // === v5: HEATMAP, ANDON, T3L2 HARDWARE CUSTOMIZER & A/B BENCHMARK ===
@@ -2985,15 +2988,18 @@
     renderAll();
   }
 
+  let viewManager = null;
   function openConfigModal() {
     syncConfigModalInputs();
     el.configBackdrop.hidden = false;
     el.configModal.hidden = false;
+    if (el.btnCloseConfig) el.btnCloseConfig.focus();
   }
   function closeConfigModal(silent) {
     el.configBackdrop.hidden = true;
     el.configModal.hidden = true;
-    if (!silent && currentView === "config") restorePreviousView();
+    if (silent === true) return;
+    if (viewManager && viewManager.getState().currentView === "config") viewManager.closeModal();
   }
 
   function runAndRenderBenchmark() {
@@ -3031,11 +3037,13 @@
     el.benchmarkBackdrop.hidden = false;
     el.benchmarkModal.hidden = false;
     runAndRenderBenchmark();
+    if (el.btnCloseBenchmark) el.btnCloseBenchmark.focus();
   }
   function closeBenchmarkModal(silent) {
     el.benchmarkBackdrop.hidden = true;
     el.benchmarkModal.hidden = true;
-    if (!silent && currentView === "benchmark") restorePreviousView();
+    if (silent === true) return;
+    if (viewManager && viewManager.getState().currentView === "benchmark") viewManager.closeModal();
   }
 
   el.btnToggleHeatmap.addEventListener("click", () => {
@@ -3057,8 +3065,8 @@
   });
 
   el.btnOpenConfig.addEventListener("click", () => setView("config"));
-  el.btnCloseConfig.addEventListener("click", closeConfigModal);
-  el.configBackdrop.addEventListener("click", closeConfigModal);
+  el.btnCloseConfig.addEventListener("click", () => closeConfigModal());
+  el.configBackdrop.addEventListener("click", () => closeConfigModal());
   el.cfgMaxSpeed.addEventListener("input", () => { el.cfgMaxSpeedVal.textContent = Number(el.cfgMaxSpeed.value).toFixed(1) + " m/s"; });
   el.cfgMaxPayload.addEventListener("input", () => { el.cfgMaxPayloadVal.textContent = el.cfgMaxPayload.value + " kg"; });
   el.cfgLidarRange.addEventListener("input", () => { el.cfgLidarRangeVal.textContent = Number(el.cfgLidarRange.value).toFixed(1) + " m"; });
@@ -3072,8 +3080,8 @@
   });
 
   el.btnOpenBenchmark.addEventListener("click", () => setView("benchmark"));
-  el.btnCloseBenchmark.addEventListener("click", closeBenchmarkModal);
-  el.benchmarkBackdrop.addEventListener("click", closeBenchmarkModal);
+  el.btnCloseBenchmark.addEventListener("click", () => closeBenchmarkModal());
+  el.benchmarkBackdrop.addEventListener("click", () => closeBenchmarkModal());
   el.btnRerunBenchmark.addEventListener("click", () => {
     runAndRenderBenchmark();
     showToast("Re-ran 12-mission A/B Benchmark");
@@ -4298,32 +4306,59 @@
     renderAll();
   }
 
-  let currentView = "jobs";
-  let previousView = "simulator";
+  viewManager = window.AMRViewManager.createViewManager({
+    closeModals() {
+      closeConfigModal(true);
+      closeBenchmarkModal(true);
+    },
+    hidePanels() {
+      toggleAiLab(false);
+      togglePartsPanel(false);
+      toggleRecoveryLab(false);
+    },
+    showMain(name) {
+      if (name === "jobs") {
+        toggleAiLab(false);
+        togglePartsPanel(false);
+        toggleRecoveryLab(false);
+        showJobsScreen();
+        return;
+      }
+      showLab(name === "simulator" ? "workflow" : name);
+    },
+    openModal(name) {
+      if (name === "config") openConfigModal();
+      else openBenchmarkModal();
+    },
+    activeElement() {
+      return document.activeElement;
+    },
+  });
 
   function setView(name) {
-    const next = name || "simulator";
-    if (next === "config" || next === "benchmark") {
-      if (currentView !== "config" && currentView !== "benchmark") previousView = currentView || "simulator";
-      currentView = next;
-      if (next === "config") openConfigModal();
-      else openBenchmarkModal();
-      return;
-    }
-    if (el.configModal && !el.configModal.hidden) closeConfigModal(true);
-    if (el.benchmarkModal && !el.benchmarkModal.hidden) closeBenchmarkModal(true);
-    if (next !== currentView && currentView !== "config" && currentView !== "benchmark") previousView = currentView || "simulator";
-    currentView = next;
-    if (next === "jobs") {
-      showJobsScreen();
-      return;
-    }
-    showLab(next === "simulator" ? "workflow" : next);
+    return viewManager.setView(name);
   }
 
   function restorePreviousView() {
-    setView(previousView || "simulator");
+    return viewManager.restorePreviousView();
   }
+
+  window.AMRApp = {
+    setView: setView,
+    restorePreviousView: restorePreviousView,
+    closeModal: () => viewManager.closeModal(),
+    getViewState: () => viewManager.getState(),
+  };
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const state = viewManager.getState();
+    if (state.currentView === "config" || state.currentView === "benchmark") {
+      viewManager.closeModal();
+      return;
+    }
+    if (el.notesDrawer && el.notesDrawer.classList.contains("open")) closeDrawer();
+  });
 
   function showLab(id) {
     const jobsScreen = document.getElementById("jobs-screen");
@@ -4508,7 +4543,8 @@
       const btn = e.target.closest("button");
       if (!btn) return;
       if (btn.id === "btn-open-ai-lab" || btn.id === "btn-open-parts" || btn.id === "btn-open-recovery-lab" || btn.id === "btn-open-config" || btn.id === "btn-open-benchmark" || btn.id === "btn-reset-progress") return;
-      const keep = currentView === "config" || currentView === "benchmark" ? previousView : currentView;
+      const state = viewManager.getState();
+      const keep = state.currentView === "config" || state.currentView === "benchmark" ? state.previousView : state.currentView;
       setView(keep || "simulator");
     });
   }

@@ -2347,6 +2347,10 @@
     const act = btn.getAttribute("data-rl");
     if (handlePlantAction(act)) return;
     if (act === "close") {
+      if (window.AMRApp && typeof window.AMRApp.restorePreviousView === "function") {
+        window.AMRApp.restorePreviousView();
+        return;
+      }
       const section = document.getElementById("recovery-lab-section");
       if (section) section.hidden = true;
       const openBtn = document.getElementById("btn-open-recovery-lab");
