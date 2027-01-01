@@ -3054,7 +3054,12 @@
     }
   });
 
-  el.btnOpenConfig.addEventListener("click", openConfigModal);
+  el.btnOpenConfig.addEventListener("click", () => {
+    const jobsScreen = document.getElementById("jobs-screen");
+    if (jobsScreen) jobsScreen.hidden = true;
+    document.body.classList.remove("jobs-open");
+    openConfigModal();
+  });
   el.btnCloseConfig.addEventListener("click", closeConfigModal);
   el.configBackdrop.addEventListener("click", closeConfigModal);
   el.cfgMaxSpeed.addEventListener("input", () => { el.cfgMaxSpeedVal.textContent = Number(el.cfgMaxSpeed.value).toFixed(1) + " m/s"; });
@@ -3069,7 +3074,12 @@
     applyHwConfigFromModal();
   });
 
-  el.btnOpenBenchmark.addEventListener("click", openBenchmarkModal);
+  el.btnOpenBenchmark.addEventListener("click", () => {
+    const jobsScreen = document.getElementById("jobs-screen");
+    if (jobsScreen) jobsScreen.hidden = true;
+    document.body.classList.remove("jobs-open");
+    openBenchmarkModal();
+  });
   el.btnCloseBenchmark.addEventListener("click", closeBenchmarkModal);
   el.benchmarkBackdrop.addEventListener("click", closeBenchmarkModal);
   el.btnRerunBenchmark.addEventListener("click", () => {
@@ -3162,6 +3172,7 @@
     sim.wfLab.runner = WF.createRunner(sim.wfLab.tree, sim.wfLab.labId, getWfPartContext(), { jogged: Boolean(sim.wfLab.jogged) });
     syncFloorFromBlackboard(sim.wfLab.runner.getBlackboard());
     renderWfLab();
+    scheduleJobChecklist();
   }
 
   function loadWfLab(labId, forceStarter) {
@@ -3179,7 +3190,7 @@
       } catch (_) {}
     }
     const restoredLatch = Jobs ? Jobs.loadFault(lab.id) : null;
-    if (!tree && restoredLatch && restoredLatch.tree) tree = WF.cloneTree(restoredLatch.tree);
+    if (Jobs && restoredLatch) tree = WF.cloneTree(Jobs.treeForReload(tree, restoredLatch));
     if (!tree) tree = lab.buildStarterTree ? lab.buildStarterTree() : WF.createBlankTree();
 
     sim.wfLab.tree = tree;
@@ -3246,8 +3257,8 @@
         renderWfLab();
         showToast("Job passed.");
         addLog("ok", "sync", "[JOB PASSED] " + sim.wfLab.labId);
-      } else if (out.status === "FAILURE") {
-        const fault = bb.jobFault || { code: "WORKFLOW_FAULT", text: runner.getLastError() || "The workflow failed." };
+      } else if (out.status === "FAILURE" || (sim.wfLab.labId === "job12" && !goals.passed)) {
+        const fault = bb.jobFault || (goals.fault) || { code: "WORKFLOW_FAULT", text: runner.getLastError() || "The workflow failed." };
         sim.wfLab.faultLatch = window.AMRJobs
           ? window.AMRJobs.latchFault(sim.wfLab.labId, fault.code, fault.text, sim.wfLab.tree)
           : { code: fault.code, text: fault.text, latched: true };
@@ -4296,6 +4307,11 @@
   }
 
   function showLab(id) {
+    const jobsScreen = document.getElementById("jobs-screen");
+    const hero = document.getElementById("hero-workbench");
+    if (jobsScreen) jobsScreen.hidden = true;
+    document.body.classList.remove("jobs-open");
+    if (hero && id !== "workflow") hero.hidden = false;
     toggleWfLab(id === "workflow", { skipScroll: true });
     toggleAiLab(id === "ai");
     togglePartsPanel(id === "parts");
@@ -4380,6 +4396,12 @@
         showLab("workflow");
       });
     }
+  }
+
+  let checklistTimer = null;
+  function scheduleJobChecklist() {
+    clearTimeout(checklistTimer);
+    checklistTimer = setTimeout(renderJobChecklist, 120);
   }
 
   function renderJobChecklist() {

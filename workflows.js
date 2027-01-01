@@ -1352,7 +1352,7 @@
             ? window.AMRJobs
             : (typeof require === "function" ? require("./jobs.js") : null);
           if (JobsApi) {
-            const result = JobsApi.evaluateJob(labId, bb, status);
+            const result = JobsApi.evaluateJob(labId, bb, status, tree);
             return { passed: result.passed, items: [{ text: result.passText, done: result.passed }] };
           }
         }

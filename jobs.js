@@ -16,7 +16,7 @@
     { id: "job9", number: 9, chapter: "Faults", name: "E-stop", learn: "You'll learn that an e-stop blocks every drive.", objective: "The robot starts in e-stop. It will not drive until the workflow clears that stop.", pass: "E-stop is cleared and the robot reaches DROP-04, with no unresolved fault.", nodes: ["CLEAR_ESTOP"] },
     { id: "job10", number: 10, chapter: "Recovery", name: "Maintenance group", learn: "You'll learn how a group flag blocks the job.", objective: "The robot is in the MAINTENANCE group. It must not carry out the job while that flag is True (1).", pass: "The robot leaves MAINTENANCE and reaches DROP-04, with no unresolved fault.", nodes: ["LEAVE_GROUP"] },
     { id: "job11", number: 11, chapter: "Recovery", name: "Battery and blockage", learn: "You'll learn to handle two faults in one job.", objective: "The battery is low and the aisle to DROP-04 is blocked. Both problems stay until the tree handles them.", pass: "Battery and blockage are both handled and the robot reaches DROP-04, with no unresolved fault.", nodes: ["WAIT_AISLE"] },
-    { id: "job12", number: 12, chapter: "Recovery", name: "Load lost after manual move", learn: "You'll learn to check the load after a manual move.", objective: "A load was moved by hand. Make sure the robot only continues with the right load on board.", pass: "HAS_LOAD is True (1), LOAD_ID matches CARRIER_ID, automatic mode is True (1), and the robot is not in TEST or MAINTENANCE, with no unresolved fault.", nodes: ["CARRIER_MATCH"] },
+    { id: "job12", number: 12, chapter: "Recovery", name: "Load lost after manual move", learn: "You'll learn to check the load after a manual move.", objective: "A load was moved by hand. Make sure the robot only continues with the right load on board.", pass: "The robot finishes at DROP-04 with the right load, and no unresolved fault.", nodes: ["CARRIER_MATCH"] },
   ];
 
   function jobById(id) {
@@ -76,6 +76,11 @@
     const faults = readFaults(storage);
     faults[latch.jobId] = latch;
     writeFaults(faults, storage);
+  }
+
+  function treeForReload(savedTree, latch) {
+    if (latch && latch.latched && latch.tree) return latch.tree;
+    return savedTree || null;
   }
 
   function loadFault(jobId, storage) {
@@ -172,7 +177,7 @@
     if (jobId === "job12") {
       bb.deckOccupied = true;
       bb.hasLoad = 1;
-      bb.physicalLpn = "LPN-999";
+      bb.physicalLpn = "LPN-401";
       bb.inAutomatic = 1;
       bb.groupTest = 0;
       bb.groupMaint = 0;
@@ -256,8 +261,8 @@
     if (jobId === "job10" && type === "MOVE_TO" && bb.groupMaint === 1) {
       return fault(bb, "GROUP_LOCK", "The robot is in the MAINTENANCE group. The drive was refused.");
     }
-    if (jobId === "job12" && (type === "BIND_LOAD_TO_LEDGER" || type === "LIFT_DOWN" || type === "MOVE_TO") && !bb.carrierChecked) {
-      return fault(bb, "LOST_LOAD", "The robot continued before the load on board was confirmed.");
+    if (jobId === "job12" && (type === "BIND_LOAD_TO_LEDGER" || type === "LIFT_DOWN" || type === "MOVE_TO") && !(bb.carrierMatchTrue && bb.hasLoadChecked && bb.autoChecked && bb.groupChecked)) {
+      return fault(bb, "LOST_LOAD", "The robot moved without confirming the LOAD_ID on board matches the CARRIER_ID.");
     }
     if ((jobId === "job5" || jobId === "job6") && type === "LIFT_DOWN" && !loadOnRobotOk(bb)) {
       return fault(bb, "LOAD_ID", "The load ID is missing or does not match. The robot stopped before the drop.");
@@ -272,14 +277,50 @@
     if (node.type === "RESUME_AUTO") bb.inAutomatic = 1;
     if (node.type === "SCAN_LPN_RFID" && bb.scannedLpn) bb.robotLoadId = bb.scannedLpn;
     if (node.type === "BIND_LOAD_TO_LEDGER" && bb.boundLoadId) bb.robotLoadId = bb.boundLoadId;
+    if (jobId === "job12" && node.type === "HAS_LOAD") bb.hasLoadChecked = bb.hasLoad === 1;
+    if (jobId === "job12" && node.type === "IN_AUTOMATIC") bb.autoChecked = bb.inAutomatic === 1;
+    if (jobId === "job12" && node.type === "NOT_GROUP") bb.groupChecked = bb.groupTest !== 1 && bb.groupMaint !== 1;
     if (jobId === "job12" && node.type === "CARRIER_MATCH") {
       bb.carrierMatchRan = true;
-      bb.carrierChecked = Boolean(bb.robotLoadId) && bb.robotLoadId === bb.carrierId;
+      bb.carrierMatchTrue = Boolean(bb.robotLoadId) && bb.robotLoadId === bb.carrierId;
     }
     return bb;
   }
 
-  function evaluateJob(jobId, bb, runStatus) {
+  function collectTypes(node, out) {
+    if (!node) return out;
+    out.push(node.type);
+    (node.children || []).forEach((child) => collectTypes(child, out));
+    return out;
+  }
+
+  function job12StructureOk(tree) {
+    const required = ["HAS_LOAD", "CARRIER_MATCH", "IN_AUTOMATIC", "NOT_GROUP"];
+    let andOk = false;
+    let orTrap = false;
+    let sawAnd = false;
+    let continuedEarly = false;
+    function walk(node) {
+      if (!node) return;
+      if (node.type === "OR" || node.type === "FALLBACK") {
+        const types = collectTypes(node, []);
+        if (types.indexOf("CARRIER_MATCH") >= 0 && (types.indexOf("ID_MATCH") >= 0 || types.indexOf("LOAD_ON_ROBOT") >= 0)) orTrap = true;
+      }
+      if (!sawAnd && (node.type === "MOVE_TO" || node.type === "BIND_LOAD_TO_LEDGER" || node.type === "LIFT_DOWN")) continuedEarly = true;
+      if (node.type === "AND") {
+        const kids = (node.children || []).map((child) => child.type);
+        if (required.every((type) => kids.indexOf(type) >= 0)) {
+          andOk = true;
+          sawAnd = true;
+        }
+      }
+      (node.children || []).forEach(walk);
+    }
+    walk(tree);
+    return andOk && !orTrap && !continuedEarly;
+  }
+
+  function evaluateJob(jobId, bb, runStatus, tree) {
     const job = jobById(jobId);
     let passed = false;
     if (jobId === "job1") passed = runStatus === "SUCCESS" && bb.robotPos === "DROP-04";
@@ -293,10 +334,11 @@
     else if (jobId === "job10") passed = runStatus === "SUCCESS" && bb.robotPos === "DROP-04" && bb.groupMaint !== 1;
     else if (jobId === "job11") passed = runStatus === "SUCCESS" && bb.robotPos === "DROP-04" && bb.battery >= 25 && bb.aisleBlocked !== 1;
     else if (jobId === "job12") {
-      const ready = bb.hasLoad === 1 && bb.inAutomatic === 1 && bb.groupTest !== 1 && bb.groupMaint !== 1;
-      passed = Boolean(bb.carrierMatchRan) && ready && !bb.jobFault && (
-        carrierMatchOk(bb) ? (runStatus === "SUCCESS" && bb.deliveredCleanly) : !bb.deliveredCleanly
-      );
+      const structured = job12StructureOk(tree);
+      passed = structured && bb.carrierMatchTrue && bb.hasLoadChecked && bb.autoChecked && bb.groupChecked && carrierMatchOk(bb) && runStatus === "SUCCESS" && bb.robotPos === "DROP-04" && bb.deliveredCleanly && !bb.jobFault;
+      if (!structured && !bb.jobFault && (runStatus === "SUCCESS" || runStatus === "FAILURE")) {
+        bb.jobFault = { code: "LOST_LOAD", text: "The robot moved without confirming the LOAD_ID on board matches the CARRIER_ID." };
+      }
     }
     if (bb.jobFault && runStatus !== "SUCCESS") passed = false;
     return { passed: passed, passText: job.pass, fault: bb.jobFault || null };
@@ -327,7 +369,7 @@
       function run(jobId, tree) {
         const runner = WF.createRunner(tree, jobId, null, { jobId: jobId });
         runner.runToCompletion(80);
-        return evaluateJob(jobId, runner.getBlackboard(), runner.getStatus());
+        return evaluateJob(jobId, runner.getBlackboard(), runner.getStatus(), tree);
       }
       const move = WF.makeNode("SEQUENCE", {}, [WF.makeNode("MOVE_TO", { station: "DROP-04" })]);
       if (!run("job1", move).passed) failures.push("job1 pass condition failed for a direct move");
@@ -340,8 +382,15 @@
         WF.makeNode("LIFT_DOWN"),
       ]);
       if (!run("job2", pick).passed) failures.push("job2 pass condition failed for pick and drop");
+      const noScan = WF.makeNode("SEQUENCE", {}, [
+        WF.makeNode("MOVE_TO", { station: "DROP-04" }),
+        WF.makeNode("LIFT_DOWN"),
+      ]);
+      const noScanResult = run("job12", noScan);
+      if (noScanResult.passed || !noScanResult.fault || noScanResult.fault.code !== "LOST_LOAD") failures.push("job12 no-scan tree did not latch LOST_LOAD");
       const selfCompare = WF.makeNode("SEQUENCE", {}, [
         WF.makeNode("LOAD_ON_ROBOT"),
+        WF.makeNode("SCAN_LPN_RFID"),
         WF.makeNode("MOVE_TO", { station: "DROP-04" }),
         WF.makeNode("LIFT_DOWN"),
       ]);
@@ -357,11 +406,61 @@
       const bindResult = run("job12", blindBind);
       if (bindResult.passed) failures.push("job12 passed after binding without a carrier check");
       if (!bindResult.fault || bindResult.fault.code !== "LOST_LOAD") failures.push("job12 bind without a carrier check did not latch LOST_LOAD");
-      const carrierTree = WF.makeNode("FALLBACK", {}, [
-        WF.makeNode("CARRIER_MATCH"),
-        WF.makeNode("START"),
+      const orTree = WF.makeNode("SEQUENCE", {}, [
+        WF.makeNode("OR", {}, [WF.makeNode("CARRIER_MATCH"), WF.makeNode("ID_MATCH")]),
+        WF.makeNode("MOVE_TO", { station: "DROP-04" }),
       ]);
-      if (!run("job12", carrierTree).passed) failures.push("job12 carrier-check tree failed");
+      const orResult = run("job12", orTree);
+      if (orResult.passed || !orResult.fault || orResult.fault.code !== "LOST_LOAD") failures.push("job12 OR carrier check passed or did not latch LOST_LOAD");
+      ["HAS_LOAD", "IN_AUTOMATIC", "NOT_GROUP"].forEach((missing) => {
+        const kids = ["HAS_LOAD", "CARRIER_MATCH", "IN_AUTOMATIC", "NOT_GROUP"].filter((type) => type !== missing).map((type) => WF.makeNode(type));
+        const missingTree = WF.makeNode("SEQUENCE", {}, [
+          WF.makeNode("SCAN_LPN_RFID"),
+          WF.makeNode("AND", {}, kids),
+          WF.makeNode("MOVE_TO", { station: "DROP-04" }),
+        ]);
+        const missingResult = run("job12", missingTree);
+        if (missingResult.passed || !missingResult.fault || missingResult.fault.code !== "LOST_LOAD") failures.push("job12 missing " + missing + " did not latch LOST_LOAD");
+      });
+      const carrierTree = WF.makeNode("SEQUENCE", {}, [
+        WF.makeNode("SCAN_LPN_RFID"),
+        WF.makeNode("AND", {}, [
+          WF.makeNode("HAS_LOAD"),
+          WF.makeNode("CARRIER_MATCH"),
+          WF.makeNode("IN_AUTOMATIC"),
+          WF.makeNode("NOT_GROUP"),
+        ]),
+        WF.makeNode("BIND_LOAD_TO_LEDGER"),
+        WF.makeNode("MOVE_TO", { station: "DROP-04" }),
+        WF.makeNode("LIFT_DOWN"),
+      ]);
+      if (!run("job12", carrierTree).passed) failures.push("job12 reference pass tree failed");
+      const falseCompare = WF.makeNode("SEQUENCE", {}, [
+        WF.makeNode("AND", {}, [
+          WF.makeNode("HAS_LOAD"),
+          WF.makeNode("CARRIER_MATCH"),
+          WF.makeNode("IN_AUTOMATIC"),
+          WF.makeNode("NOT_GROUP"),
+        ]),
+        WF.makeNode("MOVE_TO", { station: "DROP-04" }),
+        WF.makeNode("LIFT_DOWN"),
+      ]);
+      if (run("job12", falseCompare).passed) failures.push("job12 passed when CARRIER_MATCH was False");
+      const recoveryTree = WF.makeNode("FALLBACK", {}, [
+        WF.makeNode("SEQUENCE", {}, [
+          WF.makeNode("AND", {}, [
+            WF.makeNode("HAS_LOAD"),
+            WF.makeNode("CARRIER_MATCH"),
+            WF.makeNode("IN_AUTOMATIC"),
+            WF.makeNode("NOT_GROUP"),
+          ]),
+          WF.makeNode("BIND_LOAD_TO_LEDGER"),
+          WF.makeNode("MOVE_TO", { station: "DROP-04" }),
+          WF.makeNode("LIFT_DOWN"),
+        ]),
+        WF.cloneTree(carrierTree),
+      ]);
+      if (!run("job12", recoveryTree).passed) failures.push("job12 recovery path failed");
     }
 
     const mem = {};
@@ -384,6 +483,12 @@
     if (!reloadedLatch || !reloadedLatch.tree || !reloadedLatch.tree.children || reloadedLatch.tree.children.length !== 1) {
       failures.push("latched tree was not stored with the fault");
     }
+    const savedA = { type: "SEQUENCE", params: {}, children: [{ type: "START" }] };
+    const editedB = { type: "SEQUENCE", params: {}, children: [{ type: "MOVE_TO", params: { station: "DROP-04" } }] };
+    const latchB = latchFault("job4", "LOW_BATTERY", "Battery is below 25%.", editedB);
+    const restoredB = treeForReload(savedA, latchB);
+    if (!restoredB || treeSignature(restoredB) !== treeSignature(editedB)) failures.push("reload restored the saved tree instead of the latched draft");
+    if (canResetFault(latchB, restoredB)) failures.push("reset was not blocked against the restored latched draft");
     const reopened = loadFault("job4", storage);
     if (!reopened || reopened.code !== "LOW_BATTERY") failures.push("latch did not survive a job reopen");
     clearFault("job4", storage);
@@ -415,6 +520,7 @@
     readFaults: readFaults,
     saveFault: saveFault,
     loadFault: loadFault,
+    treeForReload: treeForReload,
     clearFault: clearFault,
     stepBlocked: stepBlocked,
     andonAfterReset: andonAfterReset,
@@ -428,6 +534,7 @@
     beforeLeaf: beforeLeaf,
     afterLeaf: afterLeaf,
     evaluateJob: evaluateJob,
+    job12StructureOk: job12StructureOk,
     checklist: checklist,
     loadOnRobotOk: loadOnRobotOk,
     carrierMatchOk: carrierMatchOk,
