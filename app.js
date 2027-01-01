@@ -3711,6 +3711,7 @@
       hits = TC.domWireHits(el.wfVisualSvg, 6);
     }
     spiderGuardBusy = false;
+    spiderLayoutFresh = false;
   }
 
   function nudgeRenderedSpider(hit) {
@@ -3764,6 +3765,7 @@
   }
 
   let treeLayoutCache = null;
+  let spiderLayoutFresh = false;
   let pinchActive = false;
   let pinchLayout = null;
   let pinchMid = null;
@@ -3772,11 +3774,12 @@
   function currentTreeLayout() {
     if (pinchActive && pinchLayout) return pinchLayout;
     if (!TC || !sim.wfLab.tree) return null;
-    const opts = { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG, seed: webSeed(), zoom: sim.wfLab.zoom || 1, viewW: el.wfVisualWrap ? el.wfVisualWrap.clientWidth : 720 };
-    const key = [JSON.stringify(sim.wfLab.tree), JSON.stringify(sim.wfLab.collapsed || {}), JSON.stringify(readTreePos()), sim.wfLab.treeLayout || "web", opts.orient, opts.seed, opts.zoom, opts.viewW].join("|");
+    const opts = { orient: treeLayoutOrient(), catalog: WF.NODE_CATALOG, seed: webSeed(), viewW: el.wfVisualWrap ? el.wfVisualWrap.clientWidth : 720 };
+    const key = [JSON.stringify(sim.wfLab.tree), JSON.stringify(sim.wfLab.collapsed || {}), JSON.stringify(readTreePos()), sim.wfLab.treeLayout || "web", opts.orient, opts.seed, opts.viewW].join("|");
     if (treeLayoutCache && treeLayoutCache.key === key) return treeLayoutCache.layout;
     const layout = TC.computeLayout(sim.wfLab.tree, sim.wfLab.collapsed, readTreePos(), sim.wfLab.treeLayout || "web", opts);
     treeLayoutCache = { key: key, layout: layout };
+    spiderLayoutFresh = true;
     return layout;
   }
 
@@ -4095,7 +4098,7 @@
         let holdTimer = 0;
         e.preventDefault();
         if (canvasPointers.size >= 1 || pinchActive) {
-          cancelCardGesture();
+          if (typeof cancelCardGesture === "function") cancelCardGesture();
           return;
         }
         sim.wfLab.cardDrag = true;
@@ -4220,7 +4223,7 @@
     wrap.onpointerdown = (e) => {
       canvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (canvasPointers.size >= 2) {
-        cancelCardGesture();
+        if (typeof cancelCardGesture === "function") cancelCardGesture();
         pan = null;
         const pts = [...canvasPointers.values()];
         wrap._pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -4689,7 +4692,10 @@
       if (!sim.wfLab.userZoom && layout.nodes[0] && el.wfVisualWrap) {
         panTreeIntoView(layout);
       }
-      guardRenderedSpider();
+      if (spiderLayoutFresh) {
+        spiderLayoutFresh = false;
+        guardRenderedSpider();
+      }
 
       // Failure callout banner under visual canvas
       const failedEntry = Object.keys(statuses).find((id) => statuses[id] === "FAILURE" && messages[id]);

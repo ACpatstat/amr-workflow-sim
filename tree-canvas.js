@@ -86,9 +86,8 @@
   let activeObstaclePad = CARD_PAD;
   let lastWebZoom = 1;
 
-  function webObstaclePad(zoom) {
-    const scale = zoom > 0 ? zoom : 1;
-    return Math.max(CARD_PAD, Math.ceil(6 / scale) + 2);
+  function webObstaclePad() {
+    return 12;
   }
 
   function obstacleRects(card) {
@@ -517,7 +516,7 @@
   function edgePath(from, to, port, mode, nodes, edges, orient, zoom) {
     const layoutMode = mode || "workflow";
     const previousPad = activeObstaclePad;
-    if (layoutMode === "web") activeObstaclePad = webObstaclePad(zoom || lastWebZoom);
+    if (layoutMode === "web") activeObstaclePad = webObstaclePad();
     let path = "";
     if (layoutMode === "bracket") path = routeAround(from, to, nodes, orient === "down" ? "bracket-down" : "bracket");
     else if (layoutMode === "web") path = webCurvePath(from, to, nodes);
@@ -904,29 +903,27 @@
     svg.querySelectorAll(".vc-node").forEach((group) => {
       const rect = group.querySelector("rect");
       if (!rect) return;
-      const box = rect.getBoundingClientRect();
+      const tf = group.transform && group.transform.baseVal && group.transform.baseVal.consolidate();
+      const x = tf ? tf.matrix.e : 0;
+      const y = tf ? tf.matrix.f : 0;
+      const width = Number(rect.getAttribute("width")) || 0;
+      const height = Number(rect.getAttribute("height")) || 0;
       cards.push({
         id: group.getAttribute("data-nid"),
-        x: box.left - padding,
-        y: box.top - padding,
-        w: box.width + padding * 2,
-        h: box.height + padding * 2,
+        x: x - padding,
+        y: y - padding,
+        w: width + padding * 2,
+        h: height + padding * 2,
       });
     });
     const hits = [];
     svg.querySelectorAll(".vc-wire").forEach((path) => {
       const fromId = path.getAttribute("data-from");
       const toId = path.getAttribute("data-to");
-      const matrix = path.getScreenCTM();
-      if (!matrix) return;
       const length = path.getTotalLength();
-      const toScreen = (point) => ({
-        x: matrix.a * point.x + matrix.c * point.y + matrix.e,
-        y: matrix.b * point.x + matrix.d * point.y + matrix.f,
-      });
-      let prev = toScreen(path.getPointAtLength(0));
+      let prev = path.getPointAtLength(0);
       for (let dist = 4; dist <= length + 4; dist += 4) {
-        const point = toScreen(path.getPointAtLength(Math.min(dist, length)));
+        const point = path.getPointAtLength(Math.min(dist, length));
         cards.forEach((card) => {
           if (!card.id || card.id === fromId || card.id === toId) return;
           if (segmentHitsRect(prev, point, card)) {
@@ -978,8 +975,7 @@
     const layoutMode = mode === "bracket" || mode === "workflow" ? mode : "web";
     const orient = opts && opts.orient === "down" ? "down" : "right";
     const previousPad = activeObstaclePad;
-    if (layoutMode === "web") lastWebZoom = (opts && opts.zoom) || 1;
-    activeObstaclePad = layoutMode === "web" ? webObstaclePad(lastWebZoom) : CARD_PAD;
+    activeObstaclePad = layoutMode === "web" ? webObstaclePad() : CARD_PAD;
     const nodes = [];
     const edges = [];
     const byId = {};
@@ -1158,10 +1154,7 @@
     if (!svgEl || !layout) return;
     const o = opts || {};
     const previousPad = activeObstaclePad;
-    if ((layout.mode || o.layoutMode) === "web") {
-      lastWebZoom = o.zoom || lastWebZoom || 1;
-      activeObstaclePad = webObstaclePad(lastWebZoom);
-    }
+    if ((layout.mode || o.layoutMode) === "web") activeObstaclePad = webObstaclePad();
     const catalog = o.catalog || {};
     const statuses = o.statuses || {};
     const selectedNodeId = o.selectedNodeId || null;

@@ -202,6 +202,8 @@ async function main() {
   const browser = await puppeteer.launch({ executablePath: executablePath, headless: "new", args: ["--no-sandbox"] });
   const page = await browser.newPage();
   const failures = [];
+  page.on("pageerror", (err) => failures.push("pageerror " + err.message));
+  page.on("console", (msg) => { if (msg.type() === "error") failures.push("console.error " + msg.text()); });
   try {
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
     await page.goto(base + "/index.html", { waitUntil: "networkidle0" });

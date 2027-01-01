@@ -65,6 +65,9 @@ async function hitCount(page) {
 
 async function checkViewport(browser, base, width, height) {
   const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push("pageerror " + err.message));
+  page.on("console", (msg) => { if (msg.type() === "error") pageErrors.push("console.error " + msg.text()); });
   await page.setViewport({ width: width, height: height });
   await page.goto(base + "/index.html", { waitUntil: "networkidle0" });
   await openFixture(page);
@@ -83,6 +86,7 @@ async function checkViewport(browser, base, width, height) {
     if (hits.count) failures.push(width + "x" + height + " shake " + press + " hits " + hits.first);
     if (elapsed > 700) failures.push(width + "x" + height + " shake " + press + " took " + elapsed + "ms");
   }
+  pageErrors.forEach((line) => failures.push(width + "x" + height + " " + line));
   await page.close();
   return { failures: failures, report: report };
 }

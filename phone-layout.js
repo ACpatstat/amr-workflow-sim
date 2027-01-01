@@ -85,6 +85,8 @@ function reachable(bottom, vh, scrollable) {
 async function checkViewport(browser, base, width, height) {
   const page = await browser.newPage();
   const failures = [];
+  page.on("pageerror", (err) => failures.push("pageerror " + err.message));
+  page.on("console", (msg) => { if (msg.type() === "error") failures.push("console.error " + msg.text()); });
   await page.setViewport({ width: width, height: height, isMobile: true, hasTouch: true });
   await page.goto(base, { waitUntil: "networkidle0" });
   await openJob(page);
